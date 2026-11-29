@@ -3,6 +3,14 @@ import { dirname, join } from "node:path";
 import type { Outcome } from "@tallo/collect";
 import type { SourceConfig } from "@tallo/contracts";
 import { classifyError, classifyOutcome, type Verdict } from "./classify.ts";
+import {
+  type BoardChoices,
+  type BoardEntry,
+  noChoices,
+  parseChoices,
+  summarize,
+  writeJsonFile,
+} from "./freshness.ts";
 import { Lane, type LearnedLane, learnedLaneSchema, TUNING, type Tuning } from "./lane.ts";
 import { DEFAULT_BUDGET, DEFAULT_GLOBAL, type Edit, type LaneDef, readEdits } from "./settings.ts";
 import { bottleneckMessage, LaneTimings } from "./timing.ts";
@@ -24,12 +32,24 @@ export interface SweepPaths {
   status: string;
   events: string;
   learned: string;
+  /** Catalogue age aggregates, for the app. */
+  freshness: string;
+  /** Every board with its last completed time, for the app's Boards window. */
+  index: string;
+  /** The owner's pinned and skipped boards. */
+  boards: string;
+  /** One line per finished pass. */
+  passes: string;
 }
 export const sweepPaths = (dir: string, control?: string): SweepPaths => ({
   control: control ?? join(dir, "control.json"),
   status: join(dir, "status.json"),
   events: join(dir, "events.jsonl"),
   learned: join(dir, "learned.json"),
+  freshness: join(dir, "freshness.json"),
+  index: join(dir, "boards-index.json"),
+  boards: join(dir, "boards.json"),
+  passes: join(dir, "passes.jsonl"),
 });
 
 export interface Timing {
@@ -67,6 +87,8 @@ export interface SweepOptions {
   work: Map<string, SourceConfig[]>;
   runBoard: RunBoard;
   paths: SweepPaths;
+  /** Every configured board; the sweep keeps it current and writes the freshness files. Absent: no files. */
+  index?: BoardEntry[];
   tuning?: Tuning;
   timing?: Timing;
   now?: () => number;
@@ -111,6 +133,11 @@ export class Sweep {
   private lastControlAt = 0;
   private lastLearnedAt = 0;
   private reportingFailed = false;
+  private entries = new Map<string, BoardEntry>();
+  private choices: BoardChoices = noChoices();
+  private lastBoardsText = "";
+  private freshnessDirty = false;
+  private lastIndexAt = 0;
   private learnedFile: Record<string, LearnedLane> = {};
   private resolveDone?: (reason: "finished" | "stopped") => void;
   private timer?: ReturnType<typeof setInterval>;
@@ -127,6 +154,7 @@ export class Sweep {
     this.lanes = opts.lanes.map(
       (def) => new Lane(def, opts.work.get(def.name) ?? [], this.tuning, (m) => this.event(m)),
     );
+    for (const e of opts.index ?? []) this.entries.set(e.source, e);
   }
 
   event(message: string, level: "info" | "warn" = "info"): void {
@@ -164,6 +192,9 @@ export class Sweep {
     this.event(`sweep started: ${this.lanes.map((l) => `${l.name} ${l.due}`).join(", ")}`);
     this.loadLearned();
     this.readControl(true);
+    this.readBoards(true);
+    this.freshnessDirty = true;
+    this.writeIndex(true);
     return new Promise((resolve) => {
       this.resolveDone = resolve;
       this.timer = setInterval(() => this.tick(), this.timing.tickMs);
@@ -185,7 +216,10 @@ export class Sweep {
 
   private tick(): void {
     const now = this.now();
-    if (now - this.lastControlAt >= this.timing.controlMs) this.readControl();
+    if (now - this.lastControlAt >= this.timing.controlMs) {
+      this.readControl();
+      this.readBoards();
+    }
     this.checkBudget();
     if (
       this.capacity < this.global.maxInFlight &&
@@ -210,6 +244,8 @@ export class Sweep {
       this.state = this.stopping ? "stopped" : "finished";
       this.event(this.stopping ? "sweep stopped (drained)" : "sweep finished");
       this.writeStatus();
+      this.writeIndex(true);
+      this.recordPass();
       this.resolveDone?.(this.stopping ? "stopped" : "finished");
     }
   }
@@ -318,10 +354,12 @@ export class Sweep {
     }
     if (verdict.kind !== "retryable") this.held.delete(source.id);
     if (verdict.kind === "ok") {
+      this.mark(source.id, "complete", new Date(now).toISOString());
       lane.done++;
       lane.completions.push(now);
       if (clean) lane.onClean(now);
     } else if (verdict.kind === "permanent") {
+      this.mark(source.id, "failed");
       lane.failedPermanent++;
       lane.note(`${name}: ${verdict.reason}`);
       this.event(`${lane.name}: ${name} failed:permanent (${verdict.reason})`, "warn");
@@ -330,6 +368,7 @@ export class Sweep {
       lane.note(`${name}: ${verdict.reason}`);
       if (tried >= this.tuning.maxAttempts) {
         this.held.delete(source.id);
+        this.mark(source.id, "failed");
         lane.stuck++;
         this.event(
           `${lane.name}: ${name} stuck after ${tried} attempts (${verdict.reason})`,
@@ -590,8 +629,106 @@ export class Sweep {
     console.error(`Sweep persistence failed; inspect disk access: ${String(error)}`);
   }
 
+  /** Record a board's result in the index; `completedAt` only when it completed. */
+  private mark(id: string, status: string, completedAt?: string): void {
+    const entry = this.entries.get(id);
+    if (!entry) return;
+    entry.status = status;
+    if (completedAt) entry.lastCompletedAt = completedAt;
+    this.freshnessDirty = true;
+  }
+
+  /** The owner's pinned and skipped boards, re-read with the control file. A bad file is reported once and ignored. */
+  private readBoards(first = false): void {
+    let text: string;
+    try {
+      text = readFileSync(this.opts.paths.boards, "utf8");
+    } catch {
+      return;
+    }
+    if (text === this.lastBoardsText) return;
+    this.lastBoardsText = text;
+    let next: BoardChoices;
+    try {
+      next = parseChoices(text);
+    } catch (error) {
+      this.event(`boards.json ignored: ${String(error)}`, "warn");
+      return;
+    }
+    // The first read matches what planSweep already applied.
+    this.applyChoices(next, first);
+  }
+
+  private applyChoices(next: BoardChoices, quiet: boolean): void {
+    this.choices = next;
+    let skippedNow = 0;
+    for (const lane of this.lanes) {
+      const before = lane.pending.length + lane.deferred.length;
+      lane.pending = lane.pending.filter((s) => !next.skipped.has(s.id));
+      lane.deferred = lane.deferred.filter((d) => !next.skipped.has(d.source.id));
+      const removed = before - lane.pending.length - lane.deferred.length;
+      lane.due -= removed;
+      skippedNow += removed;
+      lane.pending = [
+        ...lane.pending.filter((s) => next.pinned.has(s.id)),
+        ...lane.pending.filter((s) => !next.pinned.has(s.id)),
+      ];
+    }
+    for (const e of this.entries.values()) {
+      e.pinned = next.pinned.has(e.source);
+      e.skipped = next.skipped.has(e.source);
+    }
+    this.freshnessDirty = true;
+    if (!quiet || skippedNow > 0)
+      this.event(
+        `boards.json: ${next.pinned.size} pinned, ${next.skipped.size} skipped${skippedNow ? `, ${skippedNow} dropped from this pass` : ""}`,
+      );
+  }
+
+  /** `freshness.json` when something changed (cheap), `boards-index.json` at most once a minute or when forced. */
+  private writeIndex(force = false): void {
+    if (!this.entries.size) return;
+    const now = this.now();
+    try {
+      const list = [...this.entries.values()];
+      if (this.freshnessDirty || force) {
+        writeJsonFile(this.opts.paths.freshness, summarize(list, now));
+        this.freshnessDirty = false;
+      }
+      if (force || now - this.lastIndexAt >= 60_000) {
+        writeJsonFile(this.opts.paths.index, list);
+        this.lastIndexAt = now;
+      }
+    } catch (error) {
+      this.reportingError(error);
+    }
+  }
+
+  /** One line per pass, so the app can say how long the last one took and how big it was. */
+  private recordPass(): void {
+    const sum = (key: "done" | "failedPermanent" | "stuck") =>
+      this.lanes.reduce((n, l) => n + l[key], 0);
+    const line = {
+      startedAt: new Date(this.startedAt).toISOString(),
+      endedAt: new Date(this.now()).toISOString(),
+      reason: this.stopping ? "stopped" : "finished",
+      due: this.lanes.reduce((n, l) => n + l.due, 0),
+      done: sum("done"),
+      failed: sum("failedPermanent"),
+      stuck: sum("stuck"),
+      rowsWritten: Math.round(this.rows),
+    };
+    try {
+      mkdirSync(dirname(this.opts.paths.passes), { recursive: true });
+      appendFileSync(this.opts.paths.passes, `${JSON.stringify(line)}\n`);
+    } catch (error) {
+      this.reportingError(error);
+    }
+  }
+
   private writeStatus(): void {
     this.lastStatusAt = this.now();
+    this.writeIndex();
     try {
       mkdirSync(dirname(this.opts.paths.status), { recursive: true });
       const tmp = `${this.opts.paths.status}.tmp`;
