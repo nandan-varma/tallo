@@ -82,7 +82,7 @@ export function registerSweep(program: Command, ctx: Context): void {
         choices,
       });
       if (opts.dryRun) {
-        writeJsonFile(p.freshness, summarize(index, startedAt));
+        writeJsonFile(p.freshness, summarize(index, startedAt, opts.staleHours as number));
         writeJsonFile(p.index, index);
         for (const [name, boards] of work) {
           if (only.length && !only.includes(name)) continue;
@@ -110,6 +110,7 @@ export function registerSweep(program: Command, ctx: Context): void {
         work,
         paths: p,
         index,
+        staleHours: opts.staleHours as number,
         runBoard: createBoardRunner({
           api,
           net: net.fetch,

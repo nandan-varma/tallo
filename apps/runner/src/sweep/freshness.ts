@@ -43,6 +43,12 @@ export interface LaneFreshness {
 export interface Freshness extends LaneFreshness {
   updatedAt: string;
   medianCompletedAt: string | null;
+  /**
+   * Boards a pass started now would consider: never completed, or completed more than `staleHours` ago. An upper
+   * bound: the pass also skips recently empty boards, which the index does not record.
+   */
+  dueNow: number;
+  staleHours: number;
   /** Boards left out of the numbers above: skipped by the owner, dead, or on a platform no lane collects. */
   skipped: number;
   dead: number;
@@ -117,7 +123,7 @@ function laneNumbers(entries: BoardEntry[], now: number): LaneFreshness {
  * Aggregates of the index: overall and per lane. Skipped, dead and laneless boards are counted apart, not aged: a
  * sweep can neither refresh them nor be blamed for them.
  */
-export function summarize(entries: BoardEntry[], now: number): Freshness {
+export function summarize(entries: BoardEntry[], now: number, staleHours = 20): Freshness {
   const live = entries.filter((e) => !e.skipped && !e.dead);
   const counted = live.filter((e) => e.lane !== null);
   const times = counted
@@ -131,6 +137,10 @@ export function summarize(entries: BoardEntry[], now: number): Freshness {
     updatedAt: new Date(now).toISOString(),
     ...laneNumbers(counted, now),
     medianCompletedAt: median === undefined ? null : new Date(median).toISOString(),
+    dueNow: counted.filter(
+      (e) => !e.lastCompletedAt || now - Date.parse(e.lastCompletedAt) > staleHours * 3_600_000,
+    ).length,
+    staleHours,
     skipped: entries.filter((e) => e.skipped).length,
     dead: entries.filter((e) => e.dead && !e.skipped).length,
     unlaned: live.length - counted.length,

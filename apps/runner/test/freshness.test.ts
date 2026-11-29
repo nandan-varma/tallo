@@ -89,6 +89,9 @@ describe("catalogue freshness", () => {
     const f = summarize(buildIndex(configured, state, lanes, choices), NOW);
     expect(f.total).toBe(5);
     expect(f.unlaned).toBe(1);
+    // Due at 20 h: week, old, gone and never; the fresh one is not.
+    expect(f.dueNow).toBe(4);
+    expect(f.staleHours).toBe(20);
     expect(f.skipped).toBe(1);
     expect(f.dead).toBe(1);
     expect(f.buckets).toEqual({

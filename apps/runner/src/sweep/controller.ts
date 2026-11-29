@@ -89,6 +89,8 @@ export interface SweepOptions {
   paths: SweepPaths;
   /** Every configured board; the sweep keeps it current and writes the freshness files. Absent: no files. */
   index?: BoardEntry[];
+  /** The staleness horizon of this pass, for the `dueNow` count in freshness.json. */
+  staleHours?: number;
   tuning?: Tuning;
   timing?: Timing;
   now?: () => number;
@@ -692,7 +694,7 @@ export class Sweep {
     try {
       const list = [...this.entries.values()];
       if (this.freshnessDirty || force) {
-        writeJsonFile(this.opts.paths.freshness, summarize(list, now));
+        writeJsonFile(this.opts.paths.freshness, summarize(list, now, this.opts.staleHours));
         this.freshnessDirty = false;
       }
       if (force || now - this.lastIndexAt >= 60_000) {
