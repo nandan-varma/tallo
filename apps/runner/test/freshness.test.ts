@@ -85,9 +85,10 @@ describe("catalogue freshness", () => {
     expect(index[7]?.lane).toBeNull();
   });
 
-  it("buckets by age, finds the oldest and median, and leaves skipped and dead boards out", () => {
+  it("buckets by age, finds the oldest and median, and leaves skipped, dead and laneless boards out", () => {
     const f = summarize(buildIndex(configured, state, lanes, choices), NOW);
-    expect(f.total).toBe(6);
+    expect(f.total).toBe(5);
+    expect(f.unlaned).toBe(1);
     expect(f.skipped).toBe(1);
     expect(f.dead).toBe(1);
     expect(f.buckets).toEqual({
@@ -97,7 +98,7 @@ describe("catalogue freshness", () => {
       d7to10: 0,
       d10to14: 1,
       d14plus: 1,
-      never: 2,
+      never: 1,
     });
     expect(f.oldestCompletedAt).toBe(new Date(ago(20) * 1000).toISOString());
     // Completed 20, 11, 5 and 0.2 days ago: the median is the lower middle one, 11.
@@ -106,7 +107,7 @@ describe("catalogue freshness", () => {
     expect(f.lanes.a?.oldestCompletedAt).toBe(new Date(ago(11) * 1000).toISOString());
     expect(f.lanes.b?.buckets.d14plus).toBe(1);
     expect(f.lanes.b?.buckets.never).toBe(1);
-    expect(f.lanes.none?.buckets.never).toBe(1);
+    expect(f.lanes.none).toBeUndefined();
   });
 
   it("says nothing is complete when no board ever was", () => {

@@ -43,9 +43,10 @@ export interface LaneFreshness {
 export interface Freshness extends LaneFreshness {
   updatedAt: string;
   medianCompletedAt: string | null;
-  /** Boards left out of the numbers above: skipped by the owner, or dead. */
+  /** Boards left out of the numbers above: skipped by the owner, dead, or on a platform no lane collects. */
   skipped: number;
   dead: number;
+  unlaned: number;
   lanes: Record<string, LaneFreshness>;
 }
 
@@ -112,9 +113,13 @@ function laneNumbers(entries: BoardEntry[], now: number): LaneFreshness {
   };
 }
 
-/** Aggregates of the index: overall and per lane. Skipped and dead boards are counted apart, not aged. */
+/**
+ * Aggregates of the index: overall and per lane. Skipped, dead and laneless boards are counted apart, not aged: a
+ * sweep can neither refresh them nor be blamed for them.
+ */
 export function summarize(entries: BoardEntry[], now: number): Freshness {
-  const counted = entries.filter((e) => !e.skipped && !e.dead);
+  const live = entries.filter((e) => !e.skipped && !e.dead);
+  const counted = live.filter((e) => e.lane !== null);
   const times = counted
     .flatMap((e) => (e.lastCompletedAt ? [Date.parse(e.lastCompletedAt)] : []))
     .sort((a, b) => a - b);
@@ -128,6 +133,7 @@ export function summarize(entries: BoardEntry[], now: number): Freshness {
     medianCompletedAt: median === undefined ? null : new Date(median).toISOString(),
     skipped: entries.filter((e) => e.skipped).length,
     dead: entries.filter((e) => e.dead && !e.skipped).length,
+    unlaned: live.length - counted.length,
     lanes: Object.fromEntries([...byLane].map(([name, list]) => [name, laneNumbers(list, now)])),
   };
 }
