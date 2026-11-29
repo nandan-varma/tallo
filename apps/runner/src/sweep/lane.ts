@@ -132,7 +132,8 @@ export class Lane {
   readonly name: string;
   readonly platforms: string[];
   readonly settings: LaneSettings;
-  readonly due: number;
+  /** Boards this lane was given; a board the owner skips mid-pass leaves it. */
+  due: number;
   /** Boards not started yet, in work order. */
   pending: SourceConfig[];
   deferred: Deferred[] = [];

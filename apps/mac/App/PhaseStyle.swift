@@ -7,6 +7,7 @@ extension SweepModel.Phase {
     switch self {
     case .idle: "circle.dotted"
     case .starting: "hourglass"
+    case .waiting: "clock.fill"
     case .running: "arrow.triangle.2.circlepath"
     case .held(let reason): reason.symbol
     case .draining: "stop.circle"
@@ -19,7 +20,7 @@ extension SweepModel.Phase {
   var tint: Color {
     switch self {
     case .idle, .stopped: .secondary
-    case .starting: .blue
+    case .starting, .waiting: .blue
     case .running: .green
     case .held(let reason): reason == .user ? .yellow : .orange
     case .draining: .orange
@@ -32,7 +33,8 @@ extension SweepModel.Phase {
     switch self {
     case .idle: "Not running"
     case .starting: "Starting"
-    case .running: "Seeding"
+    case .waiting: "Waiting"
+    case .running: "Refreshing"
     case .held(let reason): reason.title
     case .draining: "Stopping"
     case .finished: "Finished"
@@ -76,7 +78,7 @@ extension PauseReason {
     case .offline: "It resumes when the network is back."
     case .lowBattery: "It resumes on power, or when the battery recovers."
     case .hot: "It resumes when the Mac cools down."
-    case .budget: "The sweep hit its row budget. Raise it from the terminal to continue."
+    case .budget: "The sweep hit its row budget. Raise the budget in Settings to continue."
     }
   }
 }

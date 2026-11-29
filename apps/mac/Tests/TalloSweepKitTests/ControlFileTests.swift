@@ -55,3 +55,27 @@ struct ControlFileTests {
     #expect(try String(contentsOf: file.url, encoding: .utf8) == "[1,2]")
   }
 }
+
+struct LaneControlTests {
+  private func temporaryFile() -> ControlFile {
+    ControlFile(url: FileManager.default.temporaryDirectory.appending(path: "control-\(UUID().uuidString).json"))
+  }
+
+  @Test func writesWholeNumbersAndFlagsUnderALaneAndStampsThem() throws {
+    let file = temporaryFile()
+    try file.set(["lanes", "ashby", "concurrency"], to: 3, now: Date(timeIntervalSince1970: 100))
+    try file.set(["lanes", "ashby", "enabled"], to: false, now: Date(timeIntervalSince1970: 100))
+    try file.set(["budget", "maxRowsWritten"], to: 8_000_000)
+    let content = try file.read()
+    #expect((content["_stamps"] as? [String: Any])?["lanes.ashby.concurrency"] as? Int == 100_000)
+    #expect(file.lanes() == ["ashby": .init(enabled: false, paused: nil, concurrency: 3)])
+    #expect(file.maxRowsWritten() == 8_000_000)
+  }
+
+  @Test func aLaneTheFileDoesNotMentionIsNotListed() throws {
+    let file = temporaryFile()
+    #expect(file.lanes().isEmpty && file.maxRowsWritten() == nil)
+    try file.setPaused(true)
+    #expect(file.lanes().isEmpty)
+  }
+}

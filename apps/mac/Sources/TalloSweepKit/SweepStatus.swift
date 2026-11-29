@@ -49,23 +49,7 @@ public struct SweepStatus: Decodable, Equatable, Sendable {
     try decoder.decode(SweepStatus.self, from: data)
   }
 
-  /// `status.json` carries ISO-8601 instants with fractional seconds.
-  nonisolated(unsafe) private static let fractional: ISO8601DateFormatter = {
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return formatter
-  }()
-
-  private static var decoder: JSONDecoder {
-    let decoder = JSONDecoder()
-    decoder.dateDecodingStrategy = .custom { decoder in
-      let text = try decoder.singleValueContainer().decode(String.self)
-      if let date = fractional.date(from: text) ?? ISO8601DateFormatter().date(from: text) { return date }
-      throw DecodingError.dataCorrupted(
-        .init(codingPath: decoder.codingPath, debugDescription: "Not an ISO-8601 date: \(text)"))
-    }
-    return decoder
-  }
+  private static var decoder: JSONDecoder { SweepJSON.decoder }
 
   // MARK: Derived
 
@@ -84,6 +68,16 @@ public struct SweepStatus: Decodable, Equatable, Sendable {
   /// The lane that will finish last, by the sweep's own estimate (minutes), if any lane has one.
   public var etaMinutes: Int? { lanes.compactMap(\.etaMin).max() }
 
+  /// When the pass should end, from the lanes' own rates. A lane with work left but no rate yet makes the answer
+  /// "at least" (others have one) or unknown (none has): it is never guessed.
+  public var passEta: PassEta {
+    let working = lanes.filter { $0.remaining > 0 && $0.state != "disabled" }
+    guard !working.isEmpty else { return .done }
+    let known = working.compactMap(\.etaMin)
+    guard let longest = known.max() else { return .unknown }
+    return known.count == working.count ? .about(minutes: longest) : .atLeast(minutes: longest)
+  }
+
   /// Lanes that still have work: not done, not idle.
   public var activeLanes: [Lane] { lanes.filter { !$0.isFinished } }
 
@@ -98,6 +92,13 @@ extension KeyedDecodingContainer {
     if let fraction = try? decodeIfPresent(Double.self, forKey: key), fraction.isFinite { return Int(fraction.rounded()) }
     return nil
   }
+}
+
+public enum PassEta: Equatable, Sendable {
+  case done
+  case unknown
+  case about(minutes: Int)
+  case atLeast(minutes: Int)
 }
 
 public enum RunState: Equatable, Sendable, Decodable {
@@ -185,6 +186,9 @@ extension SweepStatus {
     public var boardsPerMin: Double
     public var etaMin: Int?
     public var errors: [String]
+    /// The lane's live concurrency and the most it may rise to.
+    public var concurrency: Int?
+    public var ceiling: Int?
 
     /// A board running now.
     public struct Board: Decodable, Equatable, Identifiable, Sendable {
@@ -224,10 +228,12 @@ extension SweepStatus {
       var boardsPerMin: Double?
       var etaMin: Int?
       var errors: [String]?
+      var concurrency: Int?
+      var ceiling: Int?
 
       enum CodingKeys: String, CodingKey {
         case state, due, done, pending, failedPermanent, stuck, deferred, inFlight, requests, r429
-        case requestsPerMin, boardsPerMin, etaMin, errors
+        case requestsPerMin, boardsPerMin, etaMin, errors, concurrency, ceiling
       }
 
       init(from decoder: any Decoder) throws {
@@ -246,6 +252,8 @@ extension SweepStatus {
         boardsPerMin = try? c.decodeIfPresent(Double.self, forKey: .boardsPerMin)
         etaMin = c.count(.etaMin)
         errors = try? c.decodeIfPresent([String].self, forKey: .errors)
+        concurrency = c.count(.concurrency)
+        ceiling = c.count(.ceiling)
       }
     }
 
@@ -265,12 +273,15 @@ extension SweepStatus {
       boardsPerMin = b.boardsPerMin ?? 0
       etaMin = b.etaMin
       errors = b.errors ?? []
+      concurrency = b.concurrency
+      ceiling = b.ceiling
     }
 
     public init(
       name: String, state: String = "running", due: Int = 0, done: Int = 0, pending: Int = 0,
       failedPermanent: Int = 0, stuck: Int = 0, deferred: Int = 0, inFlight: [Board] = [], requests: Int = 0,
-      r429: Int = 0, requestsPerMin: Int = 0, boardsPerMin: Double = 0, etaMin: Int? = nil, errors: [String] = []
+      r429: Int = 0, requestsPerMin: Int = 0, boardsPerMin: Double = 0, etaMin: Int? = nil, errors: [String] = [],
+      concurrency: Int? = nil, ceiling: Int? = nil
     ) {
       self.name = name
       self.state = state
@@ -287,7 +298,12 @@ extension SweepStatus {
       self.boardsPerMin = boardsPerMin
       self.etaMin = etaMin
       self.errors = errors
+      self.concurrency = concurrency
+      self.ceiling = ceiling
     }
+
+    /// Boards not yet finished: waiting, retrying or running.
+    public var remaining: Int { pending + deferred + inFlight.count }
 
     /// Nothing left to start or finish: every due board is done or failed for good.
     public var isFinished: Bool { due == 0 || state == "done" }
@@ -303,6 +319,11 @@ extension SweepStatus {
       let ranks = Dictionary(uniqueKeysWithValues: known.enumerated().map { ($1, $0) })
       let (ra, rb) = (ranks[a.name] ?? known.count, ranks[b.name] ?? known.count)
       return ra == rb ? a.name < b.name : ra < rb
+    }
+
+    /// Lane names in the runner's order, then any other by name.
+    public static func sortedNames(_ names: [String]) -> [String] {
+      names.map { Lane(name: $0) }.sorted(by: displayOrder).map(\.name)
     }
 
     private static let known = [

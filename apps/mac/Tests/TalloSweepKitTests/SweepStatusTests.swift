@@ -69,4 +69,19 @@ struct SweepStatusTests {
     #expect(SweepStatus.Lane(name: "x", state: "done", due: 5, done: 5).isFinished)
     #expect(!SweepStatus.Lane(name: "x", due: 5, done: 2).isFinished)
   }
+
+  @Test func theEtaIsUnknownRatherThanGuessedWhenALaneHasNoRateYet() {
+    let slow = SweepStatus.Lane(name: "workday", pending: 5, etaMin: 90)
+    let unrated = SweepStatus.Lane(name: "ashby", pending: 3, etaMin: nil)
+    let idle = SweepStatus.Lane(name: "lever", state: "done", pending: 0)
+    let off = SweepStatus.Lane(name: "meta", state: "disabled", pending: 4)
+    #expect(SweepStatus(lanes: [slow, idle, off]).passEta == .about(minutes: 90))
+    #expect(SweepStatus(lanes: [slow, unrated]).passEta == .atLeast(minutes: 90))
+    #expect(SweepStatus(lanes: [unrated]).passEta == .unknown)
+    #expect(SweepStatus(lanes: [idle, off]).passEta == .done)
+  }
+
+  @Test func laneNamesKeepTheRunnersOrder() {
+    #expect(SweepStatus.Lane.sortedNames(["zzz", "workday", "greenhouse"]) == ["greenhouse", "workday", "zzz"])
+  }
 }

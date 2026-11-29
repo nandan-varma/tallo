@@ -7,6 +7,7 @@ import { dueSources } from "../due.ts";
 import { syncSource } from "../sync.ts";
 import { parseRetryAfter } from "./classify.ts";
 import type { Cost, RunBoard, Sweep } from "./controller.ts";
+import type { BoardChoices } from "./freshness.ts";
 import type { LaneDef } from "./settings.ts";
 
 /** Rough D1 rows per posting written: a new posting touches about 20, a changed one 3, a closed one 5. */
@@ -35,13 +36,14 @@ export function estimateCost(usage: {
 /**
  * Due boards by lane. Computed once, with the staleness horizon fixed at `now`: boards completed after
  * it are never due again, and boards that age out later are not queued. Order is dueSources' order:
- * never synced first, then the oldest completed run.
+ * never synced first, then the oldest completed run. Boards the owner skips are left out; pinned ones go first in
+ * their lane.
  */
 export function planSweep(
   configured: SourceConfig[],
   state: Map<string, SourceState>,
   lanes: LaneDef[],
-  options: { staleHours: number; now: number; only?: string[] },
+  options: { staleHours: number; now: number; only?: string[]; choices?: BoardChoices },
 ): Map<string, SourceConfig[]> {
   const due = dueSources(configured, state, {
     cutoff: options.now / 1000 - options.staleHours * 3600,
@@ -49,11 +51,20 @@ export function planSweep(
   });
   const laneOf = new Map(lanes.flatMap((l) => l.platforms.map((p) => [p, l.name] as const)));
   const work = new Map<string, SourceConfig[]>(lanes.map((l) => [l.name, []]));
+  const { pinned, skipped } = options.choices ?? {
+    pinned: new Set<string>(),
+    skipped: new Set<string>(),
+  };
   for (const source of due) {
     const lane = laneOf.get(source.platform);
-    if (lane && (!options.only?.length || options.only.includes(lane)))
+    if (lane && !skipped.has(source.id) && (!options.only?.length || options.only.includes(lane)))
       work.get(lane)?.push(source);
   }
+  for (const [name, boards] of work)
+    work.set(name, [
+      ...boards.filter((b) => pinned.has(b.id)),
+      ...boards.filter((b) => !pinned.has(b.id)),
+    ]);
   return work;
 }
 

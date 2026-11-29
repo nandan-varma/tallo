@@ -88,7 +88,7 @@ horizon fixed then (`--stale-hours`, default 20): never-synced boards first, the
 meanwhile are not repeated and boards that age out meanwhile are not added.
 
 ```sh
-tallo sweep start --dry-run          # due boards per lane and the first few; collects nothing
+tallo sweep start --dry-run          # due boards per lane and the first few; collects nothing (refreshes freshness.json and boards-index.json)
 tallo sweep start [lane ...]         # needs TALLO_API_URL / TALLO_INGEST_TOKEN; Ctrl-C or SIGTERM drains, twice kills
 tallo sweep status [--json]          # table + last 15 events (or status.json); safe any time
 tallo sweep set ashby concurrency=2 gapMs=500     # lane: concurrency ceiling perHost gapMs paused enabled
@@ -150,7 +150,11 @@ and _where the time goes_ per lane: shares of source, limiter wait, cpu, ingest 
 requests per second per board (also in `--json`). A lane whose dominant cost stays put for five minutes says so in an
 event, so a slow sweep can be read rather than guessed.
 
-**Menu-bar app.** `apps/mac` is a macOS app that starts the sweep, shows its lanes, ETA and budget, and pauses it when the Mac sleeps, goes offline or runs hot (it writes `control.json` as `tallo sweep pause` does). It adopts a sweep that is already running. See `apps/mac/README.md`.
+**Catalogue age files.** Besides `status.json`, a pass writes into the sweep dir: `freshness.json` (how old the boards' last complete listings are: total, oldest, median, counts per age bucket 0-1d, 1-3d, 3-7d, 7-10d, 10-14d, 14d+ and never, overall and per lane; skipped, dead and laneless boards counted apart; `dueNow`, the boards a pass started now would consider), `boards-index.json` (every configured board: lane, `lastCompletedAt`, last status, pinned, skipped, dead) and, when it ends with work done, a line in `passes.jsonl`. All come from the board states the pass already fetches (`GET /v1/sources`, one list query), written at pass start and refreshed as boards finish. `tallo sweep start --dry-run` reads the same list, collects nothing and rewrites the first two. Postings of a board that has not listed completely for 14 days are hidden, so watch the 10-14d bucket.
+
+**Pin and skip.** `boards.json` in the sweep dir (`{"pinned": ["greenhouse:aeu"], "skipped": ["lever:x"]}`) is read at pass start and again every 3 s with the control file: a skipped board is never run (dropped from the pass if still waiting), a pinned one runs first in its lane. Pinning orders boards; it does not make a fresh board due. A wrong file is ignored with an event.
+
+**Menu-bar app.** `apps/mac` is a macOS app that keeps passes running (pass, cooldown, pass, until you press Pause), shows how old the catalogue is, its lanes, ETA and budget, lets you pin, skip or collect a board, and holds the sweep when the Mac sleeps, goes offline or runs hot (it writes `control.json` as `tallo sweep pause` does). It adopts a sweep that is already running. Tools that need fresh data should rely on it rather than seed by hand. See `apps/mac/README.md`.
 
 **Parallel runners on GitHub Actions.** `.github/workflows/sweep.yml` (started by hand: `gh workflow run sweep.yml -f platform=workday -f shards=12`) runs `tallo sync -p <platform> --shard i/n --skip-local-egress` as n parallel jobs, each on its own GitHub-hosted machine and IP, up to 6 hours each. A hash of the board id picks the shard, so each board is collected by one job, and `--stale-hours` makes a second dispatch resume where the first stopped. It needs the repository secrets `TALLO_API_URL` and `TALLO_INGEST_TOKEN` (set them with `gh secret set`; never commit them). Boards with `egress: local` stay on the Mac. The runs write through the same API, so Cloudflare usage is the same as a Mac sweep.
 

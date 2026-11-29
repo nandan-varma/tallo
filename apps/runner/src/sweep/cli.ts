@@ -11,6 +11,7 @@ import { createPooledFetch } from "../net.ts";
 import { createCpuPool, defaultThreads } from "../pool.ts";
 import { createBoardRunner, guardedFetch, planSweep } from "./board.ts";
 import { Sweep, sweepPaths } from "./controller.ts";
+import { buildIndex, readChoices, summarize, writeJsonFile } from "./freshness.ts";
 import { formatStatus, setControl, tailEvents } from "./report.ts";
 import { LANES } from "./settings.ts";
 
@@ -41,7 +42,10 @@ export function registerSweep(program: Command, ctx: Context): void {
       .command("start [lane...]")
       .description(`Run the sweep (lanes: ${laneNames.join(", ")}; default all)`),
   )
-    .option("--dry-run", "list due boards per lane and the first few; collect nothing")
+    .option(
+      "--dry-run",
+      "list due boards per lane and the first few; collect nothing (refreshes freshness.json and boards-index.json)",
+    )
     .option(
       "--stale-hours <h>",
       `skip boards completed within h hours (default ${CLOUD_STALE_HOURS})`,
@@ -67,12 +71,19 @@ export function registerSweep(program: Command, ctx: Context): void {
       );
       const state = new Map((await api.sources()).map((s) => [s.id, s]));
       const startedAt = Date.now();
-      const work = planSweep(ctx.loadSources(), state, LANES, {
+      const p = paths(opts);
+      const configured = ctx.loadSources();
+      const choices = readChoices(p.boards);
+      const index = buildIndex(configured, state, LANES, choices);
+      const work = planSweep(configured, state, LANES, {
         staleHours: opts.staleHours as number,
         now: startedAt,
         only,
+        choices,
       });
       if (opts.dryRun) {
+        writeJsonFile(p.freshness, summarize(index, startedAt, opts.staleHours as number));
+        writeJsonFile(p.index, index);
         for (const [name, boards] of work) {
           if (only.length && !only.includes(name)) continue;
           console.log(
@@ -85,7 +96,6 @@ export function registerSweep(program: Command, ctx: Context): void {
         await net.close();
         return;
       }
-      const p = paths(opts);
       // A stale stop or pause from an earlier run must not end this one at once.
       try {
         setControl(p.control, laneNames, "global", ["stop=false", "paused=false"]);
@@ -99,6 +109,8 @@ export function registerSweep(program: Command, ctx: Context): void {
         lanes,
         work,
         paths: p,
+        index,
+        staleHours: opts.staleHours as number,
         runBoard: createBoardRunner({
           api,
           net: net.fetch,
