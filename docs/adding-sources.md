@@ -43,3 +43,8 @@ platform's per-host limits whatever the concurrency. New platforms are a separat
 5. Open one PR per batch with a table of what was added/rejected and why.
 
 Company display name: the name users recognize, not the slug.
+
+Skip: boards already removed here as dead (`git log -S'"key": "<key>"' -- sources/<platform>.json`), vendor demo and
+test boards (`leverdemo*`, `ashby-embed-demo-org`, `example`, `testing`), and case variants of a configured key
+(Lever and SmartRecruiters slugs are case-insensitive, so `McDonaldsCorporation` is `mcdonaldscorporation`). A live
+account with nothing open (Workable answers 200 `[]`) is not added.

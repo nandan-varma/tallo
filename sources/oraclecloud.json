@@ -358,5 +358,281 @@
       "sitePath": "careers",
       "defaultSite": true
     }
+  },
+  {
+    "key": "fa-exki-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "Fanatics",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "eedu.fa.em3.oraclecloud.com",
+    "company": "WTW",
+    "params": {
+      "siteNumber": "CX_1003",
+      "sitePath": "CX_1003",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-ewjt-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "EXL",
+    "params": {
+      "siteNumber": "CX_2",
+      "sitePath": "CX_2",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "edyy.fa.us2.oraclecloud.com",
+    "company": "Sinclair",
+    "params": {
+      "siteNumber": "CX_2002",
+      "sitePath": "CX_2002",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-essf-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "Berkshire Hathaway Energy",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "ibwujb.fa.ocs.oraclecloud.com",
+    "company": "Ralliant",
+    "params": {
+      "siteNumber": "CX_1001",
+      "sitePath": "CX_1001",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "hcwp.fa.us2.oraclecloud.com",
+    "company": "Coherent",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1"
+    }
+  },
+  {
+    "key": "fa-etvc-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "Dallas County",
+    "params": {
+      "siteNumber": "CX_1001",
+      "sitePath": "CX_1001",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "hcwt.fa.us2.oraclecloud.com",
+    "company": "Denso",
+    "params": {
+      "siteNumber": "CX",
+      "sitePath": "CX",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "hdhl.fa.us6.oraclecloud.com",
+    "company": "Stantec",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "edmn.fa.us2.oraclecloud.com",
+    "company": "Caesars Entertainment",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1"
+    }
+  },
+  {
+    "key": "ebxr.fa.us2.oraclecloud.com",
+    "company": "DTCC",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "ejta.fa.us6.oraclecloud.com",
+    "company": "Fortive",
+    "params": {
+      "siteNumber": "CX_2001",
+      "sitePath": "CX_2001",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "elcn.fa.us2.oraclecloud.com",
+    "company": "EXP",
+    "params": {
+      "siteNumber": "CX",
+      "sitePath": "CX",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "egup.fa.us2.oraclecloud.com",
+    "company": "Vertiv",
+    "params": {
+      "siteNumber": "CX",
+      "sitePath": "CX",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-esgu-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "Montenson",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "hbbq.fa.us2.oraclecloud.com",
+    "company": "American Bureau of Shipping",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "eeik.fa.us2.oraclecloud.com",
+    "company": "University of Wyoming",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "hcgn.fa.us2.oraclecloud.com",
+    "company": "Citizens Financial Group",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "egay.fa.us6.oraclecloud.com",
+    "company": "NOV",
+    "params": {
+      "siteNumber": "CX_4001",
+      "sitePath": "CX_4001",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "eofe.fa.us2.oraclecloud.com",
+    "company": "BNY",
+    "params": {
+      "siteNumber": "CX_1001",
+      "sitePath": "CX_1001",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-enor-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "Phoenix Group",
+    "params": {
+      "siteNumber": "CX",
+      "sitePath": "CX",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-exty-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "Howmet Aerospace",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-exvu-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "GM financial",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-eomf-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "UTHealth Houston",
+    "params": {
+      "siteNumber": "CX_1002",
+      "sitePath": "CX_1002",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-emqh-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "Kent",
+    "params": {
+      "siteNumber": "CX_1001",
+      "sitePath": "CX_1001",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "emje.fa.us6.oraclecloud.com",
+    "company": "Southern Company",
+    "params": {
+      "siteNumber": "CX_1001",
+      "sitePath": "CX_1001",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "hcog.fa.em2.oraclecloud.com",
+    "company": "Intertek",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1"
+    }
+  },
+  {
+    "key": "hdde.fa.us2.oraclecloud.com",
+    "company": "Rheem",
+    "params": {
+      "siteNumber": "CX",
+      "sitePath": "CX",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "ecer.fa.em2.oraclecloud.com",
+    "company": "England Rugby",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-etgw-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "TriNet",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
   }
 ]
