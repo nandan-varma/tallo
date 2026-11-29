@@ -6,7 +6,6 @@ import { classifyError, classifyOutcome, type Verdict } from "./classify.ts";
 import {
   type BoardChoices,
   type BoardEntry,
-  noChoices,
   parseChoices,
   summarize,
   writeJsonFile,
@@ -136,7 +135,6 @@ export class Sweep {
   private lastLearnedAt = 0;
   private reportingFailed = false;
   private entries = new Map<string, BoardEntry>();
-  private choices: BoardChoices = noChoices();
   private lastBoardsText = "";
   private freshnessDirty = false;
   private lastIndexAt = 0;
@@ -662,7 +660,6 @@ export class Sweep {
   }
 
   private applyChoices(next: BoardChoices, quiet: boolean): void {
-    this.choices = next;
     let skippedNow = 0;
     for (const lane of this.lanes) {
       const before = lane.pending.length + lane.deferred.length;
