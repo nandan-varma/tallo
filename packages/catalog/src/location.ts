@@ -31,15 +31,27 @@ const ALIASES: Record<string, string> = {
   "hong kong": "HK",
   "puerto rico": "PR",
   russia: "RU",
+  "viet nam": "VN",
+  laos: "LA",
+  syria: "SY",
+  moldova: "MD",
+  brunei: "BN",
+  macau: "MO",
+  macao: "MO",
+  burma: "MM",
+  macedonia: "MK",
+  swaziland: "SZ",
+  "hong kong sar": "HK",
 };
 
-/** ISO 3166-1 alpha-2 for a country the source named (a code or an English name). Undefined when unknown. */
+/** ISO 3166-1 alpha-2 for a country the source named (an alpha-2 or alpha-3 code, or an English name). Undefined when unknown. */
 function countryCodeFor(name: string | undefined): string | undefined {
   if (!name) return undefined;
   const key = name.trim().toLowerCase().replace(/\.$/, "");
   if (ALIASES[key]) return ALIASES[key];
   if (/^[a-z]{2}$/.test(key))
     return countries.isValid(key.toUpperCase()) ? key.toUpperCase() : undefined;
+  if (/^[a-z]{3}$/.test(key)) return countries.alpha3ToAlpha2(key.toUpperCase());
   return countries.getAlpha2Code(name.trim(), "en");
 }
 

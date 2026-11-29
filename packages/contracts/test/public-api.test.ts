@@ -193,6 +193,23 @@ describe("description query schema", () => {
 });
 
 describe("searchNote", () => {
+  it("says when a country filter left out postings whose source states no country", () => {
+    const note = searchNote({
+      count: 0,
+      hasMore: false,
+      capped: false,
+      offset: 0,
+      excludedNoCountry: 12,
+    });
+    expect(note).toContain("left out 12 matching postings");
+    expect(note).toContain("without country");
+    expect(
+      searchNote({ count: 2, hasMore: false, capped: false, offset: 0, excludedNoCountry: 0 }),
+    ).not.toContain("left out");
+    expect(
+      searchNote({ count: 2, hasMore: true, capped: false, offset: 0, excludedNoCountry: 5 }),
+    ).not.toContain("left out");
+  });
   it("says what the list is and whether there is more", () => {
     expect(searchNote({ count: 0, hasMore: false, capped: false, offset: 0 })).toContain(
       "No open postings",

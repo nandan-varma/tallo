@@ -320,6 +320,7 @@ export function publicRoutes({
       capped: page.capped,
       expandedLocations: page.expanded.locations,
       remote: page.expanded.remote,
+      excludedNoCountry: page.excludedNoCountry,
       asOf: page.asOf,
       note: searchNote({
         count: page.count,
@@ -327,6 +328,7 @@ export function publicRoutes({
         capped: page.capped,
         offset,
         sort,
+        excludedNoCountry: page.excludedNoCountry,
       }),
     };
     c.header("cache-control", SEARCH_CACHE_CONTROL);

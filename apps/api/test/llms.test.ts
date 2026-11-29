@@ -119,6 +119,7 @@ describe("llms.txt matches the public API", () => {
         "capped",
         "expandedLocations",
         "remote",
+        "excludedNoCountry",
         "asOf",
         "note",
       ].sort(),

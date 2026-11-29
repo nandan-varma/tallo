@@ -8,7 +8,7 @@ import {
   type SearchSpec,
 } from "@tallo/contracts";
 import type { Db, RankedSpec } from "@tallo/db";
-import { rankedJobs } from "@tallo/db";
+import { countWithoutCountry, rankedJobs } from "@tallo/db";
 
 /**
  * The ranked search a spec asks for. The titles and companies are the words given; the places are expanded here, on
@@ -108,12 +108,19 @@ export async function searchPage(
       hasMore: false,
       capped: true,
       expanded,
+      excludedNoCountry: null,
       asOf,
     };
   }
   const rows = await rankedJobs(db, spec, { limit, offset: input.offset }, now);
   const end = input.offset + rows.length;
   const nextOffset = rows.length === limit && end < SEARCH_RESULT_CAP ? end : null;
+  // The unstated-country count runs only when a country filter was given and the list ends here: the case where
+  // the filter can have hidden the answer. It costs one more bounded read, so it is skipped when more pages follow.
+  const excludedNoCountry =
+    (spec.countries?.length ?? 0) > 0 && nextOffset === null
+      ? await countWithoutCountry(db, spec, now)
+      : null;
   return {
     hits: rows.map(toHit),
     nextOffset,
@@ -121,6 +128,7 @@ export async function searchPage(
     hasMore: nextOffset !== null,
     capped: end >= SEARCH_RESULT_CAP,
     expanded,
+    excludedNoCountry,
     asOf,
   };
 }

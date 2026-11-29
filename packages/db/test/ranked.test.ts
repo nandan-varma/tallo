@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { ftsScope, RANK_CANDIDATES, rankedJobs, schema } from "../src/index.ts";
+import {
+  countWithoutCountry,
+  ftsScope,
+  RANK_CANDIDATES,
+  rankedJobs,
+  schema,
+} from "../src/index.ts";
 import { testDb } from "../src/testing.ts";
 
 const NOW = 2_000_000_000;
@@ -387,6 +393,14 @@ describe("field filters", () => {
     expect(
       ids(await rankedJobs(db, { titles: ["data engineer"], countries: ["gb"] }, page, NOW)),
     ).toEqual([]);
+    // The filter's blind spot is countable: one row states no country, in every sort.
+    for (const sort of ["relevance", "recent", "added"] as const) {
+      expect(
+        await countWithoutCountry(db, { titles: ["data engineer"], countries: ["us"], sort }, NOW),
+        sort,
+      ).toBe(1);
+    }
+    expect(await countWithoutCountry(db, { titles: ["data engineer"] }, NOW)).toBe(0);
     // No filter leaves every stated row, including the one with no country.
     expect(
       ids(await rankedJobs(db, { titles: ["data engineer"], sort: "recent" }, page, NOW)).sort(),

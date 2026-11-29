@@ -137,7 +137,7 @@ export const publicSearchSchema = z.object({
     .max(8, "takes at most 8 values")
     .default([])
     .describe(
-      "Optional. Repeat up to 8 times with two-letter ISO 3166-1 alpha-2 country codes (case-insensitive, stored uppercase: US, CA, DE). Only postings whose primary location states one of these countries are returned. Rows where the source stated no country code are excluded, so coverage is partial; the code is never inferred from location text.",
+      "Optional. Repeat up to 8 times with two-letter ISO 3166-1 alpha-2 country codes (case-insensitive, stored uppercase: US, CA, DE). Only postings whose primary location states one of these countries are returned. Rows where the source stated no country code are excluded, so coverage is partial (the largest boards, such as Greenhouse, state only free-text places); the code is never inferred from location text. The response field excludedNoCountry says how many matching postings the filter left out.",
     ),
   postedWithin: z.coerce
     .number({ error: "must be a whole number of days" })
@@ -235,6 +235,14 @@ export const publicSearchPageSchema = z.object({
     .boolean()
     .describe(
       "True when a remote alias in location was applied as a work-mode filter instead of a place.",
+    ),
+  excludedNoCountry: z
+    .number()
+    .int()
+    .nonnegative()
+    .nullable()
+    .describe(
+      "Only with a country filter, and only when the list ends on this page: how many postings matching the rest of the search the filter left out because their source stated no country (they may be in the country; Tallo never infers it). Null when there is no country filter or more pages follow. Repeat the search without country, or with a location, to see them.",
     ),
   asOf: z.string().describe("ISO 8601 UTC time the catalog answered."),
   note: z
@@ -512,8 +520,14 @@ export function searchNote(input: {
   capped: boolean;
   offset: number;
   sort?: SearchSort;
+  excludedNoCountry?: number | null;
 }): string {
   const { count, hasMore, capped, offset } = input;
+  const excluded = input.excludedNoCountry ?? 0;
+  const unstated =
+    excluded > 0
+      ? ` The country filter left out ${excluded} matching ${excluded === 1 ? "posting" : "postings"} whose source states no country; search again without country to include ${excluded === 1 ? "it" : "them"}.`
+      : "";
   const sort = input.sort ?? SEARCH_DEFAULT_SORT;
   if (count === 0) {
     if (offset > 0) {
@@ -521,15 +535,15 @@ export function searchNote(input: {
         ? `There is no page at offset ${offset}: a search lists at most ${SEARCH_RESULT_CAP} results.`
         : "No more open postings match this search. Start again without cursor, or widen the titles.";
     }
-    return "No open postings match. Try other title words, or drop a company, a place, a country or a date window.";
+    return `No open postings match. Try other title words, or drop a company, a place, a country or a date window.${unstated}`;
   }
   const lead = sortLead(sort);
   if (capped) {
-    return `${lead} This page reached the ${SEARCH_RESULT_CAP}-result cap for one search. Refine the titles, company or places to see a different set.`;
+    return `${lead} This page reached the ${SEARCH_RESULT_CAP}-result cap for one search. Refine the titles, company or places to see a different set.${unstated}`;
   }
   return hasMore
     ? `${lead} Pass next as cursor for the next page.`
-    : `${lead} This is the last page.`;
+    : `${lead} This is the last page.${unstated}`;
 }
 
 /** The chunk of a description from `offset`, and where the next chunk starts (null at the end). */

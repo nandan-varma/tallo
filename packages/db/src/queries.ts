@@ -273,6 +273,48 @@ async function dateJobs(
 }
 
 /**
+ * How many results a spec's `countries` filter left out only because the row's source stated no country: the same
+ * search with the country filter replaced by `country_code IS NULL`. Counted the way the search lists (relevance:
+ * one per `groupKey`, within the ranked candidate window; date sorts: every open location, within their window), so
+ * the number is what the list would have gained. Zero without a country filter.
+ */
+export async function countWithoutCountry(
+  db: Db,
+  spec: RankedSpec,
+  now = Math.floor(Date.now() / 1000),
+): Promise<number> {
+  if (!spec.countries || spec.countries.length === 0) return 0;
+  const match = rankedMatch(spec);
+  if (!match) return 0;
+  const rest: RankedSpec = { ...spec, countries: undefined };
+  const unstated = sql`${jobs.countryCode} IS NULL`;
+  const sort = spec.sort ?? SEARCH_DEFAULT_SORT;
+  if (sort === "relevance") {
+    const [row] = await db
+      .select({ n: sql<number>`count(DISTINCT ${groupKey})` })
+      .from(
+        sql`${candidatesFor(match, [...candidateFilter(rest, now), unstated])} AS cand INNER JOIN jobs ON jobs.id = cand.id`,
+      );
+    return Number(row?.n ?? 0);
+  }
+  const filter = [...listedJobs(now), ...fieldFilters(rest, now), unstated];
+  if (sort === "posted") filter.push(sql`${jobs.postedAt} IS NOT NULL`);
+  const remote = remoteOrPlaces(rest);
+  if (remote) filter.push(remote);
+  const [row] = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(jobs)
+    .innerJoin(sources, eq(sources.id, jobs.sourceId))
+    .where(
+      and(
+        sql`${jobs.id} IN (SELECT rowid FROM jobs_fts WHERE jobs_fts MATCH ${match} ORDER BY rowid DESC LIMIT ${DATE_SORT_WINDOW})`,
+        ...filter,
+      ),
+    );
+  return Number(row?.n ?? 0);
+}
+
+/**
  * The results for a spec: most relevant first by default. `relevance` returns one row per `groupKey` (a requisition,
  * else a company and title): the best-ranked location, with `locations` = how many of the candidates share that key.
  * `recent`, `posted` and `added` order by date or insertion and list every open location. Only what the site shows.
