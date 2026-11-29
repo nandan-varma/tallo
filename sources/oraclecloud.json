@@ -382,7 +382,8 @@
     "company": "EXL",
     "params": {
       "siteNumber": "CX_2",
-      "sitePath": "CX_2"
+      "sitePath": "CX_2",
+      "defaultSite": true
     }
   },
   {
@@ -399,7 +400,8 @@
     "company": "Berkshire Hathaway Energy",
     "params": {
       "siteNumber": "CX_1",
-      "sitePath": "CX_1"
+      "sitePath": "CX_1",
+      "defaultSite": true
     }
   },
   {
@@ -424,7 +426,8 @@
     "company": "Dallas County",
     "params": {
       "siteNumber": "CX_1001",
-      "sitePath": "CX_1001"
+      "sitePath": "CX_1001",
+      "defaultSite": true
     }
   },
   {
@@ -432,7 +435,8 @@
     "company": "Denso",
     "params": {
       "siteNumber": "CX",
-      "sitePath": "CX"
+      "sitePath": "CX",
+      "defaultSite": true
     }
   },
   {
@@ -440,7 +444,8 @@
     "company": "Stantec",
     "params": {
       "siteNumber": "CX_1",
-      "sitePath": "CX_1"
+      "sitePath": "CX_1",
+      "defaultSite": true
     }
   },
   {
@@ -456,7 +461,8 @@
     "company": "DTCC",
     "params": {
       "siteNumber": "CX_1",
-      "sitePath": "CX_1"
+      "sitePath": "CX_1",
+      "defaultSite": true
     }
   },
   {
@@ -464,7 +470,8 @@
     "company": "Fortive",
     "params": {
       "siteNumber": "CX_2001",
-      "sitePath": "CX_2001"
+      "sitePath": "CX_2001",
+      "defaultSite": true
     }
   },
   {
@@ -472,7 +479,8 @@
     "company": "EXP",
     "params": {
       "siteNumber": "CX",
-      "sitePath": "CX"
+      "sitePath": "CX",
+      "defaultSite": true
     }
   },
   {
@@ -480,7 +488,8 @@
     "company": "Vertiv",
     "params": {
       "siteNumber": "CX",
-      "sitePath": "CX"
+      "sitePath": "CX",
+      "defaultSite": true
     }
   },
   {
@@ -488,7 +497,8 @@
     "company": "Montenson",
     "params": {
       "siteNumber": "CX_1",
-      "sitePath": "CX_1"
+      "sitePath": "CX_1",
+      "defaultSite": true
     }
   },
   {
@@ -496,7 +506,8 @@
     "company": "American Bureau of Shipping",
     "params": {
       "siteNumber": "CX_1",
-      "sitePath": "CX_1"
+      "sitePath": "CX_1",
+      "defaultSite": true
     }
   },
   {
@@ -504,7 +515,8 @@
     "company": "University of Wyoming",
     "params": {
       "siteNumber": "CX_1",
-      "sitePath": "CX_1"
+      "sitePath": "CX_1",
+      "defaultSite": true
     }
   },
   {
@@ -512,7 +524,8 @@
     "company": "Citizens Financial Group",
     "params": {
       "siteNumber": "CX_1",
-      "sitePath": "CX_1"
+      "sitePath": "CX_1",
+      "defaultSite": true
     }
   },
   {
@@ -520,7 +533,8 @@
     "company": "NOV",
     "params": {
       "siteNumber": "CX_4001",
-      "sitePath": "CX_4001"
+      "sitePath": "CX_4001",
+      "defaultSite": true
     }
   },
   {
@@ -528,7 +542,8 @@
     "company": "BNY",
     "params": {
       "siteNumber": "CX_1001",
-      "sitePath": "CX_1001"
+      "sitePath": "CX_1001",
+      "defaultSite": true
     }
   },
   {
@@ -536,7 +551,8 @@
     "company": "Phoenix Group",
     "params": {
       "siteNumber": "CX",
-      "sitePath": "CX"
+      "sitePath": "CX",
+      "defaultSite": true
     }
   },
   {
@@ -544,7 +560,8 @@
     "company": "Howmet Aerospace",
     "params": {
       "siteNumber": "CX_1",
-      "sitePath": "CX_1"
+      "sitePath": "CX_1",
+      "defaultSite": true
     }
   },
   {
@@ -552,7 +569,8 @@
     "company": "GM financial",
     "params": {
       "siteNumber": "CX_1",
-      "sitePath": "CX_1"
+      "sitePath": "CX_1",
+      "defaultSite": true
     }
   },
   {
@@ -560,7 +578,8 @@
     "company": "UTHealth Houston",
     "params": {
       "siteNumber": "CX_1002",
-      "sitePath": "CX_1002"
+      "sitePath": "CX_1002",
+      "defaultSite": true
     }
   },
   {
@@ -568,7 +587,8 @@
     "company": "Kent",
     "params": {
       "siteNumber": "CX_1001",
-      "sitePath": "CX_1001"
+      "sitePath": "CX_1001",
+      "defaultSite": true
     }
   },
   {
@@ -576,7 +596,8 @@
     "company": "Southern Company",
     "params": {
       "siteNumber": "CX_1001",
-      "sitePath": "CX_1001"
+      "sitePath": "CX_1001",
+      "defaultSite": true
     }
   },
   {
@@ -592,7 +613,8 @@
     "company": "Rheem",
     "params": {
       "siteNumber": "CX",
-      "sitePath": "CX"
+      "sitePath": "CX",
+      "defaultSite": true
     }
   },
   {
@@ -600,7 +622,8 @@
     "company": "England Rugby",
     "params": {
       "siteNumber": "CX_1",
-      "sitePath": "CX_1"
+      "sitePath": "CX_1",
+      "defaultSite": true
     }
   },
   {
@@ -608,7 +631,8 @@
     "company": "TriNet",
     "params": {
       "siteNumber": "CX_1",
-      "sitePath": "CX_1"
+      "sitePath": "CX_1",
+      "defaultSite": true
     }
   }
 ]
