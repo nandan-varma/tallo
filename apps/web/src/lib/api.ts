@@ -72,6 +72,7 @@ export async function runSearch(
     hasMore: page.hasMore,
     capped: page.capped,
     expanded: { locations: page.expandedLocations, remote: page.remote },
+    excludedNoCountry: page.excludedNoCountry,
     asOf: page.asOf,
   };
 }

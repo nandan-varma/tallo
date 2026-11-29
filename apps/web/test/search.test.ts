@@ -193,6 +193,7 @@ describe("runSearch", () => {
       capped: false,
       expandedLocations: [],
       remote: false,
+      excludedNoCountry: null,
       asOf: "2026-11-21T00:00:00.000Z",
       note: "",
     });

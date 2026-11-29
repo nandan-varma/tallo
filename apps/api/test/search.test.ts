@@ -671,6 +671,18 @@ describe("GET /v1/search", () => {
     expect(recent.results.map((hit) => hit.id)).toEqual([String(uncoded), String(fresh)]);
     const countries = await body("title=data+engineer&sort=recent&country=US&country=CA");
     expect(countries.results.map((hit) => hit.id)).toEqual([String(fresh)]);
+
+    // The last page of a country search says how many matches it left out for want of a stated country.
+    const last = (await (await get(app, "title=data+engineer&sort=recent&country=US")).json()) as {
+      excludedNoCountry: number | null;
+      note: string;
+    };
+    expect(last.excludedNoCountry).toBe(1);
+    expect(last.note).toContain("left out 1 matching posting");
+    const unfiltered = (await (await get(app, "title=data+engineer&sort=recent")).json()) as {
+      excludedNoCountry: number | null;
+    };
+    expect(unfiltered.excludedNoCountry).toBeNull();
   });
 
   it("answers a note when nothing matches, and refuses a URL over 2 KB before any query", async () => {

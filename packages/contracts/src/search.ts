@@ -158,6 +158,11 @@ export interface SearchPage {
   capped: boolean;
   /** The place words as the server expanded them. */
   expanded: ExpandedPlacesView;
+  /**
+   * With a `country` filter on a list that ends on this page: how many matching postings the filter left out
+   * because their source stated no country. Null when there is no country filter, or more pages follow.
+   */
+  excludedNoCountry: number | null;
   /** When the catalog answered, ISO 8601 UTC. */
   asOf: string;
 }

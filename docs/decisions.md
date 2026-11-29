@@ -2,6 +2,15 @@
 
 Short ADR-style log. Newest first. Add an entry when a choice would otherwise be re-litigated.
 
+**D21. The country filter reports what it hid (2026-11-28).** `country=US` on a board whose source states no country
+(Greenhouse, Gem, Pinpoint, Jobvite, Personio, Netflix and the Eightfold sites state free-text places only; about 21%
+of open postings overall) returned nothing, silently. Nothing is inferred to fix that. Instead the search answer has
+`excludedNoCountry`: with a `country` filter, on the page where the list ends, the number of matching postings the
+filter left out because `country_code` is null (same candidate window and counting unit as the list; one extra bounded
+read, skipped while more pages follow). The note repeats it and llms.txt says to retry without `country`. Separately,
+`sourceLocation` now also resolves a stated ISO alpha-3 code and a few country-name variants; no platform's `map`
+changed, so no `version` was bumped and existing rows pick the values up when their postings next change.
+
 **D20. Keep two thin collection adapters and one current contract (2026-11-22).** Cloud collection remains a first-class migration target. Mac and cloud share the engine, source policies and structured failure decisions. Current writers must supply dedupe keys and implement diff-or-finish; its large-listing diff path remains necessary. The backfill endpoint is retired after checking the live catalog has no missing keys. Retain inferred-value filtering because historical stored facts still contain such values. `apps/api/wrangler.json` is the canonical deployment/local configuration, mapped by the cf adapter. Manual Mac collection stays active; named cloud collections work with scheduled collection disabled. Normal/rare tiers remain weekly labels on persisted sources; merging them would add schema churn without simplifying the active algorithm.
 
 **D19. Structured search filters and field availability (2026-11-23).** `GET /v1/search` takes `country` (up to 8

@@ -36,6 +36,15 @@ describe("htmlToText", () => {
 });
 
 describe("sourceLocation", () => {
+  it("turns a stated alpha-3 code or country-name variant into alpha-2 through the ISO tables only", () => {
+    const code = (country: string) => sourceLocation("x", { country }).countryCode;
+    expect(code("GBR")).toBe("GB");
+    expect(code("IND")).toBe("IN");
+    expect(code("Viet Nam")).toBe("VN");
+    expect(code("Laos")).toBe("LA");
+    expect(code("Remote")).toBeUndefined();
+    expect(code("ZZZ")).toBeUndefined();
+  });
   it("never reads city, region, country or remote out of the text", () => {
     for (const text of [
       "Austin, TX",

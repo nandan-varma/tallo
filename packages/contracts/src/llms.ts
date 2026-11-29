@@ -76,6 +76,7 @@ export const LLMS_EXAMPLES: {
     capped: false,
     expandedLocations: [],
     remote: true,
+    excludedNoCountry: null,
     asOf: "2026-11-20T09:20:00.000Z",
     note: "Best matches first. This is the last page.",
   },
@@ -298,7 +299,7 @@ The message says what was wrong and the hint shows the fix.
 
 1. Search with one to four specific titles (backend engineer, platform engineer), or with a company when you have no title. Add the places the person named, and a country or a date window if they gave one.
 2. Read the results. Use hasMore (or next) to continue; stop after a few pages. capped means the ${SEARCH_RESULT_CAP}-result cap stopped the list; refine the search instead of asking for more.
-3. **If count is 0, do not widen immediately.** Check /v1/companies?prefix= for the canonical spelling of the company, and /v1/titles?prefix= for a title word the catalog actually holds. Read expandedLocations and remote to see how the place words were interpreted; a remote word is a work-mode filter, not a text match. Retry with those exact values. Only then widen the titles, one step at a time.
+3. **If count is 0, do not widen immediately.** Check /v1/companies?prefix= for the canonical spelling of the company, and /v1/titles?prefix= for a title word the catalog actually holds. Read expandedLocations and remote to see how the place words were interpreted; a remote word is a work-mode filter, not a text match. If you passed country and excludedNoCountry is above 0, the postings exist but their source states no country: repeat without country. Retry with those exact values. Only then widen the titles, one step at a time.
 4. Fetch /v1/jobs/:id only for postings on the shortlist.
 5. A posting's description comes whole from /v1/jobs/:id; use /v1/jobs/:id/description only to read a very long one in pieces.
 
@@ -315,7 +316,7 @@ recent, posted and added read the newest ${DATE_SORT_WINDOW} matches of a query,
 
 Not every source states every field. countryCode, postedAt, pay and compensation, workMode, employmentType, city and region, and department may be null or empty because the source stated nothing. (A source's team label is stored where it gives one, but these responses do not return it.) Null always means unknown: Tallo never infers a country, a date, pay or a work mode from location or description text.
 
-- **countryCode is partial**: many postings have none, and some large boards state locations as free text only. A country filter therefore excludes postings whose source stated no code.
+- **countryCode is partial**: many postings have none, and some large boards state locations as free text only. A country filter therefore excludes postings whose source stated no code, and some boards (Stripe, for one) state none at all, so country=US can return nothing for them. With a country filter, excludedNoCountry on the last page counts the matching postings it left out; if it is above 0, repeat the search without country (and read each location) to see them.
 - **postedAt is omitted by some large feeds.** recent and postedWithin fall back to when Tallo first saw the posting; posted lists only postings with a source-stated date.
 - **sourceLastListedAt is the board's last complete listing**, not a per-posting sighting.
 
