@@ -100,6 +100,29 @@ struct SweepCommandTests {
     #expect(command.environment["TALLO_SWEEP_DIR"] == "/tmp/sweep")
   }
 
+  @Test func aDryRunLooksAtEveryLaneAndNeverKeepsTheMacAwake() throws {
+    var settings = SweepSettings()
+    settings.lanes = ["ashby"]
+    let command = try SweepCommand.make(
+      settings: settings, paths: SweepPaths(directory: URL(fileURLWithPath: "/tmp/sweep")), kind: .dryRun,
+      environment: [:], fileExists: { good.contains($0) }, isExecutable: { good.contains($0) }
+    ).get()
+    #expect(
+      command.arguments == [
+        "--max-http-header-size=65536", "src/cli.ts", "sweep", "start", "--stale-hours", "20",
+        "--dir", "/tmp/sweep", "--dry-run",
+      ])
+  }
+
+  @Test func oneBoardIsCollectedWithSyncAndItsSource() throws {
+    let command = try SweepCommand.make(
+      settings: SweepSettings(), paths: SweepPaths(directory: URL(fileURLWithPath: "/tmp/sweep")),
+      kind: .board("greenhouse:stripe"), environment: [:], fileExists: { good.contains($0) },
+      isExecutable: { good.contains($0) }
+    ).get()
+    #expect(command.arguments == ["--max-http-header-size=65536", "src/cli.ts", "sync", "--source", "greenhouse:stripe"])
+  }
+
   @Test func lanesAndStaleHoursFollowTheSettings() throws {
     var settings = SweepSettings()
     settings.lanes = ["workday", "oracle-icims"]
@@ -153,6 +176,14 @@ struct SweepSettingsTests {
     #expect(settings.keepAwake)
     #expect(settings.rules.settleAfterWake == 10)
     #expect(settings.notifications.finished)
+    #expect(settings.notifications.stale)
+    #expect(settings.keepRefreshing && settings.cooldownMinutes == 30 && !settings.userPaused)
+  }
+
+  @Test func theOldStartOnLaunchKeyIsIgnored() throws {
+    let saved = #"{"startOnLaunch":true,"userPaused":true}"#
+    let settings = try JSONDecoder().decode(SweepSettings.self, from: Data(saved.utf8))
+    #expect(settings.userPaused)
   }
 
   @Test func roundTripsThroughTheStore() {

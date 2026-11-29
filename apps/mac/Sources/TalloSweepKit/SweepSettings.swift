@@ -13,8 +13,12 @@ public struct SweepSettings: Equatable, Codable, Sendable {
   public var lanes: [String] = []
   /// Hold the Mac awake while the sweep runs and is not paused.
   public var keepAwake = true
-  /// Start the sweep when the app opens.
-  public var startOnLaunch = false
+  /// Start another pass after each one ends, until the owner presses Pause.
+  public var keepRefreshing = true
+  /// Minutes to wait after a pass ends before the next starts.
+  public var cooldownMinutes = 30
+  /// The owner pressed Pause. It outlasts a relaunch: only Resume lifts it.
+  public var userPaused = false
   public var rules = PauseRules()
   public var notifications = Notifications()
 
@@ -22,12 +26,15 @@ public struct SweepSettings: Equatable, Codable, Sendable {
     public var finished = true
     public var problems = true
     public var budget = true
+    /// The oldest board has gone 10 days without a complete listing.
+    public var stale = true
     public init() {}
     public init(from decoder: any Decoder) throws {
       let c = try decoder.container(keyedBy: CodingKeys.self)
       finished = try c.decodeIfPresent(Bool.self, forKey: .finished) ?? true
       problems = try c.decodeIfPresent(Bool.self, forKey: .problems) ?? true
       budget = try c.decodeIfPresent(Bool.self, forKey: .budget) ?? true
+      stale = try c.decodeIfPresent(Bool.self, forKey: .stale) ?? true
     }
   }
 
@@ -41,7 +48,9 @@ public struct SweepSettings: Equatable, Codable, Sendable {
     staleHours = try c.decodeIfPresent(Int.self, forKey: .staleHours) ?? d.staleHours
     lanes = try c.decodeIfPresent([String].self, forKey: .lanes) ?? d.lanes
     keepAwake = try c.decodeIfPresent(Bool.self, forKey: .keepAwake) ?? d.keepAwake
-    startOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .startOnLaunch) ?? d.startOnLaunch
+    keepRefreshing = try c.decodeIfPresent(Bool.self, forKey: .keepRefreshing) ?? d.keepRefreshing
+    cooldownMinutes = try c.decodeIfPresent(Int.self, forKey: .cooldownMinutes) ?? d.cooldownMinutes
+    userPaused = try c.decodeIfPresent(Bool.self, forKey: .userPaused) ?? d.userPaused
     rules = try c.decodeIfPresent(PauseRules.self, forKey: .rules) ?? d.rules
     notifications = try c.decodeIfPresent(Notifications.self, forKey: .notifications) ?? d.notifications
   }

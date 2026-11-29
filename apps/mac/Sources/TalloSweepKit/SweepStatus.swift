@@ -49,23 +49,7 @@ public struct SweepStatus: Decodable, Equatable, Sendable {
     try decoder.decode(SweepStatus.self, from: data)
   }
 
-  /// `status.json` carries ISO-8601 instants with fractional seconds.
-  nonisolated(unsafe) private static let fractional: ISO8601DateFormatter = {
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return formatter
-  }()
-
-  private static var decoder: JSONDecoder {
-    let decoder = JSONDecoder()
-    decoder.dateDecodingStrategy = .custom { decoder in
-      let text = try decoder.singleValueContainer().decode(String.self)
-      if let date = fractional.date(from: text) ?? ISO8601DateFormatter().date(from: text) { return date }
-      throw DecodingError.dataCorrupted(
-        .init(codingPath: decoder.codingPath, debugDescription: "Not an ISO-8601 date: \(text)"))
-    }
-    return decoder
-  }
+  private static var decoder: JSONDecoder { SweepJSON.decoder }
 
   // MARK: Derived
 
@@ -185,6 +169,9 @@ extension SweepStatus {
     public var boardsPerMin: Double
     public var etaMin: Int?
     public var errors: [String]
+    /// The lane's live concurrency and the most it may rise to.
+    public var concurrency: Int?
+    public var ceiling: Int?
 
     /// A board running now.
     public struct Board: Decodable, Equatable, Identifiable, Sendable {
@@ -224,10 +211,12 @@ extension SweepStatus {
       var boardsPerMin: Double?
       var etaMin: Int?
       var errors: [String]?
+      var concurrency: Int?
+      var ceiling: Int?
 
       enum CodingKeys: String, CodingKey {
         case state, due, done, pending, failedPermanent, stuck, deferred, inFlight, requests, r429
-        case requestsPerMin, boardsPerMin, etaMin, errors
+        case requestsPerMin, boardsPerMin, etaMin, errors, concurrency, ceiling
       }
 
       init(from decoder: any Decoder) throws {
@@ -246,6 +235,8 @@ extension SweepStatus {
         boardsPerMin = try? c.decodeIfPresent(Double.self, forKey: .boardsPerMin)
         etaMin = c.count(.etaMin)
         errors = try? c.decodeIfPresent([String].self, forKey: .errors)
+        concurrency = c.count(.concurrency)
+        ceiling = c.count(.ceiling)
       }
     }
 
@@ -265,12 +256,15 @@ extension SweepStatus {
       boardsPerMin = b.boardsPerMin ?? 0
       etaMin = b.etaMin
       errors = b.errors ?? []
+      concurrency = b.concurrency
+      ceiling = b.ceiling
     }
 
     public init(
       name: String, state: String = "running", due: Int = 0, done: Int = 0, pending: Int = 0,
       failedPermanent: Int = 0, stuck: Int = 0, deferred: Int = 0, inFlight: [Board] = [], requests: Int = 0,
-      r429: Int = 0, requestsPerMin: Int = 0, boardsPerMin: Double = 0, etaMin: Int? = nil, errors: [String] = []
+      r429: Int = 0, requestsPerMin: Int = 0, boardsPerMin: Double = 0, etaMin: Int? = nil, errors: [String] = [],
+      concurrency: Int? = nil, ceiling: Int? = nil
     ) {
       self.name = name
       self.state = state
@@ -287,6 +281,8 @@ extension SweepStatus {
       self.boardsPerMin = boardsPerMin
       self.etaMin = etaMin
       self.errors = errors
+      self.concurrency = concurrency
+      self.ceiling = ceiling
     }
 
     /// Nothing left to start or finish: every due board is done or failed for good.

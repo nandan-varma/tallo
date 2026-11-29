@@ -35,10 +35,20 @@ public struct SweepCommand: Equatable, Sendable {
   public var workingDirectory: URL
   public var environment: [String: String]
 
+  /// What to run: the sweep, a read-only look at what a pass would take, or one board by hand.
+  public enum Kind: Equatable, Sendable {
+    case sweep
+    /// `sweep start --dry-run`: one list query, collects nothing, refreshes the freshness files.
+    case dryRun
+    /// `sync --source <id>`: collect one board now.
+    case board(String)
+  }
+
   /// Builds the command, or says everything that is wrong with the setup.
   public static func make(
     settings: SweepSettings,
     paths: SweepPaths,
+    kind: Kind = .sweep,
     environment base: [String: String] = ProcessInfo.processInfo.environment,
     fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
     isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
@@ -57,14 +67,17 @@ public struct SweepCommand: Equatable, Sendable {
     if node == nil { problems.append(.nodeMissing) }
     guard problems.isEmpty, let node else { return .failure(SetupFailure(problems: problems)) }
 
-    var arguments = [
-      "--max-http-header-size=65536", "src/cli.ts", "sweep", "start",
-      "--stale-hours", String(max(0, settings.staleHours)),
-      "--dir", paths.directory.path,
+    var arguments = ["--max-http-header-size=65536", "src/cli.ts"]
+    switch kind {
+    case .sweep, .dryRun:
+      arguments += ["sweep", "start", "--stale-hours", String(max(0, settings.staleHours)), "--dir", paths.directory.path]
       // The app holds the keep-awake assertion itself, so pausing lets the Mac sleep.
-      "--no-caffeinate",
-    ]
-    arguments += settings.lanes
+      if kind == .sweep { arguments.append("--no-caffeinate") } else { arguments.append("--dry-run") }
+      // A dry run looks at every lane, so the catalogue numbers do not depend on the lanes chosen for the sweep.
+      if kind == .sweep { arguments += settings.lanes }
+    case .board(let id):
+      arguments += ["sync", "--source", id]
+    }
     var environment = base
     environment["PATH"] = Self.path(prepending: [(node as NSString).deletingLastPathComponent], to: base["PATH"])
     environment["TALLO_SWEEP_DIR"] = paths.directory.path
