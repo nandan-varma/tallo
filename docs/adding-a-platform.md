@@ -49,3 +49,25 @@ Nothing else changes: not contracts, not the db, not the runner.
   slice cannot be partitioned return `complete: false`.
 - Sites needing a browser session: out of scope for the runner today; record in `docs/platforms.md` as blocked.
 - Rate limits: prefer per-host settings in the runner over platform-specific sleeps.
+
+## Discovery lessons (from the retired EveryRole scraper)
+
+- Most "impossible" careers sites are a known ATS or a plain JSON call. Before a browser: `curl -sIL` the careers
+  URL for ATS markers (a `grnh.se` link, an `icims.com` apply page), then grep the site's own JS bundles for
+  `api`, `algolia`, `search`, `endpoint`; the real listing call is usually a plain string there.
+- Algolia careers boards: the app id, search-only key and index name sit in the bundle (public by design). The
+  listing is one `POST https://<appId>-dsn.algolia.net/1/indexes/<index>/query` with `X-Algolia-Application-Id` and
+  `X-Algolia-API-Key` headers and body `{"query":"","hitsPerPage":1000,"page":<n>}`, paged until `nbPages`. Read the
+  key from the bundle each time; do not commit one.
+- Search APIs often default to relevance, so stale postings outrank fresh ones. Set an explicit newest-first
+  parameter when one exists, and never rely on order for completeness: compare the collected count with the
+  source's own total.
+- A site whose feed repeats the same ATS under another brand (VMware under Broadcom, Splunk under Cisco) is one
+  source, not two; a second source duplicates every posting.
+- A board that moved ATS (Mishimoto: Greenhouse 404, now Rippling) is a new key on the new platform.
+- A WAF that bans on bursts (Akamai on Infosys and Uber, AWS challenge on Eightfold, Avature stretching responses)
+  is handled by per-host limits and short read timeouts; a listing must survive failed details.
+- Many "listing rows" are not postings (campaign or talent-community pages with no apply URL): skip rows with no
+  link instead of inventing one.
+
+Per-site endpoint notes for sites Tallo does not collect yet: `docs/candidates-from-everyrole.md`.

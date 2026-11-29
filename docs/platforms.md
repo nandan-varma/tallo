@@ -2,6 +2,7 @@
 
 Tracked in git on purpose (not in the database). Update when a platform or its sources change.
 Source counts: `pnpm --filter @tallo/runner tallo sources`.
+Sites with a known public endpoint that Tallo does not collect yet: `docs/candidates-from-everyrole.md`.
 
 Tiers by value (share of jobs in the legacy dataset): Tier 1 = Greenhouse, Lever, Ashby, SmartRecruiters
 (99% of configured boards); Tier 2 = Workday (large employers, hard pagination); Tier 3 = custom company
