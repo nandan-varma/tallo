@@ -1,35 +1,6 @@
 import SwiftUI
 import TalloSweepKit
 
-/// Throughput, cost against the budget, and rate limiting, as four tiles.
-struct MetricGrid: View {
-  let status: SweepStatus
-
-  var body: some View {
-    GlassEffectContainer(spacing: 10) {
-      Grid(horizontalSpacing: 10, verticalSpacing: 10) {
-        GridRow {
-          MetricTile(
-            title: "Requests", value: "\(Format.count(status.requestsPerMinute))/min", symbol: "arrow.up.arrow.down",
-            detail: "\(status.global.inFlight) boards in flight")
-          MetricTile(
-            title: "Rows written", value: Format.count(status.cost.rowsWritten), symbol: "cylinder.split.1x2",
-            detail: "of \(Format.count(status.cost.budget)) budget", gauge: status.cost.budgetFraction,
-            tint: status.cost.budgetFraction > 0.8 ? .orange : .green)
-        }
-        GridRow {
-          MetricTile(
-            title: "R2 writes", value: Format.count(status.cost.r2Puts), symbol: "externaldrive",
-            detail: "\(Format.count(status.cost.rowsPerMin)) rows/min")
-          MetricTile(
-            title: "Rate limits", value: Format.count(status.rate429), symbol: "gauge.with.dots.needle.50percent",
-            detail: "ingest \(status.global.ingestLatencyMs) ms")
-        }
-      }
-    }
-  }
-}
-
 /// What needs you, in plain words: a setup problem, a crash, a silent sweep or a spent budget. A board that failed
 /// for good is not here: that is normal for a sweep this size, and it shows on its lane.
 struct ProblemList: View {

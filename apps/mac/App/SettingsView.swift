@@ -12,7 +12,7 @@ struct SettingsView: View {
       Tab("Notifications", systemImage: "bell") { NotificationSettings(model: model) }
     }
     .scenePadding()
-    .frame(width: 480, height: 420)
+    .frame(width: 480, height: 460)
   }
 }
 
@@ -29,7 +29,16 @@ private struct GeneralSettings: View {
             launchAtLogin = LoginItem.isEnabled
           }
         if let error = model.loginItemError { Text(error).font(.caption).foregroundStyle(.orange) }
-        Toggle("Start seeding when the app opens", isOn: $model.settings.startOnLaunch)
+      }
+      Section {
+        Toggle("Keep refreshing", isOn: $model.settings.keepRefreshing)
+        Stepper(
+          "Wait \(model.settings.cooldownMinutes) minutes between passes", value: $model.settings.cooldownMinutes,
+          in: 5...240, step: 5
+        )
+        .disabled(!model.settings.keepRefreshing)
+      } footer: {
+        Text("After a pass ends, the next one starts by itself unless you pressed Pause. A pass only takes boards older than the hours below, so a quiet one is cheap.")
       }
       Section {
         Toggle("Keep the Mac awake while seeding", isOn: $model.settings.keepAwake)
@@ -52,10 +61,14 @@ private struct SweepSettingsTab: View {
       }
       Section {
         Stepper("Skip boards done within \(model.settings.staleHours) hours", value: $model.settings.staleHours, in: 0...168)
+        Stepper(
+          "Row budget: \(Format.count(model.budget ?? 6_000_000))",
+          value: Binding(get: { model.budget ?? 6_000_000 }, set: { model.setBudget($0) }),
+          in: 500_000...50_000_000, step: 500_000)
         TextField(
           "Lanes", text: lanes, prompt: Text("All"))
       } footer: {
-        Text("Lanes are separated by spaces, for example: workday oracle-icims. Empty runs all of them.")
+        Text("The budget is the most D1 rows a pass may write; at that point every lane holds. Lanes are separated by spaces, for example: workday oracle-icims. Empty runs all of them.")
       }
     }
     .formStyle(.grouped)
@@ -102,7 +115,8 @@ private struct NotificationSettings: View {
   var body: some View {
     Form {
       Section {
-        Toggle("When the sweep finishes", isOn: $model.settings.notifications.finished)
+        Toggle("When a pass finishes (only without Keep refreshing)", isOn: $model.settings.notifications.finished)
+        Toggle("When a board is 10 days old", isOn: $model.settings.notifications.stale)
         Toggle("When something goes wrong", isOn: $model.settings.notifications.problems)
         Toggle("When the budget passes 80%", isOn: $model.settings.notifications.budget)
       }

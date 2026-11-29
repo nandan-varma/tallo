@@ -1,100 +1,169 @@
 import SwiftUI
 import TalloSweepKit
 
-/// The lanes that still have work, each with its progress; the finished ones fold away.
+/// The lanes (one per group of job-board platforms) with their progress and controls. Lanes with work left come
+/// first; the rest fold away.
 struct LaneList: View {
-  let status: SweepStatus
+  let model: SweepModel
   @State private var expanded: Set<String> = []
-  @State private var showFinished = false
+  @State private var showOthers = false
+
+  private var names: [String] {
+    SweepStatus.Lane.sortedNames(
+      Array(Set((model.status?.lanes.map(\.name) ?? []) + (model.freshness?.lanes.keys.map { $0 } ?? []))))
+  }
 
   var body: some View {
-    let active = status.lanes.filter { !$0.isFinished && $0.done + $0.failedPermanent < $0.due || $0.inFlight.count > 0 }
-    let finished = status.lanes.filter { lane in !active.contains(where: { $0.id == lane.id }) }
-    VStack(alignment: .leading, spacing: 4) {
-      SectionHeader(title: "Lanes", trailing: "\(status.boardsDone) / \(status.boardsDue) boards")
-      VStack(spacing: 2) {
-        ForEach(active) { lane in
-          LaneRow(lane: lane, isExpanded: expanded.contains(lane.id)) {
-            withAnimation(.smooth(duration: 0.25)) {
-              if expanded.contains(lane.id) { expanded.remove(lane.id) } else { expanded.insert(lane.id) }
-            }
+    let names = names
+    let working = model.isAlive ? names.filter { name in (lane(name)?.remaining ?? 0) > 0 || !enabled(name) || paused(name) } : []
+    let others = names.filter { !working.contains($0) }
+    if !names.isEmpty {
+      VStack(alignment: .leading, spacing: 4) {
+        SectionHeader(title: "Lanes", trailing: model.isAlive ? "\(working.count) of \(names.count) working" : nil)
+        VStack(spacing: 2) {
+          ForEach(working, id: \.self) { row($0) }
+        }
+        if !others.isEmpty {
+          DisclosureGroup(isExpanded: $showOthers) {
+            VStack(spacing: 2) { ForEach(others, id: \.self) { row($0) } }
+          } label: {
+            Text(working.isEmpty ? "All lanes (\(others.count))" : "\(others.count) more").font(.caption).foregroundStyle(.secondary)
           }
+          .padding(.top, 4)
         }
       }
-      if !finished.isEmpty {
-        DisclosureGroup(isExpanded: $showFinished) {
-          VStack(spacing: 2) {
-            ForEach(finished) { lane in LaneRow(lane: lane, isExpanded: false, toggle: nil) }
-          }
-        } label: {
-          Text("\(finished.count) finished").font(.caption).foregroundStyle(.secondary)
-        }
-        .padding(.top, 4)
+    }
+  }
+
+  private func lane(_ name: String) -> SweepStatus.Lane? { model.status?.lanes.first { $0.name == name } }
+  private func enabled(_ name: String) -> Bool { model.laneControls[name]?.enabled ?? true }
+  private func paused(_ name: String) -> Bool { model.laneControls[name]?.paused ?? false }
+
+  private func row(_ name: String) -> some View {
+    LaneRow(
+      model: model, name: name, lane: lane(name), fresh: model.freshness?.lanes[name],
+      isExpanded: expanded.contains(name)
+    ) {
+      withAnimation(.smooth(duration: 0.25)) {
+        if expanded.contains(name) { expanded.remove(name) } else { expanded.insert(name) }
       }
     }
   }
 }
 
 private struct LaneRow: View {
-  let lane: SweepStatus.Lane
+  let model: SweepModel
+  let name: String
+  let lane: SweepStatus.Lane?
+  let fresh: Freshness.LaneFreshness?
   let isExpanded: Bool
-  let toggle: (() -> Void)?
+  let toggle: () -> Void
+
+  private var control: ControlFile.LaneControl? { model.laneControls[name] }
+  private var enabled: Bool { control?.enabled ?? true }
+  private var paused: Bool { control?.paused ?? false }
 
   var body: some View {
     VStack(spacing: 6) {
-      Button {
-        toggle?()
-      } label: {
+      Button(action: toggle) {
         VStack(spacing: 5) {
           HStack(spacing: 8) {
-            Text(laneTitle(lane.name)).font(.callout.weight(.medium))
-            if lane.stuck > 0 || lane.failedPermanent > 0 { warning }
+            Text(laneTitle(name)).font(.callout.weight(.medium))
+            if !enabled { tag("Off") } else if paused { tag("Paused") }
+            if let lane, lane.stuck > 0 || lane.failedPermanent > 0 { warning(lane) }
             Spacer()
-            Text("\(lane.done) / \(lane.due)").font(.callout).monospacedDigit().foregroundStyle(.secondary)
-            if toggle != nil {
-              Image(systemName: "chevron.right")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .rotationEffect(.degrees(isExpanded ? 90 : 0))
-            }
+            trailing
+            Image(systemName: "chevron.right")
+              .font(.caption2.weight(.semibold))
+              .foregroundStyle(.tertiary)
+              .rotationEffect(.degrees(isExpanded ? 90 : 0))
           }
-          ProgressView(value: lane.progress)
-            .progressViewStyle(.linear)
-            .tint(lane.isFinished ? .blue : .green)
-          HStack {
-            Text(detail).font(.caption).foregroundStyle(.tertiary).monospacedDigit()
-            Spacer()
-            if let eta = lane.etaMin, !lane.isFinished {
-              Text("about \(Format.eta(minutes: eta)) left").font(.caption).foregroundStyle(.tertiary).monospacedDigit()
+          if let lane, model.isAlive, lane.due > 0 {
+            ProgressView(value: lane.progress).progressViewStyle(.linear).tint(enabled && !paused ? .green : .gray)
+            HStack {
+              Text(detail(lane)).font(.caption).foregroundStyle(.tertiary).monospacedDigit()
+              Spacer()
+              if enabled, lane.remaining > 0 { Text(eta(lane)).font(.caption).foregroundStyle(.tertiary).monospacedDigit() }
             }
           }
         }
         .contentShape(.rect)
       }
       .buttonStyle(.plain)
-      .disabled(toggle == nil)
+      .accessibilityLabel(accessibilityTitle)
+      .accessibilityHint(isExpanded ? "Hides the controls" : "Shows the controls")
 
-      if isExpanded { runningBoards.transition(.opacity.combined(with: .move(edge: .top))) }
+      if isExpanded { controls.transition(.opacity.combined(with: .move(edge: .top))) }
     }
     .padding(.vertical, 6)
-    .accessibilityElement(children: .combine)
-    .accessibilityLabel("\(laneTitle(lane.name)), \(lane.done) of \(lane.due) boards done")
   }
 
-  private var warning: some View {
-    Label {
-      Text(
-        [lane.failedPermanent > 0 ? "\(lane.failedPermanent) failed" : nil, lane.stuck > 0 ? "\(lane.stuck) stuck" : nil]
-          .compactMap { $0 }.joined(separator: ", "))
-    } icon: {
-      Image(systemName: "exclamationmark.triangle.fill")
+  @ViewBuilder private var trailing: some View {
+    if let lane, model.isAlive, lane.due > 0 {
+      Text("\(lane.done) / \(lane.due)").font(.callout).monospacedDigit().foregroundStyle(.secondary)
+    } else if let fresh, let age = fresh.oldestCompletedAt.map({ Date.now.timeIntervalSince($0) }) {
+      Text("oldest \(Format.shortAge(age))").font(.callout).monospacedDigit()
+        .foregroundStyle(age >= Freshness.warnAfter ? Color.orange : Color.secondary)
     }
+  }
+
+  private var accessibilityTitle: String {
+    var parts = [laneTitle(name)]
+    if !enabled { parts.append("off") } else if paused { parts.append("paused") }
+    if let lane, model.isAlive, lane.due > 0 { parts.append("\(lane.done) of \(lane.due) boards done") }
+    return parts.joined(separator: ", ")
+  }
+
+  private var controls: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Toggle("Collect this lane", isOn: Binding(get: { enabled }, set: { model.setLane(name, "enabled", to: $0) }))
+      Toggle("Hold it for now", isOn: Binding(get: { paused }, set: { model.setLane(name, "paused", to: $0) }))
+        .disabled(!enabled)
+      if let concurrency = control?.concurrency ?? lane?.concurrency {
+        Stepper(
+          "Boards at once: \(concurrency)",
+          value: Binding(get: { concurrency }, set: { model.setLane(name, "concurrency", to: $0) }), in: 1...64)
+      }
+      if let lane, !lane.inFlight.isEmpty { runningBoards(lane) }
+      if let error = lane?.errors.last {
+        Label(error, systemImage: "exclamationmark.circle").font(.caption2).foregroundStyle(.orange).lineLimit(2)
+      }
+    }
+    .toggleStyle(.switch)
+    .controlSize(.small)
+    .font(.caption)
+    .padding(.leading, 4)
+  }
+
+  private func runningBoards(_ lane: SweepStatus.Lane) -> some View {
+    VStack(alignment: .leading, spacing: 3) {
+      ForEach(lane.inFlight.sorted { $0.runningSec > $1.runningSec }.prefix(6)) { board in
+        HStack {
+          Text(board.name).font(.caption).lineLimit(1).truncationMode(.middle)
+          Spacer()
+          Text(Format.duration(Double(board.runningSec))).font(.caption).foregroundStyle(.tertiary).monospacedDigit()
+        }
+      }
+      if lane.inFlight.count > 6 { Text("and \(lane.inFlight.count - 6) more").font(.caption2).foregroundStyle(.tertiary) }
+    }
+  }
+
+  private func tag(_ text: String) -> some View {
+    Text(text).font(.caption2.weight(.medium)).padding(.horizontal, 6).padding(.vertical, 1)
+      .background(.quaternary, in: .capsule)
+  }
+
+  private func warning(_ lane: SweepStatus.Lane) -> some View {
+    Label(
+      [lane.failedPermanent > 0 ? "\(lane.failedPermanent) failed" : nil, lane.stuck > 0 ? "\(lane.stuck) stuck" : nil]
+        .compactMap { $0 }.joined(separator: ", "),
+      systemImage: "exclamationmark.triangle.fill"
+    )
     .font(.caption2)
     .foregroundStyle(.orange)
-    .labelStyle(.titleAndIcon)
   }
 
-  private var detail: String {
+  private func detail(_ lane: SweepStatus.Lane) -> String {
     var parts: [String] = []
     if lane.inFlight.count > 0 { parts.append("\(lane.inFlight.count) running") }
     if lane.requestsPerMin > 0 { parts.append("\(Format.count(lane.requestsPerMin)) req/min") }
@@ -102,27 +171,7 @@ private struct LaneRow: View {
     return parts.joined(separator: " · ")
   }
 
-  private var runningBoards: some View {
-    VStack(alignment: .leading, spacing: 3) {
-      ForEach(lane.inFlight.sorted { $0.runningSec > $1.runningSec }.prefix(8)) { board in
-        HStack {
-          Text(board.name).font(.caption).lineLimit(1).truncationMode(.middle)
-          Spacer()
-          Text(Format.duration(Double(board.runningSec))).font(.caption).foregroundStyle(.tertiary).monospacedDigit()
-        }
-      }
-      if lane.inFlight.count > 8 {
-        Text("and \(lane.inFlight.count - 8) more").font(.caption2).foregroundStyle(.tertiary)
-      }
-      if lane.inFlight.isEmpty { Text("Nothing running right now.").font(.caption).foregroundStyle(.tertiary) }
-      if let error = lane.errors.last {
-        Label(error, systemImage: "exclamationmark.circle")
-          .font(.caption2)
-          .foregroundStyle(.orange)
-          .lineLimit(2)
-          .padding(.top, 2)
-      }
-    }
-    .padding(.leading, 4)
+  private func eta(_ lane: SweepStatus.Lane) -> String {
+    lane.etaMin.map { "about \(Format.eta(minutes: $0)) left" } ?? "time left unknown"
   }
 }

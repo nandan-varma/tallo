@@ -11,6 +11,25 @@ enum Format {
     return "\(s)s"
   }
 
+  /// How old something is, in words: `just now`, `12 min`, `5h 38m`, `2d 4h`.
+  static func age(_ seconds: Double) -> String {
+    let total = max(0, Int(seconds.rounded()))
+    if total < 60 { return "under a minute" }
+    if total < 3600 { return "\(total / 60) min" }
+    if total < 48 * 3600 { return duration(Double(total / 60 * 60)) }
+    let (d, h) = (total / 86_400, total % 86_400 / 3600)
+    return h > 0 ? "\(d)d \(h)h" : "\(d)d"
+  }
+
+  /// The one-figure age for the menu bar and the board list: `<1m`, `12m`, `5h`, `2d`.
+  static func shortAge(_ seconds: Double) -> String {
+    let total = max(0, Int(seconds.rounded()))
+    if total < 60 { return "<1m" }
+    if total < 3600 { return "\(total / 60)m" }
+    if total < 48 * 3600 { return "\(total / 3600)h" }
+    return "\(total / 86_400)d"
+  }
+
   /// `5.4M`, `143k`, `812`.
   static func count(_ value: Int) -> String {
     switch abs(value) {

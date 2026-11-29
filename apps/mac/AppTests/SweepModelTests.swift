@@ -10,6 +10,7 @@ struct SweepModelTests {
   private struct Rig {
     let model: SweepModel
     let paths: SweepPaths
+    let defaults: UserDefaults
     var control: ControlFile { ControlFile(url: paths.control) }
   }
 
@@ -24,7 +25,7 @@ struct SweepModelTests {
     settings.rules = rules
     let store = SettingsStore(defaults: defaults)
     store.save(settings)
-    let rig = Rig(model: SweepModel(paths: paths, store: store), paths: paths)
+    let rig = Rig(model: SweepModel(paths: paths, store: store), paths: paths, defaults: defaults)
     try writeStatus(rig, pid: pid)
     return rig
   }
@@ -58,6 +59,12 @@ struct SweepModelTests {
   @Test func showsNotRunningWhenTheProcessIsGone() async throws {
     let rig = try rig(pid: 999_999)
     await rig.model.refresh()
+    #expect(rig.model.isAlive == false)
+    guard case .waiting = rig.model.phase else {
+      Issue.record("expected the waiting phase")
+      return
+    }
+    rig.model.settings.keepRefreshing = false
     #expect(rig.model.phase == .idle)
   }
 
@@ -172,5 +179,154 @@ struct SweepModelTests {
     rig.model.start()
     #expect(rig.model.setupFailure?.problems.first == .repoMissing("/nonexistent/tallo"))
     if case .failed = rig.model.phase {} else { Issue.record("expected the failed phase") }
+  }
+
+  // MARK: Keep refreshing
+
+  /// A rig whose runner cannot start, so "starting a pass" shows up as a setup failure and never runs anything.
+  private func offlineRig(pid: Int = 999_999) async throws -> Rig {
+    let rig = try rig(pid: pid)
+    rig.model.settings.repoPath = "/nonexistent/tallo"
+    await rig.model.refresh()
+    return rig
+  }
+
+  @Test func startsAPassByItselfWhenNothingIsRunning() async throws {
+    let rig = try await offlineRig()
+    rig.model.scheduleStep()
+    #expect(rig.model.setupFailure?.problems.first == .repoMissing("/nonexistent/tallo"))
+  }
+
+  @Test func doesNotStartWhileAPassIsRunning() async throws {
+    let rig = try await offlineRig(pid: Int(getpid()))
+    rig.model.scheduleStep()
+    #expect(rig.model.setupFailure == nil)
+  }
+
+  @Test func doesNotStartWhenKeepRefreshingIsOff() async throws {
+    let rig = try await offlineRig()
+    rig.model.settings.keepRefreshing = false
+    rig.model.scheduleStep()
+    #expect(rig.model.setupFailure == nil)
+  }
+
+  @Test func waitsOutTheCooldownAfterAPassFinished() async throws {
+    let rig = try rig()
+    rig.model.settings.repoPath = "/nonexistent/tallo"
+    try writeStatus(rig, state: "finished", age: 600)
+    await rig.model.refresh()
+    #expect(rig.model.lastEnded != nil)
+    rig.model.scheduleStep()
+    #expect(rig.model.setupFailure == nil)
+    guard case .waiting(let at) = rig.model.phase else {
+      Issue.record("expected the waiting phase")
+      return
+    }
+    #expect(abs(at.timeIntervalSinceNow - (30 * 60 - 600)) < 5)
+    // Past the cooldown it starts.
+    rig.model.scheduleStep(now: .now.addingTimeInterval(30 * 60))
+    #expect(rig.model.setupFailure != nil)
+  }
+
+  @Test func theOwnersPauseHoldsBackTheNextPassAndSurvivesARelaunch() async throws {
+    let rig = try await offlineRig()
+    rig.model.pauseByUser()
+    rig.model.scheduleStep()
+    #expect(rig.model.setupFailure == nil)
+    #expect(rig.model.phase == .held(.user))
+    #expect(rig.model.settings.userPaused)
+    // A new model over the same saved settings is still paused.
+    let again = SweepModel(paths: rig.paths, store: SettingsStore(defaults: rig.defaults))
+    #expect(again.pause.reasons == [.user])
+    again.resumeByUser()
+    #expect(!again.settings.userPaused)
+  }
+
+  @Test func anAutomaticPauseIsNotTheOwnersPauseAndIsNotSaved() async throws {
+    let rig = try await offlineRig()
+    rig.model.handle(.network(online: false))
+    rig.model.scheduleStep()
+    #expect(rig.model.setupFailure == nil)
+    #expect(rig.model.phase == .held(.offline))
+    #expect(!rig.model.settings.userPaused)
+    rig.model.handle(.network(online: true))
+    rig.model.scheduleStep()
+    #expect(rig.model.setupFailure != nil)
+  }
+
+  @Test func aPausePersistedFromBeforeIsKeptWhenAdoptingARunningSweep() async throws {
+    let rig = try rig()
+    rig.model.pauseByUser()
+    await rig.model.refresh()
+    // The sweep says it is not paused; the owner's saved pause wins and is written to the control file.
+    #expect(rig.model.phase == .held(.user))
+    #expect(try isPaused(rig) == true)
+  }
+
+  @Test func aSetupProblemIsNotRetriedInALoop() async throws {
+    let rig = try await offlineRig()
+    rig.model.scheduleStep()
+    let first = rig.model.setupFailure
+    rig.model.scheduleStep()
+    #expect(first != nil && rig.model.setupFailure == first)
+    if case .failed = rig.model.phase {} else { Issue.record("expected the failed phase") }
+  }
+
+  // MARK: Controls and files
+
+  @Test func readsTheCatalogueAgeFromFreshnessJson() async throws {
+    let rig = try rig()
+    let oldest = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3 * 3600))
+    try Data(
+      #"{"updatedAt":"\#(oldest)","total":10,"oldestCompletedAt":"\#(oldest)","buckets":{"lt1d":10}}"#.utf8
+    ).write(to: rig.paths.freshness)
+    await rig.model.refresh()
+    let age = try #require(rig.model.freshness?.oldestAge())
+    #expect(abs(age - 3 * 3600) < 5)
+  }
+
+  @Test func laneOrdersGoThroughTheControlFileAndOutliveAPass() async throws {
+    let rig = try rig()
+    rig.model.setLane("ashby", "enabled", to: false)
+    rig.model.setLane("ashby", "concurrency", to: 2)
+    #expect(rig.model.laneControls["ashby"] == .init(enabled: false, paused: nil, concurrency: 2))
+    rig.model.setBudget(8_000_000)
+    #expect(rig.model.budget == 8_000_000)
+    #expect(rig.control.maxRowsWritten() == 8_000_000)
+  }
+
+  @Test func pinningAndSkippingAreSavedForTheRunner() async throws {
+    let rig = try rig()
+    rig.model.togglePin("greenhouse:aeu")
+    rig.model.toggleSkip("greenhouse:webflow")
+    #expect(try BoardChoicesFile(url: rig.paths.boards).read() == BoardChoices(pinned: ["greenhouse:aeu"], skipped: ["greenhouse:webflow"]))
+    rig.model.toggleSkip("greenhouse:aeu")
+    #expect(rig.model.choices.pinned.isEmpty)
+  }
+
+  @Test func loadsTheBoardListWhenAsked() async throws {
+    let rig = try rig()
+    try Data(#"[{"source":"a:x","lane":"a","lastCompletedAt":null,"status":null,"pinned":false,"skipped":false,"dead":false}]"#.utf8)
+      .write(to: rig.paths.boardsIndex)
+    await rig.model.loadBoards()
+    #expect(rig.model.boards.map(\.id) == ["a:x"])
+  }
+
+  @Test func collectingABoardWithoutARunnerSaysWhatIsMissing() async throws {
+    let rig = try rig()
+    rig.model.settings.repoPath = "/nonexistent/tallo"
+    rig.model.runBoard("a:x")
+    guard case .finished(let ok, let detail) = rig.model.boardRuns["a:x"] else {
+      Issue.record("expected a result")
+      return
+    }
+    #expect(!ok && detail.contains("/nonexistent/tallo"))
+  }
+
+  @Test func theBoardResultIsTheRunnersLastMessage() {
+    let log = #"{"msg":"starting sync"}\#n{"msg":"sync finished","sources":1}"#
+    #expect(SweepModel.summary(of: log, ok: true, status: 0) == "Collected: sync finished")
+    #expect(SweepModel.summary(of: #"{"error":"409 busy"}"#, ok: false, status: 1) == "Failed (code 1). 409 busy")
+    #expect(SweepModel.summary(of: "", ok: true, status: 0) == "Collected.")
   }
 }

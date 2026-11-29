@@ -1,26 +1,24 @@
 import SwiftUI
 import TalloSweepKit
 
-/// Start, pause and stop. Glass buttons that blend together, as one control.
+/// Pause and Resume, large; Refresh now beside it when nothing is running.
 struct ControlBar: View {
   let model: SweepModel
+
+  private var userPaused: Bool { model.pause.reasons.contains(.user) }
 
   var body: some View {
     GlassEffectContainer(spacing: 10) {
       HStack(spacing: 10) {
         primary
-        if model.isActive {
-          Button(role: .destructive) {
-            model.stop()
+        if !model.isActive, !userPaused, model.settings.keepRefreshing {
+          Button {
+            model.start()
           } label: {
-            Label(model.phase == .draining ? "Stop now" : "Stop", systemImage: "stop.fill")
-              .frame(maxWidth: .infinity)
+            Label("Refresh now", systemImage: "arrow.clockwise")
           }
           .buttonStyle(.glass)
-          .help(
-            model.phase == .draining
-              ? "End the sweep immediately, without letting boards finish."
-              : "Let the boards in flight finish, then exit.")
+          .help("Start the next pass now instead of waiting.")
         }
       }
       .controlSize(.large)
@@ -28,22 +26,23 @@ struct ControlBar: View {
   }
 
   @ViewBuilder private var primary: some View {
-    if !model.isActive {
-      Button {
-        model.start()
-      } label: {
-        Label(model.phase == .finished ? "Run again" : "Start", systemImage: "play.fill")
-          .frame(maxWidth: .infinity)
-      }
-      .buttonStyle(.glassProminent)
-      .keyboardShortcut(.defaultAction)
-    } else if model.pause.reasons.contains(.user) {
+    if userPaused {
       Button {
         model.resumeByUser()
       } label: {
         Label("Resume", systemImage: "play.fill").frame(maxWidth: .infinity)
       }
       .buttonStyle(.glassProminent)
+      .keyboardShortcut(.defaultAction)
+      .help("Start refreshing again.")
+    } else if !model.isActive, !model.settings.keepRefreshing {
+      Button {
+        model.start()
+      } label: {
+        Label(model.phase == .finished ? "Run again" : "Start", systemImage: "play.fill").frame(maxWidth: .infinity)
+      }
+      .buttonStyle(.glassProminent)
+      .keyboardShortcut(.defaultAction)
     } else {
       Button {
         model.pauseByUser()
@@ -51,7 +50,9 @@ struct ControlBar: View {
         Label("Pause", systemImage: "pause.fill").frame(maxWidth: .infinity)
       }
       .buttonStyle(.glassProminent)
+      .keyboardShortcut(.defaultAction)
       .disabled(model.phase == .draining)
+      .help("Stop starting boards, and stay stopped until you press Resume. Boards already running finish.")
     }
   }
 }

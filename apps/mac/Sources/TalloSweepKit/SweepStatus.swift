@@ -68,6 +68,16 @@ public struct SweepStatus: Decodable, Equatable, Sendable {
   /// The lane that will finish last, by the sweep's own estimate (minutes), if any lane has one.
   public var etaMinutes: Int? { lanes.compactMap(\.etaMin).max() }
 
+  /// When the pass should end, from the lanes' own rates. A lane with work left but no rate yet makes the answer
+  /// "at least" (others have one) or unknown (none has): it is never guessed.
+  public var passEta: PassEta {
+    let working = lanes.filter { $0.remaining > 0 && $0.state != "disabled" }
+    guard !working.isEmpty else { return .done }
+    let known = working.compactMap(\.etaMin)
+    guard let longest = known.max() else { return .unknown }
+    return known.count == working.count ? .about(minutes: longest) : .atLeast(minutes: longest)
+  }
+
   /// Lanes that still have work: not done, not idle.
   public var activeLanes: [Lane] { lanes.filter { !$0.isFinished } }
 
@@ -82,6 +92,13 @@ extension KeyedDecodingContainer {
     if let fraction = try? decodeIfPresent(Double.self, forKey: key), fraction.isFinite { return Int(fraction.rounded()) }
     return nil
   }
+}
+
+public enum PassEta: Equatable, Sendable {
+  case done
+  case unknown
+  case about(minutes: Int)
+  case atLeast(minutes: Int)
 }
 
 public enum RunState: Equatable, Sendable, Decodable {
@@ -285,6 +302,9 @@ extension SweepStatus {
       self.ceiling = ceiling
     }
 
+    /// Boards not yet finished: waiting, retrying or running.
+    public var remaining: Int { pending + deferred + inFlight.count }
+
     /// Nothing left to start or finish: every due board is done or failed for good.
     public var isFinished: Bool { due == 0 || state == "done" }
 
@@ -299,6 +319,11 @@ extension SweepStatus {
       let ranks = Dictionary(uniqueKeysWithValues: known.enumerated().map { ($1, $0) })
       let (ra, rb) = (ranks[a.name] ?? known.count, ranks[b.name] ?? known.count)
       return ra == rb ? a.name < b.name : ra < rb
+    }
+
+    /// Lane names in the runner's order, then any other by name.
+    public static func sortedNames(_ names: [String]) -> [String] {
+      names.map { Lane(name: $0) }.sorted(by: displayOrder).map(\.name)
     }
 
     private static let known = [

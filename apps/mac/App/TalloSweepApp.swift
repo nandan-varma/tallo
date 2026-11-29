@@ -8,7 +8,8 @@ struct TalloSweepApp: App {
   init() {
     let model = SweepModel(paths: Self.paths())
     _model = State(initialValue: model)
-    model.begin()
+    // The tests run inside this app. It must not start real passes while they do.
+    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { model.begin() }
   }
 
   /// `--sweep-dir <folder>` points the app at another set of sweep files (for trying it without a real sweep).
@@ -35,6 +36,12 @@ struct TalloSweepApp: App {
     .windowResizability(.contentSize)
     .defaultLaunchBehavior(.suppressed)
 
+    Window("Boards", id: BoardsWindow.id) {
+      BoardsView(model: model)
+    }
+    .defaultSize(width: 760, height: 600)
+    .defaultLaunchBehavior(.suppressed)
+
     Settings {
       SettingsView(model: model)
     }
@@ -43,4 +50,8 @@ struct TalloSweepApp: App {
 
 enum DashboardWindow {
   static let id = "dashboard"
+}
+
+enum BoardsWindow {
+  static let id = "boards"
 }

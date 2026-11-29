@@ -4,7 +4,7 @@ import TalloSweepKit
 
 /// The window that opens from the menu bar.
 struct PopoverView: View {
-  let model: SweepModel
+  @Bindable var model: SweepModel
   /// True when shown in its own window rather than the menu bar window.
   var inWindow = false
   @Environment(\.openSettings) private var openSettings
@@ -15,15 +15,12 @@ struct PopoverView: View {
     VStack(spacing: 0) {
       ScrollView {
         VStack(spacing: 16) {
-          StateCard(model: model)
+          CatalogueCard(model: model)
           ControlBar(model: model)
+          keepRefreshing
           ProblemList(model: model)
-          if let status = model.status, model.isAlive || model.health != .notRunning {
-            if model.isAlive {
-              MetricGrid(status: status)
-              LaneList(status: status)
-            }
-          }
+          PassCard(model: model)
+          LaneList(model: model)
           EventList(events: model.events)
         }
         .padding(16)
@@ -41,19 +38,32 @@ struct PopoverView: View {
 
   private static let maxContentHeight: CGFloat = 620
 
+  private var keepRefreshing: some View {
+    Toggle(isOn: $model.settings.keepRefreshing) {
+      VStack(alignment: .leading, spacing: 1) {
+        Text("Keep refreshing")
+        Text("Starts the next pass \(model.settings.cooldownMinutes) min after one ends.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+    }
+    .toggleStyle(.switch)
+    .padding(.horizontal, 4)
+  }
+
   private var footer: some View {
-    HStack(spacing: 4) {
-      if let read = model.lastRead, model.isAlive {
-        Text("Updated \(read, style: .relative) ago").font(.caption2).foregroundStyle(.tertiary)
+    HStack(spacing: 10) {
+      Button("Boards") {
+        NSApp.activate()
+        openWindow(id: BoardsWindow.id)
       }
+      .help("Choose which boards run, and collect one now")
+      Button("Settings") {
+        NSApp.activate()
+        openSettings()
+      }
+      Button("Log") { model.openLogs() }
+        .help("Open the log folder")
       Spacer()
-      Button {
-        model.openLogs()
-      } label: {
-        Image(systemName: "folder")
-      }
-      .help("Open the log folder")
-      .accessibilityLabel("Open log folder")
       if !inWindow {
         Button {
           NSApp.activate()
@@ -64,14 +74,6 @@ struct PopoverView: View {
         .help("Open in a window")
         .accessibilityLabel("Open in a window")
       }
-      Button {
-        NSApp.activate()
-        openSettings()
-      } label: {
-        Image(systemName: "gearshape")
-      }
-      .help("Settings")
-      .accessibilityLabel("Settings")
       Button {
         QuitFlow.run(model: model)
       } label: {

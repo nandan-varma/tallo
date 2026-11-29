@@ -706,7 +706,7 @@ export class Sweep {
     }
   }
 
-  /** One line per pass, so the app can say how long the last one took and how big it was. */
+  /** One line per pass that had work, so the app can say how long the last one took and how big it was. */
   private recordPass(): void {
     const sum = (key: "done" | "failedPermanent" | "stuck") =>
       this.lanes.reduce((n, l) => n + l[key], 0);
@@ -720,6 +720,8 @@ export class Sweep {
       stuck: sum("stuck"),
       rowsWritten: Math.round(this.rows),
     };
+    // A pass with nothing due says nothing about how long a pass takes.
+    if (line.due === 0) return;
     try {
       mkdirSync(dirname(this.opts.paths.passes), { recursive: true });
       appendFileSync(this.opts.paths.passes, `${JSON.stringify(line)}\n`);

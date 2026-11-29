@@ -12,6 +12,8 @@ final class SweepModel {
   enum Phase: Equatable {
     case idle
     case starting
+    /// Between passes: the next one starts at this time.
+    case waiting(Date)
     case running
     case held(PauseReason)
     case draining
@@ -35,6 +37,25 @@ final class SweepModel {
   private(set) var isStarting = false
   private(set) var lastRead: Date?
   private(set) var loginItemError: String?
+  private(set) var freshness: Freshness?
+  private(set) var lastPass: PassRecord?
+  /// What the control file orders for each lane, and the row budget it orders, if any.
+  private(set) var laneControls: [String: ControlFile.LaneControl] = [:]
+  private(set) var orderedBudget: Int?
+  /// When the last pass ended, for the cooldown before the next.
+  private(set) var lastEnded: Date?
+  /// When the next pass starts, while one is scheduled.
+  private(set) var nextStart: Date?
+  /// Every board and the owner's pinned and skipped ones, once the Boards window has loaded them.
+  private(set) var boards: [BoardEntry] = []
+  private(set) var choices = BoardChoices()
+  private(set) var boardRuns: [String: BoardRun] = [:]
+
+  /// One board collected by hand from the Boards window.
+  enum BoardRun: Equatable {
+    case running
+    case finished(ok: Bool, detail: String)
+  }
 
   var settings: SweepSettings {
     didSet {
@@ -62,6 +83,12 @@ final class SweepModel {
   private var wasAlive = false
   private var announcedBudgetFor: Date?
   private var lastControlWrite: Date = .distantPast
+  /// The pause came from outside the app (`tallo sweep pause`), so a resume from outside lifts it too.
+  private var externalPause = false
+  private var catalogueRun: SweepProcess?
+  private var lastCatalogueAttempt: Date = .distantPast
+  private var refreshCatalogueSoon = false
+  private var boardProcesses: [String: SweepProcess] = [:]
 
   init(paths: SweepPaths = .standard, store: SettingsStore = SettingsStore()) {
     self.paths = paths
@@ -69,6 +96,7 @@ final class SweepModel {
     let loaded = store.load()
     settings = loaded
     pause = PauseCoordinator(rules: loaded.rules)
+    if loaded.userPaused { pause.apply(.userPaused(true)) }
   }
 
   // MARK: Lifecycle
@@ -86,15 +114,11 @@ final class SweepModel {
         for await event in signals.events() { self?.handle(event) }
       })
     registerLoginItemOnFirstRun()
-    if settings.startOnLaunch {
-      Task { [weak self] in
-        try? await Task.sleep(for: .seconds(2))  // let the first read show whether a sweep is already running
-        if self?.health == .notRunning { self?.start() }
-      }
-    }
   }
 
   func end() {
+    // An automatic hold (offline, asleep) must not outlive the app: a sweep left running would stay paused for good.
+    if case .alive = health, pause.isPaused, !pause.reasons.contains(.user) { writeControl(paused: false) }
     tasks.forEach { $0.cancel() }
     tasks = []
     keepAwake.set(false)
@@ -104,8 +128,8 @@ final class SweepModel {
 
   var phase: Phase {
     switch health {
-    case .ended(.finished): return .finished
-    case .ended: return .stopped
+    case .ended(.finished): return resting(.finished)
+    case .ended: return resting(.stopped)
     case .unresponsive: return .unresponsive
     case .alive:
       if status?.state == .draining { return .draining }
@@ -114,9 +138,19 @@ final class SweepModel {
     case .notRunning:
       if isStarting { return .starting }
       if let failure = launchFailureText { return .failed(failure) }
-      return .idle
+      return resting(.idle)
     }
   }
+
+  /// No pass is running: held, or waiting for the next one, or (with Keep refreshing off) simply ended.
+  private func resting(_ ended: Phase) -> Phase {
+    if let reason = pause.primaryReason { return .held(reason) }
+    if settings.keepRefreshing, !needsOwner { return .waiting(nextStart ?? .now) }
+    return ended
+  }
+
+  /// A setup or launch problem that retrying cannot fix.
+  private var needsOwner: Bool { setupFailure != nil || launchError != nil }
 
   /// Why the sweep is not starting boards, if it is not: our own reasons first, else a pause someone else set.
   var heldReason: PauseReason? {
@@ -144,6 +178,7 @@ final class SweepModel {
 
   // MARK: Actions
 
+  /// Starts a pass now, whatever the cooldown says.
   func start() {
     guard !isActive else { return }
     setupFailure = nil
@@ -181,8 +216,16 @@ final class SweepModel {
     }
   }
 
-  func pauseByUser() { handle(.userPaused(true)) }
-  func resumeByUser() { handle(.userPaused(false)) }
+  func pauseByUser() {
+    externalPause = false
+    handle(.userPaused(true))
+  }
+
+  func resumeByUser() {
+    externalPause = false
+    handle(.userPaused(false))
+    scheduleStep()
+  }
 
   func openLogs() { NSWorkspace.shared.open(paths.directory) }
 
@@ -200,6 +243,7 @@ final class SweepModel {
   private func pollForever() async {
     while !Task.isCancelled {
       await refresh()
+      scheduleStep()
       try? await Task.sleep(for: .seconds(2))
     }
   }
@@ -213,17 +257,95 @@ final class SweepModel {
   private func apply(_ snapshot: SweepSnapshot) {
     lastRead = .now
     if snapshot.status != status { status = snapshot.status }
+    if snapshot.freshness != freshness { freshness = snapshot.freshness }
+    if snapshot.lastPass != lastPass { lastPass = snapshot.lastPass }
+    if snapshot.laneControls != laneControls { laneControls = snapshot.laneControls }
+    if snapshot.budget != orderedBudget { orderedBudget = snapshot.budget }
     if let events = snapshot.events, events != self.events { self.events = events }
     let previous = health
     health = SweepHealth.evaluate(status: snapshot.status)
     if isAlive || health == .alive { isStarting = false }
     if case .alive = health { wasAlive = true }
+    noteEnd(from: previous)
 
     followExternalPause()
     handle(.budgetHeld(status?.cost.budgetHeld ?? false))
     handle(.clock)
     notifyOnTransitions(from: previous)
+    noticeStaleCatalogue()
     refreshKeepAwake()
+  }
+
+  /// Remembers when a pass ended: the clock the cooldown runs from. A finished pass left by an earlier run counts from
+  /// when it wrote its last status.
+  private func noteEnd(from previous: SweepHealth) {
+    let wasRunning: Bool
+    switch previous {
+    case .alive, .unresponsive: wasRunning = true
+    default: wasRunning = false
+    }
+    if wasRunning, !isAlive {
+      lastEnded = .now
+    } else if lastEnded == nil, case .ended(.finished) = health, let at = status?.updatedAt {
+      lastEnded = at
+    }
+  }
+
+  // MARK: Keeping the catalogue fresh
+
+  /// Decides whether to start the next pass or look at the catalogue. Runs after every read of the sweep's files.
+  func scheduleStep(now: Date = .now) {
+    guard lastRead != nil else { return }  // not before the first read shows whether a sweep is already running
+    let decision = RefreshPolicy.decide(
+      keepRefreshing: settings.keepRefreshing, held: pause.isPaused, needsOwner: needsOwner, active: isActive,
+      lastEnded: lastEnded, cooldown: Double(settings.cooldownMinutes) * 60, now: now)
+    switch decision {
+    case .startNow:
+      nextStart = nil
+      start()
+    case .wait(let at):
+      nextStart = at
+    case .idle:
+      nextStart = nil
+    }
+    if !isActive, decision == .idle || refreshCatalogueSoon { lookAtCatalogue(now: now) }
+  }
+
+  /// How often the catalogue numbers are refreshed by a read-only look when no pass is running.
+  static let lookInterval: TimeInterval = 30 * 60
+
+  /// One `sweep start --dry-run`: a single list query that collects nothing and rewrites the freshness files, so the
+  /// numbers stay current while the sweep is paused or off.
+  private func lookAtCatalogue(now: Date) {
+    let due = refreshCatalogueSoon || freshness.map { now.timeIntervalSince($0.updatedAt) >= Self.lookInterval } ?? true
+    guard catalogueRun == nil, due, now.timeIntervalSince(lastCatalogueAttempt) >= 60,
+      !pause.reasons.contains(.offline), !pause.reasons.contains(.sleeping), !pause.reasons.contains(.settling),
+      case .success(let command) = SweepCommand.make(settings: settings, paths: paths, kind: .dryRun)
+    else { return }
+    lastCatalogueAttempt = now
+    refreshCatalogueSoon = false
+    let run = SweepProcess()
+    catalogueRun = run
+    do {
+      try run.start(command, log: paths.dryRunLog) { [weak self] _ in self?.catalogueRun = nil }
+    } catch {
+      catalogueRun = nil
+    }
+  }
+
+  /// A posting disappears from search 14 days after its board's last complete listing: warn at 10.
+  private func noticeStaleCatalogue() {
+    let key = "tallo.sweep.staleNoticed"
+    guard let freshness, freshness.isOverdue() else {
+      if freshness != nil { UserDefaults.standard.set(false, forKey: key) }
+      return
+    }
+    guard settings.notifications.stale, !UserDefaults.standard.bool(forKey: key) else { return }
+    UserDefaults.standard.set(true, forKey: key)
+    let days = Int((freshness.oldestAge() ?? 0) / 86_400)
+    notifier.post(
+      .problem, title: "The catalogue is getting old",
+      body: "A board was last completed \(days) days ago. Tallo hides a board's postings after 14 days.")
   }
 
   /// A pause or resume made outside the app (`tallo sweep pause`, a sweep that was already paused when the app opened)
@@ -234,8 +356,10 @@ final class SweepModel {
       Date.now.timeIntervalSince(lastControlWrite) > Self.reportLag
     else { return }
     if paused, !pause.isPaused {
+      externalPause = true
       handle(.userPaused(true))
-    } else if !paused, pause.reasons == [.user] {
+    } else if !paused, pause.reasons == [.user], externalPause {
+      externalPause = false
       handle(.userPaused(false))
     }
   }
@@ -250,6 +374,8 @@ final class SweepModel {
     let before = pause
     pause.apply(event)
     guard pause != before else { return }
+    // The owner's Pause outlasts a relaunch; the automatic holds do not.
+    if case .userPaused = event { settings.userPaused = pause.reasons.contains(.user) }
     reconcileControl()
     refreshKeepAwake()
   }
@@ -278,8 +404,9 @@ final class SweepModel {
   private func processExited(_ exit: SweepProcess.Exit) {
     lastExit = exit
     isStarting = false
+    lastEnded = .now
     Task { [paths] in
-      let tail = await SweepReader.processLogTail(paths)
+      let tail = await SweepReader.logTail(paths.processLog)
       self.crashDetail = exit.status == 0 || stoppedByUser ? "" : tail
       if exit.status != 0, !exit.signalled, !self.stoppedByUser, self.settings.notifications.problems {
         self.notifier.post(
@@ -289,7 +416,10 @@ final class SweepModel {
   }
 
   private func notifyOnTransitions(from previous: SweepHealth) {
-    if case .ended(.finished) = health, wasAlive, previous != health, settings.notifications.finished {
+    // With Keep refreshing on, passes end all day: that is the normal state, not news.
+    if case .ended(.finished) = health, wasAlive, previous != health, settings.notifications.finished,
+      !settings.keepRefreshing
+    {
       let done = status?.boardsDone ?? 0
       notifier.post(.finished, title: "Sweep finished", body: "\(done) boards done in \(Format.duration(Double(status?.elapsedSec ?? 0))).")
       wasAlive = false
@@ -305,6 +435,90 @@ final class SweepModel {
         .budget, title: "Sweep budget at \(Int(status.cost.budgetUsedPct))%",
         body: "\(Format.count(status.cost.rowsWritten)) of \(Format.count(status.cost.budget)) rows written.")
     }
+  }
+
+  // MARK: Lane, budget and board controls
+
+  /// Orders a lane through the control file, as `tallo sweep set <lane> key=value` does. The running sweep reads it
+  /// within seconds; the next pass applies it when it starts.
+  func setLane(_ lane: String, _ key: String, to value: Any) {
+    do { try control.set(["lanes", lane, key], to: value) } catch {
+      crashDetail = "Could not write the control file: \(error.localizedDescription)"
+    }
+    laneControls = control.lanes()
+  }
+
+  func setBudget(_ rows: Int) {
+    do { try control.set(["budget", "maxRowsWritten"], to: rows) } catch {
+      crashDetail = "Could not write the control file: \(error.localizedDescription)"
+    }
+    orderedBudget = control.maxRowsWritten()
+  }
+
+  /// The row budget in force: what the control file orders, else what the running sweep reports.
+  var budget: Int? { orderedBudget ?? status.map(\.cost.budget).flatMap { $0 > 0 ? $0 : nil } }
+
+  func loadBoards() async {
+    guard let snapshot = await SweepReader.readBoards(paths) else { return }
+    boards = snapshot.boards
+    choices = snapshot.choices
+  }
+
+  func togglePin(_ id: String) { change { $0.togglePin(id) } }
+  func toggleSkip(_ id: String) { change { $0.toggleSkip(id) } }
+
+  private func change(_ edit: (inout BoardChoices) -> Void) {
+    var next = choices
+    edit(&next)
+    do {
+      try BoardChoicesFile(url: paths.boards).write(next)
+      choices = next
+    } catch {
+      crashDetail = "Could not save boards.json: \(error.localizedDescription)"
+    }
+  }
+
+  /// `tallo sync --source <id>` as a child process: collects that one board now, whatever its age.
+  func runBoard(_ id: String) {
+    guard boardRuns[id] != .running else { return }
+    switch SweepCommand.make(settings: settings, paths: paths, kind: .board(id)) {
+    case .failure(let failure):
+      boardRuns[id] = .finished(ok: false, detail: failure.problems.first?.message ?? "Could not start.")
+    case .success(let command):
+      let log = paths.boardLog(id)
+      try? FileManager.default.removeItem(at: log)
+      let run = SweepProcess()
+      boardProcesses[id] = run
+      do {
+        try run.start(command, log: log) { [weak self] exit in
+          Task { await self?.boardFinished(id, exit: exit, log: log) }
+        }
+        boardRuns[id] = .running
+      } catch {
+        boardProcesses[id] = nil
+        boardRuns[id] = .finished(ok: false, detail: error.localizedDescription)
+      }
+    }
+  }
+
+  private func boardFinished(_ id: String, exit: SweepProcess.Exit, log: URL) async {
+    let tail = await SweepReader.logTail(log, lines: 4)
+    boardProcesses[id] = nil
+    let ok = exit.status == 0
+    boardRuns[id] = .finished(ok: ok, detail: Self.summary(of: tail, ok: ok, status: exit.status))
+    if ok { refreshCatalogueSoon = true }
+  }
+
+  /// The runner logs JSON lines; the last message says what happened.
+  static func summary(of tail: String, ok: Bool, status: Int32) -> String {
+    let messages = tail.split(separator: "\n").compactMap { line -> String? in
+      guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else {
+        return String(line)
+      }
+      return (object["error"] as? String) ?? (object["msg"] as? String)
+    }
+    let last = messages.last ?? ""
+    return ok ? (last.isEmpty ? "Collected." : "Collected: \(last)") : "Failed (code \(status)). \(last)"
   }
 
   private func registerLoginItemOnFirstRun() {
