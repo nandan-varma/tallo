@@ -1,0 +1,14 @@
+# Copy to backend.hcl (gitignored) after creating the R2 buckets and API token.
+# The S3 backend talks to Cloudflare R2's S3-compatible endpoint.
+bucket                      = "tallo-terraform-state"
+key                         = "aws-data-platform/terraform.tfstate"
+region                      = "auto"
+endpoints                   = { s3 = "https://REPLACE_CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com" }
+access_key                  = "REPLACE_R2_ACCESS_KEY_ID"
+secret_key                  = "REPLACE_R2_SECRET_ACCESS_KEY"
+skip_credentials_validation = true
+skip_region_validation      = true
+skip_requesting_account_id  = true
+skip_metadata_api_check     = true
+skip_s3_checksum            = true
+use_path_style              = true
