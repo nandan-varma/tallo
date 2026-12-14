@@ -1,0 +1,30 @@
+{
+  "name": "@tallo/aws",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run test",
+    "e2e": "node test/local-e2e.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1190.0",
+    "@aws-sdk/client-s3": "^3.1190.0",
+    "@aws-sdk/client-sqs": "^3.1190.0",
+    "@aws-sdk/client-ssm": "^3.1190.0",
+    "@aws-sdk/lib-dynamodb": "^3.1190.0",
+    "@tallo/catalog": "workspace:*",
+    "@tallo/collect": "workspace:*",
+    "@tallo/contracts": "workspace:*",
+    "@tallo/http": "workspace:*",
+    "@tallo/platforms": "workspace:*",
+    "hyparquet": "^1.35.1",
+    "hyparquet-writer": "^0.18.9",
+    "p-queue": "^10.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

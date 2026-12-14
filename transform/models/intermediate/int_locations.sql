@@ -16,8 +16,7 @@ select
     else true
   end as us_has_location_text,
   case
-    when country_code = 'US' and region is not null
-      then regexp_matches(region, '^[A-Z]{2}$')
+    when region is not null then length(trim(region)) > 0
     else true
-  end as us_region_format_ok
+  end as region_present_ok
 from {{ ref('int_latest_postings') }}

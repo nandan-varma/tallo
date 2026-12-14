@@ -85,6 +85,19 @@ export interface EngineOptions {
   maxResponseBytes?: number;
   /** Where to add timings. Set by `collectSource`; the Worker's sliced path leaves it unset and pays nothing. */
   meter?: TimingMeter;
+  /**
+   * Optional evidence sink for every changed posting after map and prepare (the AWS data lake uses it
+   * to write lossless raw postings + facts without changing the ingest behaviour). Must not throw.
+   */
+  onPrepared?: (source: SourceConfig, entry: PreparedEvidence) => void;
+}
+
+/** One changed posting's raw JSON and catalog facts, handed to `onPrepared`. */
+export interface PreparedEvidence {
+  postingId: string;
+  hash: string;
+  raw: string;
+  facts: JobFacts;
 }
 
 /** What `begin` decided: the listing, the diff and the work that remains. Immutable once written. */
@@ -508,6 +521,12 @@ export async function advance(
               }
             : posting;
           const done = await cpu.prepare(plan.source, full, hash);
+          options.onPrepared?.(plan.source, {
+            postingId: posting.id,
+            hash,
+            raw: done.line.endsWith("\n") ? done.line.slice(0, -1) : done.line,
+            facts: done.facts,
+          });
           lines.push(done.line);
           ready.push({ facts: done.facts, jd: done.jd });
           // A bounded field is not a failed posting: report the first few, never fail the batch.

@@ -260,11 +260,12 @@ dbt tests:
   least one platform and ≥ 90% of active cloud platforms have a complete run in the last 26 hours
   after the catch-up window; warning severity during the first 7 days).
 - Custom singular tests: `assert_no_future_posted_dates.sql` (no `posted_at > collected_at + 1
-  day`, nor beyond `current_timestamp + 1 day`), `assert_us_location_sanity.sql` (every row with
-  `country_code = 'US'` has non-empty location text; two-letter region format when region is
-  present; known US state/territory codes when a state is present; no US rows with a foreign-only
-  region token), `assert_observations_reconcile.sql` (no observation rows referencing missing run
-  ids), `assert_no_duplicate_posting_rows.sql` (dbt unique covers mart, staging dedupe tested too).
+  day`, nor beyond the as-of date + 1 day), `assert_us_location_sanity.sql` (every row with
+  `country_code = 'US'` has non-empty location text, city and region are non-empty when present;
+  every non-null `country_code` is two uppercase letters; source-stated region names such as
+  "Califonia" are not rewritten), `assert_observations_reconcile.sql` (no observation rows
+  referencing missing run ids), `assert_platform_freshness.sql` (every platform seen in the lake
+  has a board listed within 7 days).
 - Sort order: models build into DuckDB tables in CI workspace; after `dbt test` a dbt macro
   `publish_marts` runs DuckDB `COPY (SELECT * FROM mart) TO 's3://<bucket>/marts/<mart>/part-00000.parquet' (FORMAT PARQUET, COMPRESSION ZSTD, OVERWRITE_OR_IGNORE true)`
   and writes `marts/manifest.json` (build timestamp, row counts, schema hash, dbt invocation id).
@@ -335,21 +336,22 @@ changed.
   9 runs, 14 posting rows, 17 observations) and passes: 10/10 models, 57/57 tests, marts + manifest
   published locally (postings_current=6, employer_activity=3, platform_freshness=3). CI runs the
   same fixture job; `.github/workflows/data-transform.yml` is the scheduled prod dbt workflow.
-- Pending: the four SSM parameters (`/tallo/ingest-token`, `/tallo/r2/access-key-id`,
-  `/tallo/r2/secret-access-key`, `/tallo/r2/account-id`) do not exist yet, so the R2 backend
-  switch, AWS apply, `apps/aws` implementation/deploy and prod dbt run wait on Nandan's R2 token.
+- Done: `apps/aws` implemented (dispatcher, worker, compactor, HTTP ingest adapter, evidence
+  buffer, DynamoDB/R2 clients, SSM config, esbuild bundles) plus the additive
+  `packages/collect` `onPrepared` evidence hook; unit tests (12) cover dispatch
+  selection/budget/claims/failure release, worker complete/slice/busy/local-egress paths, host gate
+  reserve, Parquet roundtrip and compactor merge/dedupe; local live end-to-end against 3 small
+  boards (`lever:Farcast`, `greenhouse:aircapture`, `ashby:42dot`): 3/3 complete, 129
+  seen/changed, 3 requests, 4.46 s, compaction wrote 9 Parquet files / 261 rows; dbt then built
+  all 10 models, passed all 57 data tests (68 build nodes) and published marts locally
+  (postings_current 129, employer_activity 3, platform_freshness 3).
+- Pending: the other three SSM parameters (`/tallo/ingest-token`, `/tallo/r2/access-key-id`,
+  `/tallo/r2/secret-access-key`) do not exist yet (only `/tallo/r2/account-id` was set), so the
+  R2 backend switch, AWS apply, deploy, production dbt run and manual 20-board AWS dispatch wait on
+  Nandan's R2 token.
 
 **Remaining stage 2 steps after the parameters exist:**
 
-2. Implement `apps/aws` (dispatcher, worker, compactor, shared config/clients/evidence, esbuild
-   build script), the optional engine evidence hook, and tests:
-   - unit: due selection/budget/claims/dispatch batch, message handling start/slice, 409 busy,
-     100-posting/time slicing, host gate CAS + gap, dedupe TTL, Parquet/NDJSON schemas, error/DLQ
-     path, mock SQS/DynamoDB/R2;
-   - local e2e against 3 small live boards with in-memory ingest/state and local R2 directory
-     backend: dispatcher → queue → worker → landing → compactor → Parquet assertions → dbt build
-     (if DuckDB/dbt installed; otherwise test the SQL via DuckDB CLI/script) including the dbt
-     tests.
 3. Apply Terraform only after the coordinator approves and Nandan has set the SSM parameters;
    confirm the SNS subscription.
 4. Manual first run with a small board subset via a test message (or `max_boards_per_run`

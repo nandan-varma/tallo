@@ -98,9 +98,7 @@ module "worker_lambda" {
     R2_SECRET_KEY_PARAM = var.ssm_r2_secret_key_param
     R2_ACCOUNT_ID_PARAM = var.ssm_r2_account_id_param
     QUEUE_URL           = module.sqs.queue_url
-    LAKE_PREFIX         = "raw"
     LANDING_PREFIX      = "landing"
-    WORK_PREFIX         = "work"
     SLICE_POSTINGS      = "100"
     SLICE_SECONDS       = "480"
     COLLECTOR_VERSION   = "aws-0.1.0"
@@ -134,26 +132,21 @@ module "compactor_lambda" {
   memory_size = var.compactor_memory_mb
   timeout     = 300
 
-  environment = merge(local.common_env, {
-    R2_ACCESS_KEY_PARAM   = var.ssm_r2_access_key_param
-    R2_SECRET_KEY_PARAM   = var.ssm_r2_secret_key_param
-    R2_ACCOUNT_ID_PARAM   = var.ssm_r2_account_id_param
-    LANDING_PREFIX        = "landing"
-    LAKE_PREFIX           = "raw"
-    COMPACT_LOOKBACK_DAYS = "2"
-    LOG_LEVEL             = "INFO"
-  })
+  environment = {
+    R2_BUCKET           = var.r2_bucket
+    R2_ACCESS_KEY_PARAM = var.ssm_r2_access_key_param
+    R2_SECRET_KEY_PARAM = var.ssm_r2_secret_key_param
+    R2_ACCOUNT_ID_PARAM = var.ssm_r2_account_id_param
+    LANDING_PREFIX      = "landing"
+    LAKE_PREFIX         = "raw"
+    LOG_LEVEL           = "INFO"
+  }
 
   policy_statements = [
     {
       Effect   = "Allow"
       Action   = ["ssm:GetParameter"]
       Resource = local.ssm_r2_arns
-    },
-    {
-      Effect   = "Allow"
-      Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]
-      Resource = [module.dynamodb.table_arn]
     },
   ]
 }
