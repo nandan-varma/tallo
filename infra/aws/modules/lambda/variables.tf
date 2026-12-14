@@ -33,16 +33,6 @@ variable "timeout" {
   }
 }
 
-variable "reserved_concurrency" {
-  description = "Reserved concurrency, always a positive number to cap blast radius."
-  type        = number
-
-  validation {
-    condition     = var.reserved_concurrency >= 1 && var.reserved_concurrency <= 10
-    error_message = "Keep reserved concurrency small (1-10) so a runaway cannot cost the free tier."
-  }
-}
-
 variable "environment" {
   type    = map(string)
   default = {}

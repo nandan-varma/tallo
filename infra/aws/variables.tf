@@ -114,10 +114,15 @@ variable "worker_timeout_seconds" {
   default     = 900
 }
 
-variable "worker_reserved_concurrency" {
-  description = "Reserved concurrency cap for the worker: the blast-radius and cost ceiling."
+variable "worker_max_concurrency" {
+  description = "Worker cap via the SQS event source mapping scaling_config.maximum_concurrency (2-5). The account only has 10 concurrent executions, so no function reserves concurrency."
   type        = number
   default     = 5
+
+  validation {
+    condition     = var.worker_max_concurrency >= 2 && var.worker_max_concurrency <= 5
+    error_message = "worker_max_concurrency must be between 2 and 5 (Lambda account concurrency is 10)."
+  }
 }
 
 variable "dispatcher_memory_mb" {

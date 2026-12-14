@@ -108,7 +108,7 @@ behind the design, the data contracts, and what remains for the API.
   `States.ALL` → `NotifyFailure` SNS publish → `Failed`); success ends at `Succeeded`.
   Execution history is the daily audit log; CloudWatch logging is off to avoid log charges.
 
-### Dispatcher Lambda (reserved concurrency 1, 512 MB, 120 s)
+### Dispatcher Lambda (one per daily Step Functions execution, 512 MB, 120 s)
 
 - Reads `GET /v1/sources` with the ingest token from SSM `/tallo/ingest-token`.
 - Due filter: `status === "active"`, not `params.egress === "local"`, `nextDueAt <= now`;
@@ -125,7 +125,7 @@ behind the design, the data contracts, and what remains for the API.
 - Handles API errors by failing the Lambda so Step Functions retries/Catches; partial claim state is
   safe because claims expire and the same runId is reused within the day.
 
-### Worker Lambda (reserved concurrency 5, 512 MB, 900 s, SQS batch size 1)
+### Worker Lambda (SQS ESM max concurrency 5, 512 MB, 900 s, SQS batch size 1)
 
 Message shape:
 
@@ -203,17 +203,21 @@ marts/employer_activity/part-00000.parquet
 marts/platform_freshness/part-00000.parquet
 ```
 
-- **`raw/postings`** (changed/new postings only): `platform, source_id, source_key, company,
+Raw Parquet rows carry `platform` and `date` (`YYYY-MM-DD` string) as ordinary columns in
+addition to the hive-style path; timestamps are UTC epoch seconds (`BIGINT`) and are converted
+with `to_timestamp()` in dbt. This keeps the Node compactor independent of Parquet timestamp
+types and makes DuckDB reads with `hive_partitioning=false` deterministic.
+- **`raw/postings`** (changed/new postings only): `platform, date, source_id, source_key, company,
   posting_id, run_id, collected_at, source_hash, dedupe_key, jd_hash, title, url, apply_url,
   location_text, city, region, country_code, work_mode, department, team, employment_type,
   requisition_id, posted_at, source_updated_at, expires_at, excerpt, jd_bytes, facts_json,
   raw_posting_json`. `raw_posting_json` is the lossless `{id, listing, detail}` source payload;
   `facts_json` is Tallo's prepared facts (all locations, pay components, experience, extras).
-- **`raw/observations`**: `platform, source_id, posting_id, source_hash, run_id, observed_at`
+- **`raw/observations`**: `platform, date, source_id, posting_id, source_hash, run_id, observed_at`
   (one row per listed posting per run; the set-difference evidence for closure/freshness).
-- **`raw/runs`**: `platform, source_id, company, run_id, run_date, started_at, finished_at,
-  duration_ms, outcome, listing_complete, details_complete, not_modified, requests, listed, changed,
-  closed, reopened, issues_json`.
+- **`raw/runs`**: `platform, date, source_id, company, run_id, started_at, finished_at,
+  duration_ms, outcome, listing_complete, details_complete, not_modified, board_not_found, requests,
+  listed, changed, closed, reopened, issues_json`.
 - Compaction: hourly Lambda lists `landing/` for today and yesterday, groups keys by
   `(dataset, platform, date)`, reads new NDJSON + existing `part-00000.parquet` (`hyparquet`),
   writes merged Parquet with `hyparquet-writer` (overwrite `part-00000.parquet`), then deletes
@@ -270,6 +274,12 @@ dbt tests:
 - Root `infra/aws/` + modules `sqs`, `dynamodb`, `lambda`, `workflow`, `alarms`,
   `github-oidc`; default tags `project=tallo`, `managed_by=terraform`,
   `component=aws-data-platform`; outputs listed in `outputs.tf`.
+- **No reserved concurrency**: the account limit is `ConcurrentExecutions = 10` /
+  `UnreservedConcurrentExecutions = 10`, so a `reserved_concurrent_executions` attribute fails at
+  apply. The worker is capped by the SQS event source mapping
+  `scaling_config.maximum_concurrency = 5` (variable validated 2–5; AWS minimum is 2); the
+  dispatcher runs once per daily Step Functions execution and the compactor from one hourly
+  EventBridge schedule, so both are single by design.
 - `terraform init -backend=false` works for validation before R2 state exists.
 - CI workflow `.github/workflows/terraform-plan.yml`: fmt check + validate always; when repository
   variable `AWS_PLAN_ROLE_ARN` is set, assumes the read-only OIDC role and runs `terraform plan`
@@ -314,11 +324,23 @@ run with `AWS_PROFILE=nandan` in `us-east-2`); CI plan workflow; README with mer
 cost arithmetic. No R2 bucket, no SSM parameter, no SNS subscription, no AWS resource created or
 changed.
 
-**Stage 2 (after review/approval):**
+**Stage 2 (in progress on this branch):**
 
-1. Create R2 buckets with wrangler (`tallo-data-lake`, `tallo-terraform-state`) and report the
-   exact dashboard token steps (Wrangler cannot create R2 S3 API tokens; we will stop for Nandan's
-   token rather than looking for another credential).
+- Done: Terraform fix for the 10-concurrent-execution account limit (no reserved concurrency;
+  worker ESM `scaling_config.maximum_concurrency = 5`; dispatcher/compactor single by schedule
+  design); R2 buckets `tallo-data-lake` and `tallo-terraform-state` created with wrangler (no
+  other Cloudflare changes); dbt project scaffolded in `transform/` with 10 models (3 staging,
+  4 intermediate, 3 marts), 1 seed (`platforms`, 32 rows), 57 data tests and 4 singular tests.
+  `transform/scripts/test_local.sh` generates a deterministic local Parquet fixture (3 sources,
+  9 runs, 14 posting rows, 17 observations) and passes: 10/10 models, 57/57 tests, marts + manifest
+  published locally (postings_current=6, employer_activity=3, platform_freshness=3). CI runs the
+  same fixture job; `.github/workflows/data-transform.yml` is the scheduled prod dbt workflow.
+- Pending: the four SSM parameters (`/tallo/ingest-token`, `/tallo/r2/access-key-id`,
+  `/tallo/r2/secret-access-key`, `/tallo/r2/account-id`) do not exist yet, so the R2 backend
+  switch, AWS apply, `apps/aws` implementation/deploy and prod dbt run wait on Nandan's R2 token.
+
+**Remaining stage 2 steps after the parameters exist:**
+
 2. Implement `apps/aws` (dispatcher, worker, compactor, shared config/clients/evidence, esbuild
    build script), the optional engine evidence hook, and tests:
    - unit: due selection/budget/claims/dispatch batch, message handling start/slice, 409 busy,
@@ -350,8 +372,9 @@ and cost usage, and report mart row counts/freshness.
   they remain a Mac `tallo sync --local-egress` responsibility.
 - **Free-tier data transfer and heavy catch-up days:** the first catch-up after a stale month has
   more changed postings than steady state. The daily worker-seconds budget (18,000 s at 512 MB =
-  270k GB-s/month hard guardrail), 2,000-board cap, 5 reserved workers, and hourly 300 s compactor
-  bound stay under 400k GB-s even in the worst arithmetic case (379.8k); data transfer estimate
+  270k GB-s/month hard guardrail), 2,000-board cap, SQS ESM `maximum_concurrency = 5` (no
+  reserved concurrency: this account allows only 10 concurrent executions), and hourly 300 s
+  compactor bound stay under 400k GB-s even in the worst arithmetic case (379.8k); data transfer estimate
   (11–62 GB) is based on request counts and needs monitoring in the first week.
 - **SQS request count with Lambda ESM batch size 1:** expected ~320k/month, well under 1M; if the
   slice count on heavy weeks grows, batch size or slice size can be tuned before the limit.

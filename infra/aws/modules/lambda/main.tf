@@ -47,16 +47,15 @@ resource "aws_iam_role_policy" "this" {
 }
 
 resource "aws_lambda_function" "this" {
-  function_name                  = var.name
-  role                           = aws_iam_role.this.arn
-  handler                        = var.handler
-  runtime                        = var.runtime
-  architectures                  = ["arm64"]
-  filename                       = data.archive_file.this.output_path
-  source_code_hash               = data.archive_file.this.output_base64sha256
-  memory_size                    = var.memory_size
-  timeout                        = var.timeout
-  reserved_concurrent_executions = var.reserved_concurrency
+  function_name    = var.name
+  role             = aws_iam_role.this.arn
+  handler          = var.handler
+  runtime          = var.runtime
+  architectures    = ["arm64"]
+  filename         = data.archive_file.this.output_path
+  source_code_hash = data.archive_file.this.output_base64sha256
+  memory_size      = var.memory_size
+  timeout          = var.timeout
 
   environment {
     variables = var.environment

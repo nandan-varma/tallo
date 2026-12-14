@@ -23,14 +23,14 @@ flowchart LR
   subgraph AWS["AWS us-east-2 (Always Free only)"]
     SCH["EventBridge Scheduler<br/>daily 08:00 UTC"]
     SFN["Step Functions Standard<br/>tallo-daily-pipeline (2-3 transitions/day)"]
-    DISP["Dispatcher Lambda<br/>reserved concurrency 1"]
+    DISP["Dispatcher Lambda<br/>one per daily SFN execution"]
     Q["SQS tallo-collect<br/>visibility 960 s"]
     DLQ["SQS tallo-collect-dlq<br/>14-day retention"]
-    W["Worker Lambda<br/>reserved concurrency 5, 512 MB"]
+    W["Worker Lambda<br/>SQS ESM max concurrency 5, 512 MB"]
     DDB[("DynamoDB tallo-pipeline<br/>source state, run ledger, dedupe TTL, host gate")]
     SSM["SSM Parameter Store<br/>SecureString (AWS-managed key)"]
     SCH2["EventBridge Scheduler<br/>hourly compaction"]
-    COMP["Compactor Lambda<br/>reserved concurrency 1"]
+    COMP["Compactor Lambda<br/>hourly, one invocation at a time"]
     CW["CloudWatch alarms (5)<br/>basic metrics only, 7-day logs"]
     SNS["SNS topic tallo-alerts"]
     SCH --> SFN --> DISP
@@ -111,7 +111,7 @@ need `tallo sync --local-egress` on the Mac.
 | `main.tf` | Wiring, SNS topic + email subscription, Lambda functions, SQS ESM, module calls |
 | `modules/sqs` | Work queue + DLQ, SSE-SQS, redrive policy |
 | `modules/dynamodb` | Provisioned single table `tallo-pipeline` with TTL |
-| `modules/lambda` | Reusable zip function with 7-day log group, IAM role, reserved concurrency |
+| `modules/lambda` | Reusable zip function with 7-day log group and IAM role |
 | `modules/workflow` | Step Functions state machine + hourly compaction schedule + Scheduler roles |
 | `modules/alarms` | 5 basic-metric CloudWatch alarms |
 | `modules/github-oidc` | GitHub OIDC provider + read-only `tallo-terraform-plan` role |
@@ -196,11 +196,15 @@ month of 30 days and uses measured Tallo data from D1 (read-only queries, 2026-1
 | SSM Parameter Store | standard parameters free | 4 standard parameters (3 SecureString with AWS-managed key `alias/aws/ssm`, 1 String) | yes |
 | Data transfer out | 100 GB aggregated | measured sweeps use 250k–581k HTTP requests/week → ~1.1–2.5M/month; at 10–25 KB average **~11–62 GB** | yes (headroom; lower `daily_worker_seconds_budget` if it climbs) |
 
-Guardrails that make the bound real: Lambda worker reserved concurrency = **5**, compactor and
-dispatcher reserved concurrency = **1**; dispatcher caps **2,000 boards/day** and
-**18,000 estimated worker-seconds/day** (EWMA duration per board from DynamoDB); SQS messages
-move to the DLQ after 3 receives; every log group has 7-day retention; no custom metrics; no KMS
-customer key; no NAT/VPC/EC2/RDS/API Gateway/S3.
+Guardrails that make the bound real: this account's Lambda limit is
+`ConcurrentExecutions = 10` / `UnreservedConcurrentExecutions = 10`, so **no function reserves
+concurrency** (any reserved concurrency would fail at apply). The worker is capped by the SQS event
+source mapping `scaling_config.maximum_concurrency = 5` (configurable 2–5, minimum enforced by
+AWS); the dispatcher runs once per daily Step Functions execution (Step Functions starts only one),
+and the compactor runs from one hourly EventBridge schedule, so both are single by design. The
+dispatcher also caps **2,000 boards/day** and **18,000 estimated worker-seconds/day** (EWMA duration
+per board from DynamoDB); SQS messages move to the DLQ after 3 receives; every log group has 7-day
+retention; no custom metrics; no KMS customer key; no NAT/VPC/EC2/RDS/API Gateway/S3.
 
 Cloudflare R2 (not an AWS charge): Cloudflare's free tier includes 10 GB storage, 1M Class A and
 10M Class B operations/month. With only changed postings written to `raw/postings`, observations

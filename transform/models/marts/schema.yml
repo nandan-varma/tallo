@@ -1,0 +1,81 @@
+version: 2
+
+models:
+  - name: postings_current
+    description: One row per open posting derived from raw evidence and complete-listing observations.
+    tests:
+      - unique:
+          column_name: posting_uid
+    columns:
+      - name: posting_uid
+        tests: [not_null]
+      - name: source_id
+        tests: [not_null]
+      - name: posting_id
+        tests: [not_null]
+      - name: platform
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('platforms')
+                field: platform
+      - name: company
+        tests: [not_null]
+      - name: title
+        tests: [not_null]
+      - name: first_seen_at
+        tests: [not_null]
+      - name: presence_status
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["open"]
+      - name: work_mode
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["remote", "hybrid", "onsite"]
+              config:
+                where: "work_mode is not null"
+  - name: employer_activity
+    description: Open/new/closed posting counts per employer and platform.
+    tests:
+      - unique:
+          column_name: employer_uid
+    columns:
+      - name: employer_uid
+        tests: [not_null]
+      - name: platform
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('platforms')
+                field: platform
+      - name: company
+        tests: [not_null]
+      - name: open_postings
+        tests: [not_null]
+  - name: platform_freshness
+    description: Collection freshness and open inventory per ATS platform.
+    tests:
+      - unique:
+          column_name: platform
+    columns:
+      - name: platform
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('platforms')
+                field: platform
+      - name: boards_total
+        tests: [not_null]
+      - name: freshness_status
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["fresh", "partial", "stale"]

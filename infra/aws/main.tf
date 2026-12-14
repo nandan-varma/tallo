@@ -49,11 +49,10 @@ resource "aws_sns_topic_subscription" "alerts_email" {
 module "dispatcher_lambda" {
   source = "./modules/lambda"
 
-  name                 = "${local.name_prefix}-dispatcher"
-  source_dir           = "${local.lambda_dir}/dispatcher"
-  memory_size          = var.dispatcher_memory_mb
-  timeout              = 120
-  reserved_concurrency = 1
+  name        = "${local.name_prefix}-dispatcher"
+  source_dir  = "${local.lambda_dir}/dispatcher"
+  memory_size = var.dispatcher_memory_mb
+  timeout     = 120
 
   environment = merge(local.common_env, {
     TALLO_API_URL               = var.tallo_api_url
@@ -87,11 +86,10 @@ module "dispatcher_lambda" {
 module "worker_lambda" {
   source = "./modules/lambda"
 
-  name                 = "${local.name_prefix}-collector"
-  source_dir           = "${local.lambda_dir}/worker"
-  memory_size          = var.worker_memory_mb
-  timeout              = var.worker_timeout_seconds
-  reserved_concurrency = var.worker_reserved_concurrency
+  name        = "${local.name_prefix}-collector"
+  source_dir  = "${local.lambda_dir}/worker"
+  memory_size = var.worker_memory_mb
+  timeout     = var.worker_timeout_seconds
 
   environment = merge(local.common_env, {
     TALLO_API_URL       = var.tallo_api_url
@@ -131,11 +129,10 @@ module "worker_lambda" {
 module "compactor_lambda" {
   source = "./modules/lambda"
 
-  name                 = "${local.name_prefix}-lake-compactor"
-  source_dir           = "${local.lambda_dir}/compactor"
-  memory_size          = var.compactor_memory_mb
-  timeout              = 300
-  reserved_concurrency = 1
+  name        = "${local.name_prefix}-lake-compactor"
+  source_dir  = "${local.lambda_dir}/compactor"
+  memory_size = var.compactor_memory_mb
+  timeout     = 300
 
   environment = merge(local.common_env, {
     R2_ACCESS_KEY_PARAM   = var.ssm_r2_access_key_param
@@ -166,6 +163,12 @@ resource "aws_lambda_event_source_mapping" "worker_sqs" {
   function_name    = module.worker_lambda.function_name
   batch_size       = 1
   enabled          = true
+
+  # Account Lambda concurrency is limited to 10 (UnreservedConcurrentExecutions=10), so no
+  # function reserves concurrency. The ESM scaling cap is the worker's blast-radius control.
+  scaling_config {
+    maximum_concurrency = var.worker_max_concurrency
+  }
 }
 
 module "workflow" {

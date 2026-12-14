@@ -1,0 +1,19 @@
+tallo:
+  target: "{{ env_var('DBT_TARGET', 'prod') }}"
+  outputs:
+    prod:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH', 'target/tallo.duckdb') }}"
+      extensions:
+        - httpfs
+      secrets:
+        - type: s3
+          key_id: "{{ env_var('R2_ACCESS_KEY_ID') }}"
+          secret: "{{ env_var('R2_SECRET_ACCESS_KEY') }}"
+          region: auto
+          endpoint: "{{ env_var('R2_ENDPOINT') }}"
+          url_style: path
+          use_ssl: true
+    local:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH', 'target/tallo-local.duckdb') }}"
