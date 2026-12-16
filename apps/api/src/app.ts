@@ -63,7 +63,7 @@ export function createApp({
   app.get("/health", (c) => c.json({ ok: true }));
 
   app.route("/", publicRoutes({ db, blobs, blockedHost: readsBlockedHost }));
-  app.route("/", ingestRoutes({ db, blobs, write: ingest }));
+  app.route("/", ingestRoutes({ db, blobs, write: ingest, adminWrite: write }));
   app.route("/", adminRoutes({ db, write, ...(collect ? { collect } : {}) }));
 
   return app;

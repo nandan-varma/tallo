@@ -85,6 +85,7 @@ describe("api", () => {
     const headers = { authorization: `Bearer ${awsToken}` };
     expect((await app.request("/v1/sources", { headers })).status).toBe(200);
     expect((await app.request("/v1/admin/collect/status", { headers })).status).toBe(401);
+    expect((await app.request("/v1/admin/dedupe", { method: "POST", headers })).status).toBe(401);
   });
 
   it("no longer serves the free-text feed or the POST search", async () => {

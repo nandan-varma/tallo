@@ -1,7 +1,8 @@
 # Status
 
-Complete and deployed. Collection is manual (`tallo sweep` / `tallo sync`); nothing is scheduled and the cloud
-collector is built but off (`COLLECT_ENABLED` `"0"`). Postings hide after 14 days without a sweep. Design reasons:
+Full collection runs by hand (`tallo sweep` / `tallo sync`). The Cloudflare collector is off
+(`COLLECT_ENABLED` `"0"`); the [AWS pipeline](../infra/aws/README.md) samples up to 20 boards a day.
+Postings hide after 14 days without a fresh listing. Design reasons:
 `docs/decisions.md`; operating: `docs/runbook.md`; platforms: `docs/platforms.md`. Mac/cloud parity check:
 `pnpm parity` (verified on `lever:15five`).
 
