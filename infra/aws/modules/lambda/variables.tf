@@ -45,7 +45,7 @@ variable "policy_statements" {
 }
 
 variable "log_retention_days" {
-  description = "CloudWatch log retention; 7 days keeps stored logs far inside the free tier."
+  description = "CloudWatch log retention; three days for the small collection sample."
   type        = number
-  default     = 7
+  default     = 3
 }

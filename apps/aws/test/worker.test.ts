@@ -36,6 +36,7 @@ function makeRuntime(overrides: Partial<WorkerRuntime> = {}) {
       landingPrefix: "landing",
       slicePostings: 100,
       sliceSeconds: 480,
+      maxSlices: 2,
       collectorVersion: "test",
       runnerId: "aws-test",
     },
@@ -191,5 +192,18 @@ describe("worker", () => {
       "busy",
     );
     expect(busy.objects.keys()).toHaveLength(0);
+  });
+
+  it("finalizes a board as partial when the slice limit is reached", async () => {
+    const { runtime, objects, sent } = makeRuntime();
+    runtime.config = { ...runtime.config, slicePostings: 1, maxSlices: 1 };
+    const summary = await handleMessage(startMessage, runtime);
+    expect(summary.outcome).toBe("partial");
+    expect(sent).toHaveLength(0);
+    const key = objects.keys().find((k) => k.includes("/runs/"))!;
+    expect(decodeNdjson("runs", (await objects.get(key))!)[0]).toMatchObject({
+      details_complete: false,
+      listing_complete: false,
+    });
   });
 });

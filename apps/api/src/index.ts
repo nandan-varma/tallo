@@ -33,6 +33,7 @@ export interface Env {
   DB: D1Database;
   BLOBS: R2Bucket;
   INGEST_TOKEN: string;
+  AWS_INGEST_TOKEN?: string;
   /** Host the public reads are refused on: the API's public custom domain. Unset: allowed (tests, local dev). */
   READS_BLOCKED_HOST?: string;
   COLLECT: Queue<CollectMessage>;
@@ -82,6 +83,7 @@ const deps = (env: Env) => ({
   db: drizzle(meterD1(env.DB), { schema }),
   blobs: r2(env.BLOBS),
   ingestToken: env.INGEST_TOKEN,
+  awsIngestToken: env.AWS_INGEST_TOKEN,
   readsBlockedHost: env.READS_BLOCKED_HOST,
   collect: collectEnv(env),
 });

@@ -39,6 +39,7 @@ export interface WorkerConfig {
   landingPrefix: string;
   slicePostings: number;
   sliceSeconds: number;
+  maxSlices: number;
   collectorVersion: string;
   runnerId: string;
 }
@@ -421,6 +422,26 @@ export async function handleMessage(
     const nextSlices = slices + 1;
     await flushEvidence(`${runId}-${next.offset}`);
     if (next.offset < plan.changed.length) {
+      if (nextSlices >= runtime.config.maxSlices) {
+        const outcome = await complete(
+          options,
+          {
+            ...plan,
+            changed: plan.changed.slice(0, next.offset),
+            listing: { complete: false, emptyIsAuthoritative: false },
+          },
+          {
+            ...next,
+            detailsComplete: false,
+            issues: [
+              { code: "budget", message: "AWS slice limit reached; finish this board on the Mac" },
+              ...next.issues,
+            ],
+          },
+          { planStored },
+        );
+        return finish(source, runId, runDate, plan.startedAt, outcome, nextSlices);
+      }
       if (!planStored) await savePlan(scratchOf(objects), plan);
       const { rawTail: _rawTail, ...withoutTail } = next;
       await runtime.queue.send({
@@ -489,7 +510,7 @@ export async function handleMessage(
   if ("finished" in begun) {
     return finish(source, runId, runDate, startedAt, begun.finished, message.slices ?? 1);
   }
-  return resume(source, runId, runDate, begun.plan, begun.progress, false, message.slices ?? 1);
+  return resume(source, runId, runDate, begun.plan, begun.progress, false, 0);
 }
 
 // --- Lambda entry point -------------------------------------------------------
@@ -542,6 +563,7 @@ async function productionRuntime(): Promise<WorkerRuntime> {
           landingPrefix: process.env.LANDING_PREFIX ?? "landing",
           slicePostings: Number(process.env.SLICE_POSTINGS ?? "100"),
           sliceSeconds: Number(process.env.SLICE_SECONDS ?? "480"),
+          maxSlices: Number(requireEnv("MAX_SLICES")),
           collectorVersion: process.env.COLLECTOR_VERSION ?? "aws-0.1.0",
           runnerId: process.env.RUNNER_ID ?? "aws-lambda",
         },

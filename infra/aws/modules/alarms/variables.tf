@@ -21,7 +21,3 @@ variable "dispatcher_function_name" {
 variable "compactor_function_name" {
   type = string
 }
-
-variable "state_machine_arn" {
-  type = string
-}

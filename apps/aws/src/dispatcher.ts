@@ -237,8 +237,8 @@ async function productionRuntime(): Promise<DispatcherRuntime> {
         },
         log: jsonLogger("dispatcher"),
         now: Date.now,
-        maxBoards: Number(process.env.MAX_BOARDS_PER_RUN ?? "2000"),
-        budgetSeconds: Number(process.env.DAILY_WORKER_SECONDS_BUDGET ?? "18000"),
+        maxBoards: Number(requireEnv("MAX_BOARDS_PER_RUN")),
+        budgetSeconds: Number(requireEnv("DAILY_WORKER_SECONDS_BUDGET")),
       };
     })();
     cachedRuntime.catch(() => {

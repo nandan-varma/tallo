@@ -22,8 +22,4 @@ resource "aws_dynamodb_table" "this" {
     enabled        = true
   }
 
-  # Default server-side encryption uses an AWS managed key (no customer-managed KMS key).
-  server_side_encryption {
-    enabled = true
-  }
 }

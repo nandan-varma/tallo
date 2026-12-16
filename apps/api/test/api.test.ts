@@ -74,6 +74,19 @@ describe("api", () => {
     expect((await call("/v1/runs", null, { method: "POST", json: {} })).status).toBe(401);
   });
 
+  it("accepts the AWS credential on ingest routes but reserves admin routes for the runner credential", async () => {
+    const awsToken = "aws-test-token";
+    const app = createApp({
+      db: testDb(),
+      blobs: memoryBlobs(),
+      ingestToken: INGEST,
+      awsIngestToken: awsToken,
+    });
+    const headers = { authorization: `Bearer ${awsToken}` };
+    expect((await app.request("/v1/sources", { headers })).status).toBe(200);
+    expect((await app.request("/v1/admin/collect/status", { headers })).status).toBe(401);
+  });
+
   it("no longer serves the free-text feed or the POST search", async () => {
     const { call } = setup();
     expect((await call("/v1/jobs?q=software", null)).status).toBe(404);

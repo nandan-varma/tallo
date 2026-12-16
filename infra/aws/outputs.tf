@@ -37,17 +37,8 @@ output "compactor_lambda_name" {
   value = module.compactor_lambda.function_name
 }
 
-output "state_machine_arn" {
-  description = "Step Functions Standard state machine for the daily dispatch."
-  value       = module.workflow.state_machine_arn
-}
-
-output "daily_schedule_name" {
-  value = module.workflow.daily_schedule_name
-}
-
-output "compaction_schedule_name" {
-  value = module.workflow.compaction_schedule_name
+output "schedule_names" {
+  value = module.workflow.schedule_names
 }
 
 output "alerts_topic_arn" {
@@ -56,9 +47,4 @@ output "alerts_topic_arn" {
 
 output "alarm_names" {
   value = module.alarms.alarm_names
-}
-
-output "github_plan_role_arn" {
-  description = "IAM role for read-only terraform plan in GitHub Actions (set as AWS_PLAN_ROLE_ARN repository variable)."
-  value       = try(module.github_oidc[0].role_arn, null)
 }

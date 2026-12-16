@@ -1,9 +1,6 @@
 locals {
   name_prefix = "tallo"
 
-  built_lambdas = fileexists("${path.module}/dist/dispatcher/index.mjs") && fileexists("${path.module}/dist/worker/index.mjs") && fileexists("${path.module}/dist/compactor/index.mjs")
-  lambda_dir    = var.lambda_dist_dir != null ? var.lambda_dist_dir : (local.built_lambdas ? "${path.module}/dist" : "${path.module}/placeholder")
-
   account_id = data.aws_caller_identity.current.account_id
   region     = data.aws_region.current.region
 
@@ -24,7 +21,7 @@ module "sqs" {
   source = "./modules/sqs"
 
   name_prefix                = local.name_prefix
-  visibility_timeout_seconds = 960
+  visibility_timeout_seconds = 1080
   max_receive_count          = 3
 }
 
@@ -50,8 +47,8 @@ module "dispatcher_lambda" {
   source = "./modules/lambda"
 
   name        = "${local.name_prefix}-dispatcher"
-  source_dir  = "${local.lambda_dir}/dispatcher"
-  memory_size = var.dispatcher_memory_mb
+  source_dir  = "${path.module}/dist/dispatcher"
+  memory_size = 512
   timeout     = 120
 
   environment = merge(local.common_env, {
@@ -87,9 +84,9 @@ module "worker_lambda" {
   source = "./modules/lambda"
 
   name        = "${local.name_prefix}-collector"
-  source_dir  = "${local.lambda_dir}/worker"
-  memory_size = var.worker_memory_mb
-  timeout     = var.worker_timeout_seconds
+  source_dir  = "${path.module}/dist/worker"
+  memory_size = 512
+  timeout     = 180
 
   environment = merge(local.common_env, {
     TALLO_API_URL       = var.tallo_api_url
@@ -100,7 +97,8 @@ module "worker_lambda" {
     QUEUE_URL           = module.sqs.queue_url
     LANDING_PREFIX      = "landing"
     SLICE_POSTINGS      = "100"
-    SLICE_SECONDS       = "480"
+    SLICE_SECONDS       = "60"
+    MAX_SLICES          = "2"
     COLLECTOR_VERSION   = "aws-0.1.0"
     LOG_LEVEL           = "INFO"
   })
@@ -128,8 +126,8 @@ module "compactor_lambda" {
   source = "./modules/lambda"
 
   name        = "${local.name_prefix}-lake-compactor"
-  source_dir  = "${local.lambda_dir}/compactor"
-  memory_size = var.compactor_memory_mb
+  source_dir  = "${path.module}/dist/compactor"
+  memory_size = 512
   timeout     = 300
 
   environment = {
@@ -151,6 +149,16 @@ module "compactor_lambda" {
   ]
 }
 
+# Scheduler delivers asynchronously. A failed dispatch or compaction alarms instead of running
+# again with another full work budget. The queue has its own bounded retry policy.
+resource "aws_lambda_function_event_invoke_config" "scheduled" {
+  for_each = toset(["tallo-dispatcher", "tallo-lake-compactor"])
+
+  function_name                = each.key == "tallo-dispatcher" ? module.dispatcher_lambda.function_name : module.compactor_lambda.function_name
+  maximum_retry_attempts       = 0
+  maximum_event_age_in_seconds = 60
+}
+
 resource "aws_lambda_event_source_mapping" "worker_sqs" {
   event_source_arn = module.sqs.queue_arn
   function_name    = module.worker_lambda.function_name
@@ -160,23 +168,28 @@ resource "aws_lambda_event_source_mapping" "worker_sqs" {
   # Account Lambda concurrency is limited to 10 (UnreservedConcurrentExecutions=10), so no
   # function reserves concurrency. The ESM scaling cap is the worker's blast-radius control.
   scaling_config {
-    maximum_concurrency = var.worker_max_concurrency
+    maximum_concurrency = 2
   }
 }
 
 module "workflow" {
   source = "./modules/workflow"
 
-  name_prefix                    = local.name_prefix
-  account_id                     = local.account_id
-  state_machine_name             = "${local.name_prefix}-daily-pipeline"
-  schedule_name                  = "${local.name_prefix}-daily-dispatch"
-  compaction_schedule_name       = "${local.name_prefix}-hourly-compaction"
-  schedule_expression            = var.schedule_expression
-  compaction_schedule_expression = var.compaction_schedule_expression
-  dispatcher_lambda_arn          = module.dispatcher_lambda.function_arn
-  compactor_lambda_arn           = module.compactor_lambda.function_arn
-  alerts_topic_arn               = aws_sns_topic.alerts.arn
+  name_prefix = local.name_prefix
+  account_id  = local.account_id
+  region      = local.region
+  enabled     = var.schedules_enabled
+
+  schedules = {
+    daily-dispatch = {
+      expression = "cron(0 8 * * ? *)"
+      lambda_arn = module.dispatcher_lambda.function_arn
+    }
+    daily-compaction = {
+      expression = "cron(5 12 * * ? *)"
+      lambda_arn = module.compactor_lambda.function_arn
+    }
+  }
 }
 
 module "alarms" {
@@ -188,14 +201,4 @@ module "alarms" {
   worker_function_name     = module.worker_lambda.function_name
   dispatcher_function_name = module.dispatcher_lambda.function_name
   compactor_function_name  = module.compactor_lambda.function_name
-  state_machine_arn        = module.workflow.state_machine_arn
-}
-
-module "github_oidc" {
-  source = "./modules/github-oidc"
-
-  count = var.create_github_oidc ? 1 : 0
-
-  name = "${local.name_prefix}-terraform-plan"
-  repo = var.github_repo
 }

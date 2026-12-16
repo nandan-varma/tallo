@@ -128,6 +128,7 @@ for (const [platform, key] of targets) {
       landingPrefix: "landing",
       slicePostings: 100,
       sliceSeconds: 480,
+      maxSlices: 2,
       collectorVersion: "local-e2e",
       runnerId: "local-e2e",
     },

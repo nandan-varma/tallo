@@ -1,8 +1,5 @@
 name: terraform-plan
 
-# Read-only: validates the AWS data platform Terraform and, once the repository variable
-# AWS_PLAN_ROLE_ARN and the R2_* secrets exist, runs terraform plan against the R2 state.
-# There is deliberately no apply job; the OIDC role only has ReadOnlyAccess.
 on:
   pull_request:
     paths:
@@ -19,7 +16,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: terraform-plan-${{ github.ref }}
@@ -37,50 +33,12 @@ jobs:
           terraform_version: "1.17.3"
           terraform_wrapper: false
 
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @tallo/aws build
+
       - name: Format and validate (no credentials, no backend)
         working-directory: infra/aws
         run: |
           terraform fmt -check -recursive
           terraform init -backend=false -input=false -no-color
           terraform validate -no-color
-
-      - name: Install workspace tooling
-        if: ${{ vars.AWS_PLAN_ROLE_ARN != '' }}
-        uses: ./.github/actions/setup
-
-      - name: Build Lambda bundles
-        if: ${{ vars.AWS_PLAN_ROLE_ARN != '' }}
-        run: |
-          pnpm --filter @tallo/aws build
-
-      - name: Configure AWS credentials (read-only plan role)
-        if: ${{ vars.AWS_PLAN_ROLE_ARN != '' }}
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
-        with:
-          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
-          aws-region: us-east-2
-
-      - name: Plan against R2 state
-        if: ${{ vars.AWS_PLAN_ROLE_ARN != '' }}
-        working-directory: infra/aws
-        env:
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: |
-          cat > backend.hcl <<EOF
-          bucket                      = "tallo-terraform-state"
-          key                         = "aws-data-platform/terraform.tfstate"
-          region                      = "auto"
-          endpoints                   = { s3 = "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com" }
-          access_key                  = "${R2_ACCESS_KEY_ID}"
-          secret_key                  = "${R2_SECRET_ACCESS_KEY}"
-          skip_credentials_validation = true
-          skip_region_validation      = true
-          skip_requesting_account_id  = true
-          skip_metadata_api_check     = true
-          skip_s3_checksum            = true
-          use_path_style              = true
-          EOF
-          terraform init -input=false -no-color -backend-config=backend.hcl
-          terraform plan -input=false -no-color -lock=false
