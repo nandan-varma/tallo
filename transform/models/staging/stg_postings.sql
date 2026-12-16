@@ -1,8 +1,9 @@
 {{ config(materialized='view') }}
 
 with raw as (
-  select *
-  from read_parquet('{{ raw_glob("postings") }}', union_by_name = true)
+  select evidence.*
+  from read_parquet('{{ raw_glob("postings") }}', union_by_name = true) as evidence
+  semi join {{ ref('stg_runs') }} r using (run_id, source_id, platform)
 ),
 deduped as (
   select

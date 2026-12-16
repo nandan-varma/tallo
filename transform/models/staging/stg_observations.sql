@@ -1,8 +1,10 @@
 {{ config(materialized='view') }}
 
 with raw as (
-  select *
-  from read_parquet('{{ raw_glob("observations") }}', union_by_name = true)
+  select evidence.*
+  from read_parquet('{{ raw_glob("observations") }}', union_by_name = true) as evidence
+  -- A slice may land before its run finishes, or outlive an abandoned run.
+  semi join {{ ref('stg_runs') }} r using (run_id, source_id, platform)
 ),
 deduped as (
   select

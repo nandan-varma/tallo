@@ -173,6 +173,13 @@ def main(out_root: str):
                 "observed_at": r["finished_at"],
             })
 
+    # A slice may reach the raw lake even if its run has not written a terminal row.
+    observation_rows.append({
+        **observation_rows[-1],
+        "run_id": "unfinished-run",
+        "observed_at": epoch("2026-12-14T11:00:00Z"),
+    })
+
     run_cols = {
         "platform": "VARCHAR", "date": "VARCHAR", "source_id": "VARCHAR", "company": "VARCHAR",
         "run_id": "VARCHAR", "started_at": "BIGINT", "finished_at": "BIGINT", "duration_ms": "BIGINT",

@@ -52,9 +52,9 @@ the subscription address after the recipient confirms. The four alarms cover the
 Once, create a Python 3.12 virtualenv and install the transform requirements:
 
 ```sh
-python3.12 -m venv "$HOME/.venvs/tallo-dbt"
+uv venv --python 3.12 "$HOME/.venvs/tallo-dbt"
 . "$HOME/.venvs/tallo-dbt/bin/activate"
-python -m pip install -r transform/requirements.txt
+uv pip install -r transform/requirements.txt
 ```
 
 After at least one compaction writes data to all three `raw/` datasets, run from the repo root
@@ -77,7 +77,7 @@ workload estimate, not a billing cap. R2 and the Cloudflare app have separate Cl
 | Service | 31-day operating envelope | AWS monthly allowance | Expected AWS charge |
 | --- | ---: | ---: | ---: |
 | Lambda | 3,782 invocations, up to 341,310 GB-s assuming every work message uses both 180-second slices and three receives and every scheduled invocation runs to timeout | 1M requests, 400,000 GB-s | $0 |
-| SQS | 2 standard queues, roughly 268K empty receives at two pollers and 20-second waits, plus work and retries | 1M requests | $0 |
+| SQS | 2 standard queues; roughly 670K empty receives assuming five idle pollers and 20-second waits, plus work and retries | 1M requests | $0 |
 | EventBridge Scheduler | 62 daily dispatch and compaction deliveries combined | 14M invocations | $0 |
 | DynamoDB | One Standard table, 10 provisioned RCUs and 10 WCUs by default, with short-lived run and dedupe state | 25 provisioned RCUs, 25 WCUs and 25 GB | $0 |
 | CloudWatch and SNS | 4 standard alarms, no custom metrics, 3-day Lambda log retention; email only on alarm transitions | 10 standard alarms, 5 GB logs, 1,000 SNS email deliveries | $0 |

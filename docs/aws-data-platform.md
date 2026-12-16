@@ -4,7 +4,8 @@ See the [deployment guide](../infra/aws/README.md) for the current architecture,
 and Mac commands. The AWS pipeline is a small daily sample alongside the existing Tallo
 collector. D1 remains the source of truth for the public API. The lake records only AWS
 collection evidence; `raw/postings` includes only postings that changed during those runs,
-so it is not a full copy of the open catalog. Marts stay in R2.
+so it is not a full copy of the open catalog. dbt stages postings and observations only
+after their terminal run row reaches the lake. Marts stay in R2.
 
 ## Discovery at the start of the project
 
