@@ -6,6 +6,8 @@ tallo:
       path: "{{ env_var('DBT_DUCKDB_PATH', 'target/tallo.duckdb') }}"
       extensions:
         - httpfs
+      settings:
+        TimeZone: UTC
       secrets:
         - type: s3
           key_id: "{{ env_var('DBT_ENV_SECRET_R2_ACCESS_KEY_ID') }}"
