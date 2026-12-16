@@ -4,6 +4,26 @@ packages:
 allowBuilds:
   esbuild: true
   workerd: true
+minimumReleaseAgeExclude:
+  - "@aws-sdk/checksums@3.1002.10"
+  - "@aws-sdk/client-dynamodb@3.1190.0"
+  - "@aws-sdk/client-s3@3.1190.0"
+  - "@aws-sdk/client-sqs@3.1190.0"
+  - "@aws-sdk/client-ssm@3.1190.0"
+  - "@aws-sdk/core@3.982.0"
+  - "@aws-sdk/credential-provider-env@3.972.89"
+  - "@aws-sdk/credential-provider-http@3.973.0"
+  - "@aws-sdk/credential-provider-ini@3.974.0"
+  - "@aws-sdk/credential-provider-login@3.973.0"
+  - "@aws-sdk/credential-provider-node@3.973.0"
+  - "@aws-sdk/credential-provider-process@3.972.89"
+  - "@aws-sdk/credential-provider-sso@3.974.0"
+  - "@aws-sdk/credential-provider-web-identity@3.973.0"
+  - "@aws-sdk/dynamodb-codec@3.973.65"
+  - "@aws-sdk/lib-dynamodb@3.1190.0"
+  - "@aws-sdk/middleware-sdk-s3@3.972.96"
+  - "@aws-sdk/nested-clients@3.998.8"
+  - "@aws-sdk/token-providers@3.1190.0"
 overrides:
   # astro check peers allow a 2.0.0 beta; stay on the stable 1.x line.
   "@emnapi/runtime": "^1.11.3"

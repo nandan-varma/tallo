@@ -63,10 +63,12 @@ export function ingestRoutes({
   db,
   blobs,
   write,
+  adminWrite,
 }: {
   db: Db;
   blobs: BlobStore;
   write: MiddlewareHandler;
+  adminWrite: MiddlewareHandler;
 }) {
   const routes = new Hono();
 
@@ -160,7 +162,7 @@ export function ingestRoutes({
    */
   routes.post(
     "/v1/admin/dedupe",
-    write,
+    adminWrite,
     zValidator(
       "query",
       z.object({

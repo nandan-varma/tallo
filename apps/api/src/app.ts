@@ -26,6 +26,7 @@ export interface Deps {
   db: Db;
   blobs: BlobStore;
   ingestToken: string;
+  awsIngestToken?: string;
   /** Host the public reads are refused on (see `publicRoutes`). Unset: allowed everywhere. */
   readsBlockedHost?: string;
   /** Collection environment for the staged-collect admin routes. Absent: those routes answer 503. */
@@ -36,9 +37,17 @@ export interface Deps {
  * The API. Public reads (`/v1/search`, `/v1/jobs/:id`, `/v1/jobs/:id/description`) need no token. Everything else,
  * including the sources and runs reads, needs INGEST_TOKEN.
  */
-export function createApp({ db, blobs, ingestToken, readsBlockedHost, collect }: Deps) {
+export function createApp({
+  db,
+  blobs,
+  ingestToken,
+  awsIngestToken,
+  readsBlockedHost,
+  collect,
+}: Deps) {
   const app = new Hono();
   const write = bearerAuth({ token: ingestToken });
+  const ingest = awsIngestToken ? bearerAuth({ token: [ingestToken, awsIngestToken] }) : write;
 
   app.onError((error, c) => {
     if (error instanceof HTTPException) return error.getResponse();
@@ -54,7 +63,7 @@ export function createApp({ db, blobs, ingestToken, readsBlockedHost, collect }:
   app.get("/health", (c) => c.json({ ok: true }));
 
   app.route("/", publicRoutes({ db, blobs, blockedHost: readsBlockedHost }));
-  app.route("/", ingestRoutes({ db, blobs, write }));
+  app.route("/", ingestRoutes({ db, blobs, write: ingest, adminWrite: write }));
   app.route("/", adminRoutes({ db, write, ...(collect ? { collect } : {}) }));
 
   return app;

@@ -1,0 +1,42 @@
+version: 2
+
+models:
+  - name: int_latest_postings
+    description: Latest raw posting record per (source_id, posting_id) with first_seen_at.
+    tests:
+      - unique:
+          column_name: "source_id || ':' || posting_id"
+    columns:
+      - name: source_id
+        tests: [not_null]
+      - name: posting_id
+        tests: [not_null]
+      - name: first_seen_at
+        tests: [not_null]
+  - name: int_posting_presence
+    description: Open/closed presence derived from complete listing observations using the 2-absence rule.
+    columns:
+      - name: presence_status
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["open", "closed", "unknown"]
+      - name: absent_runs
+        tests: [not_null]
+  - name: int_locations
+    description: Location sanity flags without inventing facts.
+    columns:
+      - name: country_code_format_ok
+        tests: [not_null]
+      - name: us_has_location_text
+        tests: [not_null]
+  - name: int_source_freshness
+    description: Per-source last listed/complete times and freshness band relative to the as-of date.
+    columns:
+      - name: source_id
+        tests: [unique, not_null]
+      - name: freshness_status
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["fresh", "stale", "hidden"]
