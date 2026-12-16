@@ -36,13 +36,21 @@ const sources: SourceRow[] = [
     nextDueAt: nowSec + 300,
   },
   {
-    id: "workday:local",
-    platform: "workday",
+    id: "greenhouse:local",
+    platform: "greenhouse",
     key: "local",
     company: "Local",
     params: { egress: "local" },
     status: "active",
     nextDueAt: nowSec - 400,
+  },
+  {
+    id: "oraclecloud:active",
+    platform: "oraclecloud",
+    key: "active",
+    company: "Active",
+    status: "active",
+    nextDueAt: nowSec - 450,
   },
   {
     id: "greenhouse:dead",

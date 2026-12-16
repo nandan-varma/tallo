@@ -2,7 +2,8 @@
 
 Tallo's public API, catalog and ingest stay on Cloudflare Workers, D1 and R2. Run full sweeps and
 local-egress boards on the Mac using the existing runner. The AWS stack collects a small daily
-sample of up to 20 due, cloud-eligible boards; it cannot keep the whole catalog fresh.
+sample of up to 20 due, cloud-eligible Ashby, Greenhouse and Lever boards. These boards include
+posting details in their listings. The sample cannot keep the whole catalog fresh.
 
 EventBridge Scheduler invokes the dispatcher Lambda at 08:00 UTC. It reads the due schedule from
 D1 through the Tallo API and sends one SQS message per selected board. Two concurrent worker Lambda

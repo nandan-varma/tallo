@@ -3,6 +3,9 @@ import { dayPk, daySk, RUN_TTL_SECONDS, runIdFor, sourcePk, sourceSk, utcDate } 
 import type { Logger } from "./logger.ts";
 import type { PipelineStore } from "./store.ts";
 
+// These ATSes include the posting details in the listing. Keep per-posting crawls on the Mac.
+const samplePlatforms = new Set(["ashby", "greenhouse", "lever"]);
+
 export interface SourceRow {
   id: string;
   platform: string;
@@ -54,6 +57,7 @@ export async function runDispatch(runtime: DispatcherRuntime): Promise<DispatchS
     .filter(
       (source) =>
         source.status === "active" &&
+        samplePlatforms.has(source.platform) &&
         source.params?.egress !== "local" &&
         (source.nextDueAt ?? 0) <= nowSec,
     )
