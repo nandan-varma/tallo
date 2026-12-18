@@ -12,3 +12,8 @@ coverage
 .cloudflare
 .claude/worktrees/
 .pi/
+
+# agent skill installs
+/.agents/
+/.claude/skills/
+/skills-lock.json
