@@ -39,7 +39,7 @@ export const POSTING_ID_SOURCE = "[1-9]\\d{0,15}";
 /** Longest path plus query the public API accepts, in characters. Longer is answered 414 before any query runs. */
 export const PUBLIC_MAX_URL_CHARS = 2048;
 
-/** Requests per minute from one address. The web Worker's rate limiting binding is configured to match (wrangler.jsonc). */
+/** Requests per minute from one address. The web Worker's rate limiting binding is configured to match (cloudflare.config.ts). */
 export const PUBLIC_RATE_PER_MINUTE = 60;
 
 /**

@@ -7,10 +7,10 @@
     "dev": "astro dev",
     "build": "astro build",
     "typecheck": "astro check",
-    "deploy": "astro build && wrangler deploy"
+    "deploy": "cf deploy"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^14.4.11",
+    "@astrojs/cloudflare": "^15.0.0",
     "@astrojs/react": "^7.1.10",
     "@fontsource-variable/geist": "^5.3.1",
     "@tailwindcss/vite": "^4.3.5",
@@ -32,6 +32,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "axe-core": "^4.14.1",
+    "cf": "1.1.0",
     "typescript": "^6.0.3"
   }
 }
