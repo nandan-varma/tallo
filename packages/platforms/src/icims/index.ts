@@ -225,7 +225,10 @@ export const icims: Platform = {
       /^(job )?locations?$/i.test(str(h.label) ?? ""),
     );
     const locationText = cardPlaces.map((h) => str(h.value)).join(" | ");
-    const parts = locationText.split(/\s*[;|]\s*/).filter(Boolean);
+    const parts = locationText
+      .split(/[;|]/)
+      .map((part) => part.trim())
+      .filter(Boolean);
     const only = places.length === 1 && parts.length === 1 ? places[0] : undefined;
     const structure = (a: JsonObject | undefined) => ({
       city: real(a?.addressLocality),
