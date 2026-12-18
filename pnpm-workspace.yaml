@@ -24,6 +24,20 @@ minimumReleaseAgeExclude:
   - "@aws-sdk/middleware-sdk-s3@3.972.96"
   - "@aws-sdk/nested-clients@3.998.8"
   - "@aws-sdk/token-providers@3.1190.0"
+  - "@cloudflare/workerd-darwin-64@1.20261216.1"
+  - "@cloudflare/workerd-darwin-arm64@1.20261216.1"
+  - "@cloudflare/workerd-linux-64@1.20261216.1"
+  - "@cloudflare/workerd-linux-arm64@1.20261216.1"
+  - "@cloudflare/workerd-windows-64@1.20261216.1"
+  - "@cloudflare/workers-types@5.20261216.1"
+  - "@cloudflare/workers-utils@0.67.0"
+  - miniflare@5.20261216.0
+  - workerd@1.20261216.1
+  - wrangler@4.176.0
 overrides:
   # astro check peers allow a 2.0.0 beta; stay on the stable 1.x line.
   "@emnapi/runtime": "^1.11.3"
+  # svgo (via astro) and node-html-parser still pin css-what 7/6, which have no release allowing 8.x yet.
+  css-what: ">=8.1.0"
+  # drizzle-kit's @esbuild-kit/esm-loader pins @esbuild-kit/core-utils 3.3.2, which pins esbuild ~0.18.20.
+  "@esbuild-kit/core-utils>esbuild": ">=0.25.0"
