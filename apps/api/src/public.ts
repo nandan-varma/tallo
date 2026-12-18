@@ -81,8 +81,7 @@ const DISCOVERY_HINTS: Record<string, string> = {
 };
 
 type Parsed<S extends z.ZodObject> =
-  | { ok: true; value: z.output<S> }
-  | { ok: false; body: PublicError };
+  { ok: true; value: z.output<S> } | { ok: false; body: PublicError };
 
 /**
  * The query string as a schema's input: unknown parameters are refused (a typo must not be silently ignored), and each
