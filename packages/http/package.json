@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@tallo/contracts": "workspace:*",
-    "ky": "^2.2.0",
+    "ky": "^2.3.0",
     "p-queue": "^10.0.0"
   }
 }
