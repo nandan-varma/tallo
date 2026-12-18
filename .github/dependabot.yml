@@ -2,10 +2,14 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directories: ["/", "/.github/actions/setup"]
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
   - package-ecosystem: npm
     directory: "/"
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
     open-pull-requests-limit: 5
     ignore:
       # cf 1.0.0-beta.13 cannot deploy with newer Wrangler (no build output spec); hold until cf is stable.

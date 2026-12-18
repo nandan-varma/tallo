@@ -26,7 +26,7 @@ function releaseFetch(options: { malformedSearch?: boolean; exposedApi?: boolean
 it("checks schema-valid search results and isolation of every public API route", async () => {
   const paths = releaseFetch();
   await smoke("https://web.test", "https://api.test");
-  expect(paths.filter((path) => path.startsWith("https://api.test"))).toHaveLength(6);
+  expect(paths.filter((path) => new URL(path).host === "api.test")).toHaveLength(6);
 });
 it("fails release when an API host exposes public reads", async () => {
   releaseFetch({ exposedApi: true });

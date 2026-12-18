@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -56,6 +57,19 @@ function runBackup(args: string[], env: Record<string, string> = {}) {
   });
 }
 
+function withoutXmlComments(xml: string): string {
+  let visible = "";
+  let rest = xml;
+  for (;;) {
+    const start = rest.indexOf("<!--");
+    if (start === -1) return visible + rest;
+    const end = rest.indexOf("-->", start + 4);
+    if (end === -1) return visible + rest;
+    visible += rest.slice(0, start);
+    rest = rest.slice(end + 3);
+  }
+}
+
 beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), "tallo-scripts-"));
   home = join(work, "home");
@@ -86,7 +100,7 @@ describe("backup-d1.sh", () => {
       "tallo.sql.gz",
       "time-travel.json",
     ]);
-    const calls = spawnSync("cat", [join(bin, "calls.log")], { encoding: "utf8" }).stdout;
+    const calls = readFileSync(join(bin, "calls.log"), "utf8");
     expect(calls).toContain("--table jobs --table runs");
     expect(calls).toContain("--remote");
     // The listing query is what keeps the FTS table out of the export.
@@ -183,9 +197,7 @@ describe.each(["backup"])("%s launchd job", (job) => {
     expect(r.stdout).toContain(`fyi.nandan.tallo.${job}`);
     expect(r.stdout).not.toMatch(/__[A-Z]+__/);
     expect(r.stdout).toContain(REPO.replace(/\/$/, ""));
-    expect(r.stdout.replace(/<!--[\s\S]*?-->/g, "")).not.toMatch(
-      /token|secret|password|api[_-]?key/i,
-    );
+    expect(withoutXmlComments(r.stdout)).not.toMatch(/token|secret|password|api[_-]?key/i);
     expect(readdirSync(home)).toEqual([]);
   });
 
