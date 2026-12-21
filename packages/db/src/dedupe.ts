@@ -95,7 +95,7 @@ const incrementalCursorSchema = z
   })
   .strict()
   .refine((c) => c.since <= c.updatedAt && c.updatedAt <= c.at);
-type IncrementalCursor = z.infer<typeof incrementalCursorSchema>;
+export type IncrementalCursor = z.infer<typeof incrementalCursorSchema>;
 
 function resumeRegroup(after: string, now: number): IncrementalCursor {
   const invalid = () =>
@@ -124,7 +124,8 @@ function resumeRegroup(after: string, now: number): IncrementalCursor {
  * - duplicates: duplicates of the cursor canonical, then later canonicals at the same updated_at,
  *   then newer canonicals. CROSS JOIN keeps canonicals the outer, ranged loop;
  * - stale: the rest of the cursor source's postings, then later crossed sources. CROSS JOIN keeps
- *   `sources` (a small table) the outer loop so jobs are read through jobs_source_posting_idx.
+ *   `sources` (a small table) the outer loop so jobs are read through jobs_source_posting_idx; `sources` is walked
+ *   in id order (its last_listed_at range is only a filter) so no temp b-tree sorts the join before the LIMIT.
  * Every segment is ordered and limited before the next one is needed, and the caller asks for one
  * lookahead row. Exposed for the same query-plan checks as `crossedKeys`.
  */
@@ -286,32 +287,38 @@ export async function regroupCandidates(
     );
   if (rows.length >= limit) return rows;
   // Later sources whose last_listed_at crossed the stale threshold during this pass.
-  rows.push(
-    ...(await db
-      .select({
-        key: jobs.dedupeKey,
-        updatedAt: sql<number>`${cursor.since}`,
-        id: sql<number>`0`,
-        duplicateId: sql<number>`0`,
-        source: sources.id,
-        posting: jobs.postingId,
-      })
-      .from(sources)
-      .crossJoin(jobs)
-      .where(
-        and(
-          gt(sources.id, cursor.source),
-          gte(sources.lastListedAt, cursor.since - STALE_HIDE_DAYS * 86400),
-          lt(sources.lastListedAt, cursor.at - STALE_HIDE_DAYS * 86400),
-          eq(jobs.sourceId, sources.id),
-          isNull(jobs.closedAt),
-          isNotNull(jobs.dedupeKey),
-        ),
-      )
-      .orderBy(sources.id, jobs.postingId)
-      .limit(limit - rows.length)),
-  );
+  rows.push(...(await laterCrossedSources(db, cursor, limit - rows.length)));
   return rows;
+}
+
+/** The stale phase's later-sources segment (see `regroupCandidates`); exported for the query-plan check. */
+export function laterCrossedSources(db: Db, cursor: IncrementalCursor, limit: number) {
+  return db
+    .select({
+      key: jobs.dedupeKey,
+      updatedAt: sql<number>`${cursor.since}`,
+      id: sql<number>`0`,
+      duplicateId: sql<number>`0`,
+      source: sources.id,
+      posting: jobs.postingId,
+    })
+    .from(sources)
+    .crossJoin(jobs)
+    .where(
+      and(
+        gt(sources.id, cursor.source),
+        // Unary plus keeps last_listed_at out of index selection. Without it the planner walks sources_last_listed_idx
+        // and sorts every open job of every crossed source (millions of reads) before the LIMIT applies. Walking
+        // sources in id order yields the ORDER BY for free, so the LIMIT stops the scan after one page.
+        sql`+${sources.lastListedAt} >= ${cursor.since - STALE_HIDE_DAYS * 86400}`,
+        sql`+${sources.lastListedAt} < ${cursor.at - STALE_HIDE_DAYS * 86400}`,
+        eq(jobs.sourceId, sources.id),
+        isNull(jobs.closedAt),
+        isNotNull(jobs.dedupeKey),
+      ),
+    )
+    .orderBy(sources.id, jobs.postingId)
+    .limit(limit);
 }
 
 async function incrementalPage(db: Db, cursor: IncrementalCursor, limit: number) {

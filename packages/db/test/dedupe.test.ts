@@ -1,7 +1,7 @@
 import { STALE_HIDE_DAYS } from "@tallo/contracts";
 import { eq, type SQL, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { crossedKeys } from "../src/dedupe.ts";
+import { crossedKeys, laterCrossedSources } from "../src/dedupe.ts";
 import { finalize, listVariants, rebuildDuplicates, schema, startRun } from "../src/index.ts";
 import { getJob, inspectJobs, testDb } from "../src/testing.ts";
 
@@ -397,6 +397,29 @@ describe("incremental pass", () => {
     );
     expect(details).toContain("jobs_source_posting_idx");
     expect(details).not.toContain("jobs_dedupe_idx");
+    expect(details).not.toMatch(/SCAN jobs(?! USING)/);
+  });
+
+  it("walks later crossed sources in id order, with no sort of the whole join before the LIMIT", async () => {
+    // Regression: a temp b-tree here read every open job of every crossed source on each hourly page (~2M rows).
+    const details = await queryPlan(
+      laterCrossedSources(
+        db,
+        {
+          at: NOW,
+          since: NOW - 3600,
+          phase: "stale",
+          updatedAt: NOW - 3600,
+          id: 0,
+          duplicateId: 0,
+          source: "",
+          posting: "",
+        },
+        3000,
+      ).getSQL(),
+    );
+    expect(details).toContain("jobs_source_posting_idx");
+    expect(details).not.toContain("TEMP B-TREE");
     expect(details).not.toMatch(/SCAN jobs(?! USING)/);
   });
 
