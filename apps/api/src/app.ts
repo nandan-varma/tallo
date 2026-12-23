@@ -62,6 +62,8 @@ export function createApp({
 
   app.get("/health", (c) => c.json({ ok: true }));
 
+  app.get("/robots.txt", (c) => c.text("User-agent: *\nDisallow: /\n"));
+
   app.route("/", publicRoutes({ db, blobs, blockedHost: readsBlockedHost }));
   app.route("/", ingestRoutes({ db, blobs, write: ingest, adminWrite: write }));
   app.route("/", adminRoutes({ db, write, ...(collect ? { collect } : {}) }));

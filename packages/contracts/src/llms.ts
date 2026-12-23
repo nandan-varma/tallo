@@ -6,6 +6,8 @@ import {
   PUBLIC_ORIGIN,
   PUBLIC_PATHS,
   PUBLIC_RATE_PER_MINUTE,
+  PUBLIC_SEARCH_BURST_LIMIT,
+  PUBLIC_SEARCH_BURST_WINDOW_SECONDS,
   type PublicCompanyList,
   type PublicDescriptionResponse,
   type PublicError,
@@ -292,7 +294,7 @@ ${exampleBlock(LLMS_EXAMPLES.error)}
 The message says what was wrong and the hint shows the fix.
 
 - **400, 404, 410, 414**: the request cannot succeed as sent. Fix it; do not retry it unchanged. 414 means the URL is longer than ${PUBLIC_MAX_URL_CHARS} characters; 410 means the posting is closed.
-- **429**: too many requests. Wait for the Retry-After header (${PUBLIC_RATE_PER_MINUTE} requests a minute per address) and retry once.
+- **429**: too many requests. Wait for the Retry-After header (${PUBLIC_RATE_PER_MINUTE} requests a minute per address, and at most ${PUBLIC_SEARCH_BURST_LIMIT} searches every ${PUBLIC_SEARCH_BURST_WINDOW_SECONDS} seconds) and retry once.
 - **5xx**: transient. Back off and retry once. If it fails again, report the failure instead of guessing.
 
 ## How to search
@@ -324,7 +326,7 @@ Not every source states every field. countryCode, postedAt, pay and compensation
 
 - Search limit: 1 to ${SEARCH_MAX_LIMIT}, default ${SEARCH_DEFAULT_LIMIT}. Discovery limit: 1 to ${DISCOVERY_MAX_RESULTS}.
 - A search lists at most ${SEARCH_RESULT_CAP} results in total. There is no exact count. count is the number on this page.
-- About ${PUBLIC_RATE_PER_MINUTE} requests a minute per address. Over that answers 429 with Retry-After. A search with 4 or more titles (or 3 or more companies) is wide: only ${PUBLIC_HEAVY_RATE_PER_MINUTE} new ones a minute per address, and repeats answered from the cache do not count. Use fewer, more specific titles.
+- About ${PUBLIC_RATE_PER_MINUTE} requests a minute per address, and at most ${PUBLIC_SEARCH_BURST_LIMIT} searches in any ${PUBLIC_SEARCH_BURST_WINDOW_SECONDS} seconds. Over that answers 429 with Retry-After. A search with 4 or more titles (or 3 or more companies) is wide: only ${PUBLIC_HEAVY_RATE_PER_MINUTE} new ones a minute per address, and repeats answered from the cache do not count. Use fewer, more specific titles.
 - Answers are cached: at the edge, searches for up to 15 minutes, postings and discovery for up to an hour. Browsers may keep a posting or discovery answer for up to 4 hours (the zone's browser TTL); send Cache-Control: no-cache when a fresh answer matters. Keep your own copy rather than asking again.
 
 ## Reading the fields

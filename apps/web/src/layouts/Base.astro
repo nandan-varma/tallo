@@ -1,9 +1,10 @@
 ---
+import { PUBLIC_ORIGIN } from "@tallo/contracts";
 import "@/styles/global.css";
 
 interface Props {
   title?: string;
-  /** Only the home page is indexed; results and the rest stay noindex. */
+  /** Only the home page and status are indexed; results and the rest stay noindex. */
   indexable?: boolean;
   description?: string;
 }
@@ -11,8 +12,22 @@ const pathname = Astro.url.pathname;
 const {
   title = "Tallo",
   indexable = false,
-  description = "Find jobs and apply on the employer's own page.",
+  description = "Search open jobs collected straight from employer career boards, then apply on the employer's own page.",
 } = Astro.props;
+const canonical = `${PUBLIC_ORIGIN}${pathname === "/" ? "/" : pathname}`;
+// The homepage canonical drops search params, so result URLs point back to the clean homepage even when noindex.
+const showCanonical = indexable || pathname === "/";
+const structuredData = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  name: "Tallo",
+  url: canonical,
+  description,
+  applicationCategory: "BusinessApplication",
+  operatingSystem: "Web",
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+  author: { "@type": "Person", name: "Nandan Varma", url: "https://www.nandan.fyi" },
+};
 ---
 
 <!doctype html>
@@ -26,12 +41,22 @@ const {
       href="/llms.txt"
       title="Tallo for AI assistants (llms.txt)"
     />
+    {showCanonical && <link rel="canonical" href={canonical} />}
     <meta name="robots" content={indexable ? "index, follow" : "noindex"} />
     <meta name="theme-color" content="#ffffff" />
     <meta name="description" content={description} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
+    {
+      indexable && (
+        <>
+          <meta property="og:url" content={canonical} />
+          <meta name="twitter:card" content="summary" />
+          <script type="application/ld+json" is:inline set:html={JSON.stringify(structuredData)} />
+        </>
+      )
+    }
     <title>{title}</title>
     <script is:inline>
       (() => {
@@ -92,6 +117,13 @@ const {
           href="https://github.com/nandan-varma/tallo"
         >
           Source (AGPL-3.0)
+        </a>
+        ·
+        <a
+          class="underline underline-offset-2 hover:text-foreground"
+          href="https://www.nandan.fyi/projects/tallo"
+        >
+          by Nandan Varma
         </a>
         ·
         <a

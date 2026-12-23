@@ -43,6 +43,14 @@ export const PUBLIC_MAX_URL_CHARS = 2048;
 export const PUBLIC_RATE_PER_MINUTE = 60;
 
 /**
+ * Searches per burst window from one address. A burst budget on /v1/search, separate from the per-minute budget,
+ * so a fan-out of distinct searches is refused at the edge before it can overload the database. The web Worker's rate
+ * limiting binding is configured to match (cloudflare.config.ts).
+ */
+export const PUBLIC_SEARCH_BURST_LIMIT = 10;
+export const PUBLIC_SEARCH_BURST_WINDOW_SECONDS = 10;
+
+/**
  * Requests per minute from one address that reach the database with a wide search (see `isHeavySearch`). Answers
  * from the edge cache never count: a caller repeating a question is free, only new wide questions are limited.
  */

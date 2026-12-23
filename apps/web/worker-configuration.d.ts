@@ -4,6 +4,7 @@
 interface __BaseEnv_Env {
 	PUBLIC_LIMIT: RateLimit;
 	PUBLIC_HEAVY_LIMIT: RateLimit;
+	PUBLIC_BURST_LIMIT: RateLimit;
 	API_URL: string;
 	API: Fetcher /* tallo-api */;
 }

@@ -6,6 +6,7 @@ vi.mock("cloudflare:workers", () => ({
     API: undefined,
     PUBLIC_LIMIT: undefined,
     PUBLIC_HEAVY_LIMIT: undefined,
+    PUBLIC_BURST_LIMIT: undefined,
   },
 }));
 

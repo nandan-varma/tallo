@@ -64,6 +64,13 @@ describe("api", () => {
     }
   });
 
+  it("disallows crawlers on the API host", async () => {
+    const { call } = setup();
+    const response = await call("/robots.txt", null);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("User-agent: *\nDisallow: /\n");
+  });
+
   it("serves the public reads without a token and needs the ingest token for everything else", async () => {
     const { call } = setup();
     expect((await call("/health", null)).status).toBe(200);

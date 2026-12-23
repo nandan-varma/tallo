@@ -8,6 +8,8 @@ import {
   PUBLIC_ORIGIN,
   PUBLIC_PATHS,
   PUBLIC_RATE_PER_MINUTE,
+  PUBLIC_SEARCH_BURST_LIMIT,
+  PUBLIC_SEARCH_BURST_WINDOW_SECONDS,
   type PublicError,
   publicError,
 } from "@tallo/contracts";
@@ -60,6 +62,8 @@ export interface PublicDeps {
   limiter?: Limiter;
   /** A smaller per-address budget for wide searches that must reach the database (see `isHeavySearch`). */
   heavyLimiter?: Limiter;
+  /** A short burst budget for every search, so a fan-out of distinct questions cannot overload the database. */
+  burstLimiter?: Limiter;
   /** Receives one line per public request. Unset: nothing is logged. */
   log?: (line: PublicLogLine) => void;
 }
@@ -339,6 +343,19 @@ async function respond(request: Request, url: URL, deps: PublicDeps): Promise<Ou
           "Wait a minute, then retry. Keep your own copy of answers: search results change at most every few minutes.",
         ),
         { "retry-after": "60" },
+      ),
+    );
+  }
+  if (url.pathname === "/v1/search" && !(await admit(request, deps.burstLimiter))) {
+    return refused(
+      reply(
+        429,
+        publicError(
+          "rate_limited",
+          `Too many searches from this address: about ${PUBLIC_SEARCH_BURST_LIMIT} every ${PUBLIC_SEARCH_BURST_WINDOW_SECONDS} seconds.`,
+          "Wait a few seconds, then retry. Keep your own copy of answers: search results change at most every few minutes.",
+        ),
+        { "retry-after": String(PUBLIC_SEARCH_BURST_WINDOW_SECONDS) },
       ),
     );
   }

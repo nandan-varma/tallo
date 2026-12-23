@@ -28,6 +28,7 @@ export function publicDeps(): PublicDeps {
     cache: edgeCache(),
     limiter: env.PUBLIC_LIMIT,
     heavyLimiter: env.PUBLIC_HEAVY_LIMIT,
+    burstLimiter: env.PUBLIC_BURST_LIMIT,
     log: (line) => console.log(JSON.stringify(line)),
   };
 }

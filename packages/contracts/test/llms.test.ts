@@ -44,6 +44,7 @@ describe("llmsText", () => {
   it("states the limits an assistant must respect, from the shared constants", () => {
     expect(text).toContain("at most 300 results in total");
     expect(text).toContain("About 60 requests a minute");
+    expect(text).toContain("at most 10 searches in any 10 seconds");
     expect(text).toContain("Search limit: 1 to 25, default 10");
     expect(text).not.toContain("Description chunk");
     expect(text).not.toContain("4000");

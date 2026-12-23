@@ -247,6 +247,44 @@ describe("one question, one cache entry", () => {
   });
 });
 
+describe("search bursts", () => {
+  const address = { headers: { "cf-connecting-ip": "198.51.100.4" } };
+
+  it("answers 429 with Retry-After 10 when the burst budget is spent, without calling the API", async () => {
+    const { upstream, deps: d } = deps({ cache: memoryCache(), burstLimiter: denyLimiter });
+    const response = await handlePublic(get("/v1/search?title=ab", address), d);
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("10");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(denyLimiter.limit).toHaveBeenCalledWith({ key: "198.51.100.4" });
+    const body = (await response.json()) as {
+      error: { code: string; message: string; hint: string };
+    };
+    expect(body.error.code).toBe("rate_limited");
+    expect(body.error.message).toContain("10 every 10 seconds");
+    expect(body.error.hint).toContain("retry");
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("counts every search against the burst budget, cached or not", async () => {
+    const burst: Limiter = { limit: vi.fn(async () => ({ success: true })) };
+    const cache = memoryCache();
+    const { deps: d } = deps({ cache, burstLimiter: burst });
+    await handlePublic(get("/v1/search?title=ab", address), d);
+    await handlePublic(get("/v1/search?title=ab", address), d);
+    expect(burst.limit).toHaveBeenCalledTimes(2);
+  });
+
+  it("limits searches only, so other public paths still pass when the burst is spent", async () => {
+    const burst: Limiter = { limit: vi.fn(async () => ({ success: false })) };
+    const { upstream, deps: d } = deps({ burstLimiter: burst });
+    const response = await handlePublic(get("/v1/jobs/77", address), d);
+    expect(response.status).toBe(200);
+    expect(burst.limit).not.toHaveBeenCalled();
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("wide searches", () => {
   const wide = "/v1/search?title=a1&title=b2&title=c3&title=d4";
   const address = { headers: { "cf-connecting-ip": "198.51.100.9" } };

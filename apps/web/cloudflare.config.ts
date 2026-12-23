@@ -20,6 +20,11 @@ export default defineConfig({
         namespace: "1002",
         simple: { limit: 10, period: 60 },
       }),
+      // Bursts of searches (any /v1/search, cached or not): see PUBLIC_SEARCH_BURST_LIMIT in packages/contracts.
+      PUBLIC_BURST_LIMIT: bindings.rateLimit({
+        namespace: "1003",
+        simple: { limit: 10, period: 10 },
+      }),
     },
   },
 });
