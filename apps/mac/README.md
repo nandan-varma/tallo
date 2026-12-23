@@ -53,8 +53,8 @@ xcodebuild test -project TalloSweep.xcodeproj -scheme TalloSweep -destination 'p
 ```
 
 Install a Release build with `xcodebuild -project TalloSweep.xcodeproj -scheme TalloSweep -configuration Release
--derivedDataPath build build`, then copy `build/Build/Products/Release/TalloSweep.app` to `/Applications`. The first
-launch adds it to Login Items (Settings > General turns that off).
+-derivedDataPath build build`, then copy `build/Build/Products/Release/TalloSweep.app` to `/Applications`. It does not open at login unless you turn on
+Settings > General > Open at login.
 
 `--sweep-dir <folder>` points the app at another set of sweep files, and `--show-dashboard` opens the window at
 launch: both are for trying it without a real sweep.
