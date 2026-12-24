@@ -1,4 +1,4 @@
-import { type Ingest, reserveSlot } from "@tallo/collect";
+import { type Ingest, IngestHttpError, reserveSlot } from "@tallo/collect";
 import type {
   ApplyResult,
   CreateRun,
@@ -138,10 +138,7 @@ export class FakeIngest implements Ingest {
   }
 
   async startRun(run: CreateRun): Promise<StartedRun> {
-    if (this.busy) {
-      const { IngestHttpError } = await import("../src/ingest-http.ts");
-      throw new IngestHttpError(409, "Source is already running");
-    }
+    if (this.busy) throw new IngestHttpError(409, "Source is already running");
     if (!this.runs.has(run.runId)) {
       this.runs.set(run.runId, {
         runId: run.runId,

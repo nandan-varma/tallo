@@ -4,9 +4,11 @@ import {
   batchedGate,
   begin,
   complete,
+  createHttpIngest,
   finishPartial,
   gatedLimiter,
   type Ingest,
+  IngestHttpError,
   loadPlan,
   type Outcome,
   type Plan,
@@ -18,7 +20,6 @@ import {
 import { type FinalizeResult, needsLocalEgress, type SourceConfig } from "@tallo/contracts";
 import { createHostLimiter, podKey } from "@tallo/http";
 import { EvidenceBuffer } from "./evidence.ts";
-import { IngestHttpError } from "./ingest-http.ts";
 import { RUN_TTL_SECONDS, runPk, runSk, sourcePk, sourceSk } from "./keys.ts";
 import type { Logger } from "./logger.ts";
 import type { ObjectStore } from "./object-store.ts";
@@ -546,7 +547,6 @@ async function productionRuntime(): Promise<WorkerRuntime> {
       );
       const { DynamoPipelineStore } = await import("./store.ts");
       const { R2ObjectStore } = await import("./object-store.ts");
-      const { createHttpIngest } = await import("./ingest-http.ts");
       const { jsonLogger } = await import("./logger.ts");
 
       const ssm = new SSMClient({});

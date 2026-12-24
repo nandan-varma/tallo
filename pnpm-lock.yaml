@@ -432,6 +432,9 @@ importers:
       '@tallo/platforms':
         specifier: workspace:*
         version: link:../platforms
+      ky:
+        specifier: ^2.3.0
+        version: 2.3.0
       p-queue:
         specifier: ^10.0.0
         version: 10.0.0
