@@ -1,12 +1,12 @@
-// Bounded Mac/cloud parity check: `node scripts/parity.ts [source-id]` (default lever:15five, four postings).
+// Bounded Mac/cloud parity check: `node scripts/parity.ts [source-id]` (default lever:15five, a small board).
 // Syncs the board with the Mac runner, enqueues the same board on the cloud collector, then fails unless the cloud run
-// is complete, closes nothing, and leaves the catalog facts identical. Needs apps/runner/.env and wrangler login.
+// is complete, sees every open posting, closes nothing, and leaves the catalog facts identical. Needs
+// apps/runner/.env and wrangler login.
 import { execFileSync, spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 
 process.loadEnvFile("apps/runner/.env");
 const source = process.argv[2] ?? "lever:15five";
-const expected = Number(process.argv[3] ?? 4);
 const headers = {
   authorization: `Bearer ${process.env.TALLO_INGEST_TOKEN}`,
   "content-type": "application/json",
@@ -35,9 +35,10 @@ function snapshot() {
     ],
     { encoding: "utf8" },
   );
-  const rows = JSON.parse(out)[0].results;
-  if (rows.length !== expected) throw Error(`Expected ${expected} postings, found ${rows.length}`);
-  return JSON.stringify(rows);
+  const rows: { closed_at: number | null }[] = JSON.parse(out)[0].results;
+  const open = rows.filter((r) => r.closed_at === null).length;
+  if (open === 0) throw Error(`No open postings for ${source}; pick a live board`);
+  return { open, facts: JSON.stringify(rows) };
 }
 const mac = spawnSync(
   "pnpm",
@@ -76,9 +77,9 @@ for (let i = 0; i < 30; i++) {
   }
   await new Promise((resolve) => setTimeout(resolve, 2000));
 }
-if (cloud?.status !== "complete" || cloud.seen !== expected || cloud.closed !== 0)
+if (cloud?.status !== "complete" || cloud.seen !== before.open || cloud.closed !== 0)
   throw Error(`Cloud check did not complete safely: ${JSON.stringify(cloud)}`);
-if (snapshot() !== before) throw Error("Mac/cloud catalog facts differ");
+if (snapshot().facts !== before.facts) throw Error("Mac/cloud catalog facts differ");
 console.log(
   JSON.stringify({
     source,
