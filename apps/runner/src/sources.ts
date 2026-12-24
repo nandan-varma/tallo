@@ -16,6 +16,22 @@ const entrySchema = z.array(
 const HOT_FILE = "hot.json";
 
 /**
+ * Platforms whose board keys resolve case-insensitively: ashby, greenhouse and smartrecruiters
+ * return the same board for two casings, and the subdomain boards (recruitee, teamtailor,
+ * personio, bamboohr) answer identically for two casings. Lever is case-sensitive (BreezeBio 200,
+ * breezebio 404). Two keys differing only by case would collect and write the same postings twice.
+ */
+const CASE_INSENSITIVE_KEY_PLATFORMS = new Set([
+  "ashby",
+  "bamboohr",
+  "greenhouse",
+  "personio",
+  "recruitee",
+  "smartrecruiters",
+  "teamtailor",
+]);
+
+/**
  * Retirement is for boards already removed from `sources/`. Refuse any still-configured id so a typo
  * cannot delete a live board, then apply the API's per-request bound. Ids keep their given order.
  */
@@ -38,6 +54,7 @@ export function loadSources(dir: string): SourceConfig[] {
     .filter((f) => f.endsWith(".json") && f !== HOT_FILE)
     .sort()) {
     const platform = file.slice(0, -".json".length);
+    const foldedKeys = new Map<string, string>();
     for (const entry of entrySchema.parse(JSON.parse(readFileSync(join(dir, file), "utf8")))) {
       const source: SourceConfig = {
         id: `${platform}:${entry.key}`,
@@ -48,6 +65,14 @@ export function loadSources(dir: string): SourceConfig[] {
       };
       if (seen.has(source.id)) throw new Error(`Duplicate source ${source.id}`);
       seen.add(source.id);
+      if (CASE_INSENSITIVE_KEY_PLATFORMS.has(platform)) {
+        const previous = foldedKeys.get(entry.key.toLowerCase());
+        if (previous !== undefined && previous !== entry.key)
+          throw new Error(
+            `Case-insensitive duplicate source ${source.id} (collides with ${platform}:${previous})`,
+          );
+        foldedKeys.set(entry.key.toLowerCase(), entry.key);
+      }
       platformFor(source); // validates platform and key
       sources.push(source);
     }
