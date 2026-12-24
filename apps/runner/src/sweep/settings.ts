@@ -28,6 +28,8 @@ export interface LaneDef {
   floors?: Record<string, { perHost?: number; gapMs?: number }>;
   /** Many hosts (a tenant or site each): a 429 slows its host, not the lane. Absent: one host, lane-wide. */
   multiHost?: boolean;
+  /** Hundreds to thousands of requests per board: refreshed on the longer heavy-lane interval. */
+  heavy: boolean;
 }
 
 const lane = (
@@ -53,9 +55,11 @@ const lane = (
     enabled: true,
   },
   ...(floors ? { floors } : {}),
+  heavy: false,
 });
 
 const multiHost = (def: LaneDef): LaneDef => ({ ...def, multiHost: true });
+const heavy = (def: LaneDef): LaneDef => ({ ...def, heavy: true });
 
 /**
  * Defaults from the old scripts/sweep.ts: about 40 boards in flight in total.
@@ -65,12 +69,21 @@ const multiHost = (def: LaneDef): LaneDef => ({ ...def, multiHost: true });
  * lane may overlap. Measured on 25 Greenhouse boards: ~1 source request and ~7 ingest calls a board, wall 1.8 s of
  * which the source was 0.05-0.15 s and the rest API round trips. So a catalog lane is limited by round trips, not by
  * the source, and a handful of boards in flight leaves the API idle.
+ *
+ * With the runner key the API no longer paces the runner (see `KEYED_REQUESTS_PER_SECOND`), so the light lanes take
+ * more boards at once to overlap those round trips: `perHost` still caps what each job board sees, and the D1 guard
+ * halves the boards in flight when ingest answers 503 or slows down.
  */
 export const LANES: LaneDef[] = [
-  lane("greenhouse", ["greenhouse"], 10, 5, 0, undefined, 6),
-  lane("lever", ["lever"], 8, 3, 0, undefined, 4),
-  lane("ashby", ["ashby"], 8, 3, 0, undefined, 4),
-  lane("smartrecruiters", ["smartrecruiters"], 8, 3, 0, undefined, 10),
+  // Light: about one listing request per board.
+  lane("greenhouse", ["greenhouse"], 24, 5, 0, undefined, 6),
+  // Light: about one listing request per board.
+  lane("lever", ["lever"], 16, 3, 0, undefined, 4),
+  // Light: about one listing request per board.
+  lane("ashby", ["ashby"], 16, 3, 0, undefined, 4),
+  // Light: one listing plus details only for changed postings.
+  lane("smartrecruiters", ["smartrecruiters"], 12, 3, 0, undefined, 10),
+  // Heavy: Workday averages ~1,450 requests a board (listing pages plus a detail GET per changed posting).
   // 250 ms between request starts is what the fixed driver used; Workday boards are request-bound, so the
   // controller probes down to 100 ms (10 a second per pod) and backs off from there when a pod says 429.
   // Boards only wait on their own pod, so the lane keeps many pods busy at once. Measured: 6 boards left the lane
@@ -79,14 +92,20 @@ export const LANES: LaneDef[] = [
   // second at a 250 ms gap, so ~2.5 boards per pod saturate one; 105 boards spread over ~40 pods wants a wide lane.
   // perHost is per pod and shares that 4 a second: at 6 in parallel a pod did 3.2 a second (1.9 s a request), so
   // the ceiling is 10 — past the gap's own cap, which is where the polite limit is.
-  multiHost(lane("workday", ["workday"], 30, 4, 250, undefined, 10, 250)),
+  // Measured 2026-12-24: once lanes shared slots fairly, 14 Workday boards in flight drew 225 429s in 10 minutes
+  // across many pods at once (Workday throttles the IP, not only the pod) and finished none; 6 still drew 67 in 10
+  // minutes. 3, the share it had before, drew about one in 16 minutes, so the lane holds 3.
+  multiHost(heavy(lane("workday", ["workday"], 3, 4, 250, undefined, 10, 250))),
   multiHost(
-    // Oracle answers 8.6 MB in 25 requests a board: source latency, not the limiter, so more boards in parallel is
+    // Heavy: Oracle answers 8.6 MB in 25 requests a board (iCIMS is similar): source latency, not the limiter, so more boards in parallel is
     // the lever (measured 0.46 requests a second per board with 2 boards in flight). Probing to 100 ms drew 217
     // 429s from fa.us2, so its floor is the 250 ms it starts at.
-    lane("oracle-icims", ["oraclecloud", "icims"], 8, 3, 250, { icims: { perHost: 3 } }, 8, 250),
+    heavy(
+      lane("oracle-icims", ["oraclecloud", "icims"], 8, 3, 250, { icims: { perHost: 3 } }, 8, 250),
+    ),
   ),
   multiHost(
+    // Light: small ATS boards take a handful of listing requests each.
     lane(
       "small-ats",
       [
@@ -101,7 +120,7 @@ export const LANES: LaneDef[] = [
         "pinpoint",
         "breezy",
       ],
-      10,
+      20,
       3,
       0,
       {
@@ -114,21 +133,29 @@ export const LANES: LaneDef[] = [
       3,
     ),
   ),
+  // Heavy: Walmart's first sync is ~15,000 requests.
   // Walmart is latency-bound, not gap-bound: a job page takes about 0.7 s, so the old ceiling of 3 requests in
   // parallel capped it near 2 a second. 8 in parallel reaches ~11 a second, which leaves the start gap as the
   // limit: measured 240 requests a minute, exactly one every 250 ms, so the floor goes to 200 ms (5 a second).
-  lane("walmart", ["walmart"], 1, 3, 700, undefined, 8, 200),
-  lane("microsoft", ["microsoft"], 1, 2, 1000, undefined, 4),
-  lane("starbucks", ["starbucks"], 1, 2, 1000, undefined, 4),
-  lane("apple", ["apple"], 2, 3, 150, undefined, 6),
-  lane("meta", ["meta"], 2, 2, 500, undefined, 4, 250),
+  heavy(lane("walmart", ["walmart"], 1, 3, 700, undefined, 8, 200)),
+  // Heavy: Microsoft boards cost ~2,600 requests.
+  heavy(lane("microsoft", ["microsoft"], 1, 2, 1000, undefined, 4)),
+  // Heavy: Starbucks boards cost ~22,000 requests.
+  heavy(lane("starbucks", ["starbucks"], 1, 2, 1000, undefined, 4)),
+  // Heavy: Apple's own site costs ~6,800 requests.
+  heavy(lane("apple", ["apple"], 2, 3, 150, undefined, 6)),
+  // Heavy: single-employer site with large listings and detail fetches.
+  heavy(lane("meta", ["meta"], 2, 2, 500, undefined, 4, 250)),
   multiHost(
-    lane("big-sites", ["google", "amazon", "netflix", "ibm", "goldman"], 4, 2, 0, {
-      google: { gapMs: 250 },
-      amazon: { perHost: 1, gapMs: 500 },
-      netflix: { perHost: 1, gapMs: 1000 },
-      goldman: { perHost: 1 },
-    }),
+    // Heavy: Google is ~151 listing pages and the other big sites are similarly large.
+    heavy(
+      lane("big-sites", ["google", "amazon", "netflix", "ibm", "goldman"], 4, 2, 0, {
+        google: { gapMs: 250 },
+        amazon: { perHost: 1, gapMs: 500 },
+        netflix: { perHost: 1, gapMs: 1000 },
+        goldman: { perHost: 1 },
+      }),
+    ),
   ),
 ];
 
@@ -140,7 +167,7 @@ export interface GlobalSettings {
 export interface BudgetSettings {
   maxRowsWritten: number;
 }
-export const DEFAULT_GLOBAL: GlobalSettings = { maxInFlight: 40, paused: false, stop: false };
+export const DEFAULT_GLOBAL: GlobalSettings = { maxInFlight: 80, paused: false, stop: false };
 /** Estimated D1 rows written; at this the sweep holds every lane and asks the owner. */
 export const DEFAULT_BUDGET: BudgetSettings = { maxRowsWritten: 6_000_000 };
 

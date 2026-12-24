@@ -59,7 +59,8 @@ pnpm --filter @tallo/api dev     # local Worker (D1/R2 emulated)
 pnpm --filter @tallo/web dev     # Astro dev server
 ```
 
-Env (runner, `apps/runner/.env`): `TALLO_API_URL`, `TALLO_INGEST_TOKEN`, optional `TALLO_RUNNER_ID`.
+Env (runner, `apps/runner/.env`): `TALLO_API_URL`, `TALLO_INGEST_TOKEN`, optional `TALLO_RUNNER_ID` and
+`TALLO_RUNNER_KEY` (skips the zone's per-IP limit; see `docs/runbook.md`).
 Secrets live in Wrangler secrets / `.dev.vars` / `.env`, all gitignored. Never commit a token.
 
 ## Conventions

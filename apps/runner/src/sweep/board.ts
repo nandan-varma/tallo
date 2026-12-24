@@ -3,7 +3,7 @@ import type { SourceConfig } from "@tallo/contracts";
 import type { Logger } from "pino";
 import type { Api } from "../api.ts";
 import type { SourceState } from "../due.ts";
-import { dueSources } from "../due.ts";
+import { dueSources, isDue } from "../due.ts";
 import { syncSource } from "../sync.ts";
 import { parseRetryAfter } from "./classify.ts";
 import type { Cost, RunBoard, Sweep } from "./controller.ts";
@@ -43,29 +43,116 @@ export function planSweep(
   configured: SourceConfig[],
   state: Map<string, SourceState>,
   lanes: LaneDef[],
-  options: { staleHours: number; now: number; only?: string[]; choices?: BoardChoices },
+  options: {
+    staleHours: number;
+    heavyStaleHours?: number;
+    now: number;
+    only?: string[];
+    choices?: BoardChoices;
+  },
 ): Map<string, SourceConfig[]> {
-  const due = dueSources(configured, state, {
-    cutoff: options.now / 1000 - options.staleHours * 3600,
-    now: options.now / 1000,
-  });
+  const heavyStaleHours = options.heavyStaleHours ?? options.staleHours;
   const laneOf = new Map(lanes.flatMap((l) => l.platforms.map((p) => [p, l.name] as const)));
   const work = new Map<string, SourceConfig[]>(lanes.map((l) => [l.name, []]));
   const { pinned, skipped } = options.choices ?? {
     pinned: new Set<string>(),
     skipped: new Set<string>(),
   };
-  for (const source of due) {
-    const lane = laneOf.get(source.platform);
-    if (lane && !skipped.has(source.id) && (!options.only?.length || options.only.includes(lane)))
-      work.get(lane)?.push(source);
-  }
-  for (const [name, boards] of work)
-    work.set(name, [
-      ...boards.filter((b) => pinned.has(b.id)),
-      ...boards.filter((b) => !pinned.has(b.id)),
+  for (const lane of lanes) {
+    if (options.only?.length && !options.only.includes(lane.name)) continue;
+    const boards = configured.filter(
+      (s) => laneOf.get(s.platform) === lane.name && !skipped.has(s.id),
+    );
+    const staleHours = lane.heavy ? heavyStaleHours : options.staleHours;
+    const due = dueSources(boards, state, {
+      cutoff: options.now / 1000 - staleHours * 3600,
+      now: options.now / 1000,
+    });
+    work.set(lane.name, [
+      ...due.filter((b) => pinned.has(b.id)),
+      ...due.filter((b) => !pinned.has(b.id)),
     ]);
+  }
   return work;
+}
+
+/** When each lane's boards become due, hour by hour around now, for the menu-bar app. */
+export interface DuePlan {
+  updatedAt: string;
+  staleHours: number;
+  heavyStaleHours: number;
+  hours: number;
+  /**
+   * Per lane and hour: `dueAt`, boards due then; `waitedAt`, the longest any of them has been due without a break
+   * (hours, counted from the start of the window at most). A board can drop out of due (the empty-board back-off), so
+   * the wait cannot be read from the counts.
+   */
+  lanes: Record<string, { heavy: boolean; dueAt: number[]; waitedAt: number[] }>;
+}
+
+/**
+ * Counts of boards per lane that `planSweep` would take at `now + (i - hours) h`, for i = 0..2*hours
+ * (index `hours` is due now), given the state known now. Uses the same due rule as `planSweep`, with
+ * no `only` filter and skipped boards left out; pinned boards only reorder a lane, so counts ignore them.
+ */
+export function duePlan(
+  configured: SourceConfig[],
+  state: Map<string, SourceState>,
+  lanes: LaneDef[],
+  options: {
+    staleHours: number;
+    heavyStaleHours?: number;
+    now: number;
+    choices?: BoardChoices;
+    hours?: number;
+  },
+): DuePlan {
+  const hours = options.hours ?? 48;
+  const heavyStaleHours = options.heavyStaleHours ?? options.staleHours;
+  const size = 2 * hours + 1;
+  const laneOf = new Map(lanes.flatMap((l) => l.platforms.map((p) => [p, l.name] as const)));
+  const laneByName = new Map(lanes.map((l) => [l.name, l]));
+  const skipped = options.choices?.skipped ?? new Set<string>();
+  const counts = new Map(lanes.map((l) => [l.name, new Array<number>(size).fill(0)]));
+  const waits = new Map(lanes.map((l) => [l.name, new Array<number>(size).fill(0)]));
+  for (const source of configured) {
+    if (skipped.has(source.id)) continue;
+    const row = state.get(source.id);
+    if (row?.status === "dead") continue;
+    const laneName = laneOf.get(source.platform);
+    const lane = laneName === undefined ? undefined : laneByName.get(laneName);
+    const dueAt = lane === undefined ? undefined : counts.get(lane.name);
+    const waitedAt = lane === undefined ? undefined : waits.get(lane.name);
+    if (!lane || !dueAt || !waitedAt) continue;
+    const staleHours = lane.heavy ? heavyStaleHours : options.staleHours;
+    let since: number | undefined;
+    for (let i = 0; i < size; i++) {
+      const now = options.now + (i - hours) * 3_600_000;
+      if (!isDue(row, now / 1000 - staleHours * 3600, now / 1000)) {
+        since = undefined;
+        continue;
+      }
+      since ??= i;
+      dueAt[i]!++;
+      waitedAt[i] = Math.max(waitedAt[i]!, i - since);
+    }
+  }
+  return {
+    updatedAt: new Date(options.now).toISOString(),
+    staleHours: options.staleHours,
+    heavyStaleHours,
+    hours,
+    lanes: Object.fromEntries(
+      lanes.map((l) => [
+        l.name,
+        {
+          heavy: l.heavy,
+          dueAt: counts.get(l.name) ?? new Array<number>(size).fill(0),
+          waitedAt: waits.get(l.name) ?? new Array<number>(size).fill(0),
+        },
+      ]),
+    ),
+  };
 }
 
 interface BoardDeps {

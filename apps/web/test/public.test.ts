@@ -67,6 +67,7 @@ describe("the allowlist", () => {
       "/v1/sources",
       "/v1/sources/status",
       "/v1/blobs/jd/abc",
+      "/v1/blobs/jd",
       "/v1/applications",
       "/health",
       "/llms.txt",
@@ -96,6 +97,7 @@ describe("the allowlist", () => {
       ["POST", "/v1/runs"],
       ["GET", "/v1/sources/status"],
       ["PUT", "/v1/blobs/jd/abc"],
+      ["POST", "/v1/blobs/jd"],
     ] as const) {
       const response = await handlePublic(get(path, { method }), d);
       expect(response.status, `${method} ${path}`).toBe(404);

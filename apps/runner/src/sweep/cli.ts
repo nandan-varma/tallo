@@ -9,7 +9,7 @@ import { createApi } from "../api.ts";
 import { CLOUD_STALE_HOURS } from "../due.ts";
 import { createPooledFetch } from "../net.ts";
 import { createCpuPool, defaultThreads } from "../pool.ts";
-import { createBoardRunner, guardedFetch, planSweep } from "./board.ts";
+import { createBoardRunner, duePlan, guardedFetch, planSweep } from "./board.ts";
 import { Sweep, sweepPaths } from "./controller.ts";
 import { buildIndex, readChoices, summarize, writeJsonFile } from "./freshness.ts";
 import { formatStatus, setControl, tailEvents } from "./report.ts";
@@ -44,13 +44,19 @@ export function registerSweep(program: Command, ctx: Context): void {
   )
     .option(
       "--dry-run",
-      "list due boards per lane and the first few; collect nothing (refreshes freshness.json and boards-index.json)",
+      "list due boards per lane and the first few; collect nothing (refreshes freshness.json, boards-index.json and plan.json)",
     )
     .option(
       "--stale-hours <h>",
       `skip boards completed within h hours (default ${CLOUD_STALE_HOURS})`,
       ctx.numberFlag("--stale-hours", 0),
       CLOUD_STALE_HOURS,
+    )
+    .option(
+      "--heavy-stale-hours <h>",
+      "skip heavy-lane boards completed within h hours (default 48)",
+      ctx.numberFlag("--heavy-stale-hours", 0),
+      48,
     )
     .option(
       "--threads <n>",
@@ -75,8 +81,10 @@ export function registerSweep(program: Command, ctx: Context): void {
       const configured = ctx.loadSources();
       const choices = readChoices(p.boards);
       const index = buildIndex(configured, state, LANES, choices);
+      const heavyStaleHours = opts.heavyStaleHours as number;
       const work = planSweep(configured, state, LANES, {
         staleHours: opts.staleHours as number,
+        heavyStaleHours,
         now: startedAt,
         only,
         choices,
@@ -84,6 +92,15 @@ export function registerSweep(program: Command, ctx: Context): void {
       if (opts.dryRun) {
         writeJsonFile(p.freshness, summarize(index, startedAt, opts.staleHours as number));
         writeJsonFile(p.index, index);
+        writeJsonFile(
+          p.plan,
+          duePlan(configured, state, LANES, {
+            staleHours: opts.staleHours as number,
+            heavyStaleHours,
+            now: startedAt,
+            choices,
+          }),
+        );
         for (const [name, boards] of work) {
           if (only.length && !only.includes(name)) continue;
           console.log(

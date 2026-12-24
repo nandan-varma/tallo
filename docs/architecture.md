@@ -93,8 +93,10 @@ is reaped as partial (nothing closes). Such a board is collected by the Mac runn
    sha256(fingerprint + platform version). Server answers which are new/changed.
 3. Detail + map + `prepareJob` for changed postings only (Worker CPU).
 4. `POST /v1/runs/:id/jobs` in batches of ≤100 (upsert; skips and reports jobs whose blob is missing). The
-   runner sends it first, then `PUT /v1/blobs/jd/:hash` for the reported hashes (hash verified server-side) and
-   re-sends only those jobs. A description the server already holds costs no check. `POST /v1/blobs/check`
+   runner sends it first, then uploads the reported descriptions and re-sends only those jobs. The Mac runner
+   gathers uploads from every board in flight into `POST /v1/blobs/jd` (`{blobs: [{hash, gz: base64}]}`, at most
+   50, every hash verified before any is stored), because the zone blocks an IP past 120 requests in 10 s and the
+   runner paces itself to 10 a second; a description of 2 MB or more goes alone through `PUT /v1/blobs/jd/:hash`. A description the server already holds costs no check. `POST /v1/blobs/check`
    stays for other callers; the engine no longer uses it.
 5. (Detail, map and prepare of the changed postings run before step 4; see 3.)
 6. `PUT /v1/runs/:id/raw` the run's raw pack of changed postings.

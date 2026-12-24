@@ -7,16 +7,110 @@ import type {
   SourceConfig,
   StartedRun,
 } from "@tallo/contracts";
-import { applyResultSchema } from "@tallo/contracts";
+import { applyResultSchema, JD_BATCH_MAX, jdBatchResultSchema } from "@tallo/contracts";
 import ky from "ky";
+import PQueue from "p-queue";
 import type { SourceState } from "./due.ts";
 
-/** Typed client for the Tallo ingest API. Retries are handled by ky. */
-export function createApi(baseUrl: string, token: string, fetchImpl?: typeof fetch) {
+/**
+ * Requests a second the runner sends to the Tallo API. The zone's cost backstop blocks an IP for 10 s after 120
+ * requests in 10 s; ten a second, counted in one-second windows, is at most 110 in any 10 s, so a sweep never trips
+ * it and stalls every lane on a 429 from its own API.
+ */
+export const API_REQUESTS_PER_SECOND = 10;
+
+/**
+ * With the runner key (`TALLO_RUNNER_KEY`), a zone skip rule exempts the runner's requests from that per-IP limit:
+ * only the owner feeds the API. The D1 guard in the sweep controller (503s and latency halve the boards in flight)
+ * then sets the pace; this cap only stops a runaway loop.
+ */
+export const KEYED_REQUESTS_PER_SECOND = 100;
+
+/** `base`, with every request (ky's retries included) paced to `perSecond`. */
+export function pacedFetch(base: typeof fetch, perSecond = API_REQUESTS_PER_SECOND): typeof fetch {
+  const queue = new PQueue({ intervalCap: perSecond, interval: 1000 });
+  return (input, init) => queue.add(() => base(input, init));
+}
+
+/** A description at least this large is uploaded on its own; batches stay well under the API's body cap. */
+const JD_BATCH_BYTES = 1024 * 1024;
+const JD_BATCH_WINDOW_MS = 25;
+
+/**
+ * `putJd` that gathers descriptions from every board in flight into one upload of up to JD_BATCH_MAX. Under the
+ * per-IP request limit, one request a description made uploads the whole sweep's bottleneck. A batch is sent when
+ * it is full, or JD_BATCH_WINDOW_MS after its first description, so boards share requests and a lone description is
+ * barely held back. Each caller's promise settles with its batch: rejected when the batch failed, or when the API
+ * refused that caller's description (`sendBatch` answers the refused hashes and why).
+ */
+export function jdBatcher(
+  sendBatch: (
+    blobs: { hash: string; gz: Uint8Array }[],
+  ) => Promise<{ hash: string; error: string }[]>,
+  sendOne: (hash: string, gz: Uint8Array) => Promise<void>,
+): (hash: string, gz: Uint8Array) => Promise<void> {
+  type Item = {
+    hash: string;
+    gz: Uint8Array;
+    resolve: () => void;
+    reject: (error: unknown) => void;
+  };
+  let pending: Item[] = [];
+  let bytes = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    const batch = pending;
+    pending = [];
+    bytes = 0;
+    if (!batch.length) return;
+    sendBatch(batch.map(({ hash, gz }) => ({ hash, gz }))).then(
+      (rejected) => {
+        const refused = new Map(rejected.map((r) => [r.hash, r.error]));
+        for (const item of batch) {
+          const error = refused.get(item.hash);
+          if (error === undefined) item.resolve();
+          else item.reject(new Error(`Description ${item.hash} refused by the API: ${error}`));
+        }
+      },
+      (error) => {
+        for (const item of batch) item.reject(error);
+      },
+    );
+  };
+  return (hash, gz) => {
+    if (gz.byteLength >= JD_BATCH_BYTES) return sendOne(hash, gz);
+    return new Promise<void>((resolve, reject) => {
+      if (bytes + gz.byteLength > JD_BATCH_BYTES) flush();
+      pending.push({ hash, gz, resolve, reject });
+      bytes += gz.byteLength;
+      if (pending.length >= JD_BATCH_MAX) flush();
+      else timer ??= setTimeout(flush, JD_BATCH_WINDOW_MS);
+    });
+  };
+}
+
+/**
+ * Typed client for the Tallo ingest API. Retries are handled by ky; requests are paced by `pacedFetch`, under the
+ * zone's per-IP limit unless `runnerKey` (env TALLO_RUNNER_KEY) is given.
+ */
+export function createApi(
+  baseUrl: string,
+  token: string,
+  fetchImpl?: typeof fetch,
+  runnerKey = process.env.TALLO_RUNNER_KEY,
+) {
   const client = ky.create({
-    ...(fetchImpl ? { fetch: fetchImpl } : {}),
+    fetch: pacedFetch(
+      fetchImpl ?? globalThis.fetch,
+      runnerKey ? KEYED_REQUESTS_PER_SECOND : API_REQUESTS_PER_SECOND,
+    ),
     prefix: baseUrl.replace(/\/$/, ""),
-    headers: { authorization: `Bearer ${token}` },
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(runnerKey ? { "x-tallo-runner": runnerKey } : {}),
+    },
     timeout: 120_000,
     retry: { limit: 3, methods: ["get", "post", "put"] },
   });
@@ -47,10 +141,22 @@ export function createApi(baseUrl: string, token: string, fetchImpl?: typeof fet
       }
       return missing;
     },
-    putJd: (hash: string, gz: Uint8Array) =>
-      client
-        .put(`v1/blobs/jd/${hash}`, { body: gz as Uint8Array<ArrayBuffer> })
-        .then(() => undefined),
+    /** Gathered into batch uploads (see `jdBatcher`); a large one goes alone. */
+    putJd: jdBatcher(
+      (blobs) =>
+        client
+          .post("v1/blobs/jd", {
+            json: {
+              blobs: blobs.map((b) => ({ hash: b.hash, gz: Buffer.from(b.gz).toString("base64") })),
+            },
+          })
+          .json()
+          .then((body) => jdBatchResultSchema.parse(body).rejected),
+      (hash, gz) =>
+        client
+          .put(`v1/blobs/jd/${hash}`, { body: gz as Uint8Array<ArrayBuffer> })
+          .then(() => undefined),
+    ),
     applyJobs: (runId: string, jobs: JobFacts[]) =>
       client
         .post(`v1/runs/${runId}/jobs`, { json: { jobs } })

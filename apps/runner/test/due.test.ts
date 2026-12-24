@@ -167,6 +167,49 @@ describe("empty-board back-off", () => {
   });
 });
 
+describe("server failure back-off", () => {
+  const DAY = 86_400;
+  const now = 1_000 * DAY;
+  const board = { id: "ashby:fail", platform: "ashby" };
+  const rows = (over: Partial<SourceState>) =>
+    new Map<string, Pick<SourceState, "status" | "lastCompleteRunAt" | "lastStatus" | "nextDueAt">>(
+      [
+        [
+          board.id,
+          {
+            status: "active",
+            lastCompleteRunAt: now - 10 * DAY,
+            ...over,
+          },
+        ],
+      ],
+    );
+  const dueAt = (state: ReturnType<typeof rows>, source?: string) =>
+    dueSources([board], state, { cutoff: now - 3600, now, ...(source ? { source } : {}) });
+
+  it("skips a failed or partial board while nextDueAt is in the future", () => {
+    expect(dueAt(rows({ lastStatus: "partial", nextDueAt: now + 3600 }))).toEqual([]);
+    expect(dueAt(rows({ lastStatus: "error", nextDueAt: now + 3600 }))).toEqual([]);
+  });
+
+  it("runs it once nextDueAt has passed", () => {
+    expect(dueAt(rows({ lastStatus: "partial", nextDueAt: now - 1 }))).toEqual([board]);
+    expect(dueAt(rows({ lastStatus: "partial", nextDueAt: now }))).toEqual([board]);
+    expect(dueAt(rows({ lastStatus: "partial", nextDueAt: null }))).toEqual([board]);
+  });
+
+  it("leaves never-run and complete boards unaffected", () => {
+    expect(dueAt(rows({ lastStatus: null, nextDueAt: now + 3600 }))).toEqual([board]);
+    expect(dueAt(rows({ lastStatus: "complete", nextDueAt: now + 3600 }))).toEqual([board]);
+  });
+
+  it("an explicit source bypasses the failure back-off", () => {
+    expect(dueAt(rows({ lastStatus: "partial", nextDueAt: now + 3600 }), board.id)).toEqual([
+      board,
+    ]);
+  });
+});
+
 describe("localEgressSources", () => {
   const boards: { id: string; platform: string; params: Record<string, string> }[] = [
     { id: "workday:abb", platform: "workday", params: { wd: "wd3", egress: "local" } },

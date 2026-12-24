@@ -443,6 +443,64 @@ describe("ingest body limits", () => {
     expect(res.status).toBe(201);
   }
 
+  it("stores a batch of descriptions only when every address checks out", async () => {
+    const { call } = setup();
+    const texts = ["first description", "second description"].map((t) =>
+      new TextEncoder().encode(t),
+    );
+    const blobs = await Promise.all(
+      texts.map(async (t) => ({
+        hash: await sha256(t),
+        gz: Buffer.from(await gzip(t)).toString("base64"),
+      })),
+    );
+    const check = async () =>
+      (
+        await call("/v1/blobs/check", INGEST, {
+          method: "POST",
+          json: { hashes: blobs.map((b) => b.hash) },
+        })
+      ).json();
+    const post = (json: unknown, token: string | null = INGEST) =>
+      call("/v1/blobs/jd", token, { method: "POST", json });
+
+    expect((await post({ blobs }, null)).status).toBe(401);
+    expect((await post({ blobs: [] })).status).toBe(400);
+    // A wrong address is refused and named; the rest of the batch is stored.
+    const wrong = await post({ blobs: [blobs[0], { ...blobs[1], hash: "b".repeat(64) }] });
+    expect(await wrong.json()).toEqual({
+      stored: 1,
+      rejected: [{ hash: "b".repeat(64), error: "Hash mismatch" }],
+    });
+    expect(await check()).toEqual({ missing: [blobs[1]!.hash] });
+    expect(await (await post({ blobs })).json()).toEqual({ stored: 2, rejected: [] });
+    expect(await check()).toEqual({ missing: [] });
+  });
+
+  it("refuses a batch that inflates past its budget, and stores none of it", async () => {
+    const { call } = setup();
+    // Each is small gzipped and 13 MB inflated: one alone is within a blob's cap, two together are not.
+    const zeros = new Uint8Array(13 * MB);
+    const one = {
+      hash: await sha256(zeros),
+      gz: Buffer.from(await gzip(zeros)).toString("base64"),
+    };
+    const res = await call("/v1/blobs/jd", INGEST, { method: "POST", json: { blobs: [one, one] } });
+    expect(res.status).toBe(413);
+    const missing = await call("/v1/blobs/check", INGEST, {
+      method: "POST",
+      json: { hashes: [one.hash] },
+    });
+    expect(await missing.json()).toEqual({ missing: [one.hash] });
+    // A blob whose address does not match still spent its inflate: two such cannot pass the budget either.
+    const wrong = { ...one, hash: "c".repeat(64) };
+    const bombs = await call("/v1/blobs/jd", INGEST, {
+      method: "POST",
+      json: { blobs: [wrong, wrong] },
+    });
+    expect(bombs.status).toBe(413);
+  });
+
   it("refuses a JD upload whose declared length is over the cap, before reading it", async () => {
     const { call } = setup();
     const res = await call(`/v1/blobs/jd/${"a".repeat(64)}`, INGEST, {

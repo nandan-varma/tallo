@@ -56,6 +56,23 @@ export const jobsBatchSchema = z.object({ jobs: z.array(jobFactsSchema).min(1).m
 
 export const blobCheckSchema = z.object({ hashes: z.array(hex64).max(1000) });
 
+/** Most descriptions in one batch upload: one request instead of one each, under the zone's per-IP request limit. */
+export const JD_BATCH_MAX = 50;
+
+/** Several gzip'd descriptions, each addressed by the sha256 of its text, in one request. */
+export const jdBatchSchema = z.object({
+  blobs: z
+    .array(z.object({ hash: hex64, gz: z.base64() }))
+    .min(1)
+    .max(JD_BATCH_MAX),
+});
+
+/** What a batch upload stored, and the descriptions it refused because their address did not match their text. */
+export const jdBatchResultSchema = z.object({
+  stored: z.number().int().nonnegative(),
+  rejected: z.array(z.object({ hash: hex64, error: z.string() })),
+});
+
 const issueSchema = z.object({
   code: z.enum(["http", "schema", "pagination", "budget", "detail", "blocked", "gone"]),
   message: z.string().max(500),

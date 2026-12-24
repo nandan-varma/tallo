@@ -2,6 +2,17 @@
 
 Short ADR-style log. Newest first. Add an entry when a choice would otherwise be re-litigated.
 
+**D22. The Mac sweep is limited by the job boards, not by Tallo's own API (2026-12-24).** The zone's cost backstop
+(120 requests in 10 s per IP) stalled every lane on 429s from `tallo-api`. Kept the rule; instead the runner sends a
+secret `x-tallo-runner` key that a zone Skip rule exempts (runbook), batches job descriptions into
+`POST /v1/blobs/jd` (50 a request, each hash verified, a 25 MB inflate budget per batch), and paces itself to 10 a
+second when it has no key. Light lanes take more boards at once (concurrency overlaps API round trips; `perHost` still
+caps what each board sees) and the sweep fills freed slots least-served lane first. Workday holds 3 boards: at 14 its
+pods throttled the IP as a whole (225 429s in 10 minutes), and 6 still drew 67; a multi-host lane's gap stays within a
+pod's 30 s cap, because a learned 2-minute gap stalled every Workday board. Rejected: writing D1 from the Mac (only the rate-limited Cloudflare REST API reaches D1
+from outside, and it would be a second write path beside `ingest.ts`), and raising the rule for everyone. A sweep's
+Cloudflare cost is unchanged: the same requests and rows, sooner.
+
 **D21. The country filter reports what it hid (2026-11-28).** `country=US` on a board whose source states no country
 (Greenhouse, Gem, Pinpoint, Jobvite, Personio, Netflix and the Eightfold sites state free-text places only; about 21%
 of open postings overall) returned nothing, silently. Nothing is inferred to fix that. Instead the search answer has
