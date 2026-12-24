@@ -1,0 +1,9 @@
+[
+  {
+    "key": "qualcomm.com",
+    "company": "Qualcomm",
+    "params": {
+      "egress": "local"
+    }
+  }
+]

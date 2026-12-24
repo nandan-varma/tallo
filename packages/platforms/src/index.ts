@@ -5,6 +5,7 @@ import { ashby } from "./ashby/index.ts";
 import { bamboohr, requestHosts as bamboohrHosts } from "./bamboohr/index.ts";
 import { bestbuy, requestHosts as bestbuyHosts } from "./bestbuy/index.ts";
 import { breezy, requestHosts as breezyHosts } from "./breezy/index.ts";
+import { ericsson } from "./ericsson/index.ts";
 import { fedex } from "./fedex/index.ts";
 import { gem } from "./gem/index.ts";
 import { goldman } from "./goldman/index.ts";
@@ -16,11 +17,13 @@ import { jobvite } from "./jobvite/index.ts";
 import { lever, requestHosts as leverHosts } from "./lever/index.ts";
 import { meta } from "./meta/index.ts";
 import { microsoft } from "./microsoft/index.ts";
+import { morganstanley } from "./morganstanley/index.ts";
 import { netflix } from "./netflix/index.ts";
 import { oraclecloud, requestHosts as oracleHosts } from "./oraclecloud/index.ts";
 import { personio, requestHosts as personioHosts } from "./personio/index.ts";
 import { phenom, requestHosts as phenomHosts } from "./phenom/index.ts";
 import { pinpoint, requestHosts as pinpointHosts } from "./pinpoint/index.ts";
+import { qualcomm } from "./qualcomm/index.ts";
 import { radancy, requestHosts as radancyHosts } from "./radancy/index.ts";
 import { recruitee, requestHosts as recruiteeHosts } from "./recruitee/index.ts";
 import { rippling } from "./rippling/index.ts";
@@ -68,6 +71,9 @@ export const platforms: Record<string, Platform> = Object.fromEntries(
     phenom,
     bestbuy,
     successfactors,
+    qualcomm,
+    morganstanley,
+    ericsson,
   ].map((p) => [p.id, p]),
 );
 
@@ -115,6 +121,12 @@ export function requestHosts(source: SourceConfig): string[] {
       return oracleHosts(source);
     case "workday":
       return workdayHosts(source);
+    case "qualcomm":
+      return ["careers.qualcomm.com"];
+    case "morganstanley":
+      return ["morganstanley.eightfold.ai"];
+    case "ericsson":
+      return ["jobs.ericsson.com"];
     default: {
       const hosts = platforms[source.platform]?.hosts ?? [];
       return hosts.length === 1 && !hosts[0]!.includes("*") ? [hosts[0]!] : [];
@@ -132,6 +144,7 @@ export {
   bamboohr,
   bestbuy,
   breezy,
+  ericsson,
   fedex,
   gem,
   goldman,
@@ -143,11 +156,13 @@ export {
   lever,
   meta,
   microsoft,
+  morganstanley,
   netflix,
   oraclecloud,
   personio,
   phenom,
   pinpoint,
+  qualcomm,
   radancy,
   recruitee,
   rippling,

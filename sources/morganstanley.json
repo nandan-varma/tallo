@@ -1,0 +1,9 @@
+[
+  {
+    "key": "morganstanley.com",
+    "company": "Morgan Stanley",
+    "params": {
+      "egress": "local"
+    }
+  }
+]

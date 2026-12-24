@@ -31,6 +31,11 @@ export interface EightfoldSite {
   host: string;
   /** The Eightfold domain, e.g. `microsoft.com`; the only valid source key. */
   domain: string;
+  /**
+   * Sort parameter sent to the one `search` call that reads the reported total (default `timestamp`).
+   * An empty string omits it: Qualcomm answers 429 to `sort_by=timestamp` while the count still answers.
+   */
+  sort?: string;
 }
 
 /** The data object of an Eightfold PCSX answer, whose envelope states its own status. */
@@ -83,8 +88,9 @@ function* sitemapPostings(xml: string): Generator<RawPosting> {
 export function eightfold(site: EightfoldSite): Platform {
   const { name } = site;
   const origin = `https://${site.host}`;
+  const sort = site.sort ?? "timestamp";
   const searchUrl = (start: number): string =>
-    `${origin}/api/pcsx/search?domain=${site.domain}&query=&location=&start=${start}&sort_by=timestamp`;
+    `${origin}/api/pcsx/search?domain=${site.domain}&query=&location=&start=${start}${sort ? `&sort_by=${encodeURIComponent(sort)}` : ""}`;
 
   /** Only the site's own careers URL is linked. */
   const pageUrlOf = (value: unknown): string | undefined => {
