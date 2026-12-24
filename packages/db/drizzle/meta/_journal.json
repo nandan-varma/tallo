@@ -197,6 +197,13 @@
       "when": 1795313065837,
       "tag": "0027_same_gateway",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1798142548398,
+      "tag": "0028_flowery_hobgoblin",
+      "breakpoints": true
     }
   ]
 }

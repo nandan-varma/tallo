@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { SourceConfig } from "@tallo/contracts";
-import type { SourceState } from "../due.ts";
+import { isDeadOrRetiring, type SourceState } from "../due.ts";
 import type { LaneDef } from "./settings.ts";
 
 /**
@@ -93,7 +93,7 @@ export function buildIndex(
       status: row?.lastStatus ?? null,
       pinned: choices.pinned.has(s.id),
       skipped: choices.skipped.has(s.id),
-      dead: row?.status === "dead",
+      dead: isDeadOrRetiring(row),
     };
   });
 }

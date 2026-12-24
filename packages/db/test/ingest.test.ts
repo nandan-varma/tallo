@@ -6,6 +6,7 @@ import {
   applyJobs,
   diff,
   diffOrFinish,
+  drainBlobGc,
   finalize,
   jdKey,
   listSources,
@@ -283,7 +284,7 @@ describe("closure", () => {
     expect(await finalize(db, run, fin(["1"]))).toEqual(first);
   });
 
-  it("purges long-closed jobs and their orphaned blobs", async () => {
+  it("purges long-closed jobs and queues their orphaned blobs for GC", async () => {
     await listed(["1", "2"], T + 1000);
     for (const now of [T + 2000, T + 3000]) {
       const run = await start(now);
@@ -291,8 +292,13 @@ describe("closure", () => {
     }
     const closed = (await inspectJobs(db, { limit: 10 })).jobs.find((j) => j.title.endsWith("2"));
     expect(closed).toBeUndefined();
-    expect(await purgeClosed(db, blobs, 30, T + 3000 + 31 * 86400)).toBe(1);
+    const purgeAt = T + 3000 + 31 * 86400;
+    expect(await purgeClosed(db, 30, purgeAt)).toBe(1);
+    expect(await db.select().from(schema.blobGc)).toHaveLength(1);
+    expect(blobs.keys()).toHaveLength(2);
+    await drainBlobGc(db, blobs, purgeAt + 3601);
     expect(blobs.keys()).toHaveLength(1);
+    expect(await db.select().from(schema.blobGc)).toHaveLength(0);
   });
 });
 
@@ -608,6 +614,16 @@ describe("stuck runs", () => {
 });
 
 describe("run retention", () => {
+  const ensureSource = async (id: string) => {
+    await db.insert(schema.sources).values({
+      id,
+      platform: "lever",
+      key: id,
+      company: id,
+      companySlug: id,
+      params: {},
+    });
+  };
   const packRun = async (
     id: string,
     sourceId: string,
@@ -629,6 +645,8 @@ describe("run retention", () => {
   };
 
   it("retains two packs per source, including partial runs, and prunes expired history", async () => {
+    await ensureSource("one");
+    await ensureSource("two");
     const day = 86400;
     const old = await packRun("a", "one", T - 40 * day);
     const second = await packRun("b", "one", T - 35 * day, "partial");
@@ -657,6 +675,7 @@ describe("run retention", () => {
   });
 
   it("keeps recent history after pruning a pack and breaks timestamp ties by id", async () => {
+    await ensureSource("one");
     await packRun("a", "one", T);
     await packRun("b", "one", T);
     await packRun("c", "one", T);
@@ -668,6 +687,7 @@ describe("run retention", () => {
   });
 
   it("drains a backlog over bounded invocations", async () => {
+    await ensureSource("one");
     for (let i = 0; i < 1003; i++) {
       await packRun(`run-${i}`, "one", T - 40 * 86400 + i);
     }
@@ -705,6 +725,7 @@ describe("run retention", () => {
   });
 
   it("keeps a reference when blob deletion fails so cleanup can retry", async () => {
+    await ensureSource("one");
     await packRun("a", "one", T - 40 * 86400);
     await packRun("b", "one", T - 2);
     await packRun("c", "one", T - 1);
@@ -713,7 +734,7 @@ describe("run retention", () => {
         db,
         {
           ...blobs,
-          delete: async () => {
+          deleteMany: async () => {
             throw new Error("R2 unavailable");
           },
         },

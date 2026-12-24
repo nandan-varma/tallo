@@ -70,6 +70,23 @@ describe("dueSources", () => {
     ]);
   });
 
+  it("never collects a retiring source, even by name or with includeDead", () => {
+    const retiring = new Map(state);
+    retiring.set("greenhouse:acme", { status: "retiring", lastCompleteRunAt: null });
+    expect(ids(dueSources(configured, retiring, { cutoff: 1000 }))).not.toContain(
+      "greenhouse:acme",
+    );
+    expect(
+      ids(
+        dueSources(configured, retiring, {
+          cutoff: 0,
+          source: "greenhouse:acme",
+          includeDead: true,
+        }),
+      ),
+    ).toEqual([]);
+  });
+
   it("a source with no state is active and due", () => {
     expect(
       ids(dueSources([{ id: "ashby:new", platform: "ashby" }], new Map(), { cutoff: 1 })),

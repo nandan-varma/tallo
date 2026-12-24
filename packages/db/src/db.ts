@@ -31,3 +31,11 @@ export const nowSeconds = () => Math.floor(Date.now() / 1000);
 /** An id list as one bound JSON param, which sidesteps D1's 100-bound-parameter limit. */
 export const jsonIds = (ids: readonly (string | number)[]) =>
   sql`(SELECT value FROM json_each(${JSON.stringify(ids)}))`;
+
+/** D1 reports the affected row count in `meta.changes`; fail loudly if a result lacks it. */
+export function changedRows(result: unknown, label = "statement"): number {
+  const meta = (result as { meta?: { changes?: unknown } } | null)?.meta;
+  if (!meta || typeof meta.changes !== "number")
+    throw new Error(`D1 result for ${label} is missing meta.changes`);
+  return meta.changes;
+}

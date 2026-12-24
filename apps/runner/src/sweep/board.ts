@@ -3,7 +3,7 @@ import type { SourceConfig } from "@tallo/contracts";
 import type { Logger } from "pino";
 import type { Api } from "../api.ts";
 import type { SourceState } from "../due.ts";
-import { dueSources, isDue } from "../due.ts";
+import { dueSources, isDeadOrRetiring, isDue } from "../due.ts";
 import { syncSource } from "../sync.ts";
 import { parseRetryAfter } from "./classify.ts";
 import type { Cost, RunBoard, Sweep } from "./controller.ts";
@@ -118,7 +118,7 @@ export function duePlan(
   for (const source of configured) {
     if (skipped.has(source.id)) continue;
     const row = state.get(source.id);
-    if (row?.status === "dead") continue;
+    if (isDeadOrRetiring(row)) continue;
     const laneName = laneOf.get(source.platform);
     const lane = laneName === undefined ? undefined : laneByName.get(laneName);
     const dueAt = lane === undefined ? undefined : counts.get(lane.name);

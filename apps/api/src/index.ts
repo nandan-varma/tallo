@@ -1,13 +1,16 @@
 import type { CollectMessage } from "@tallo/collect";
 import type { BlobStore } from "@tallo/db";
 import {
+  drainBlobGc,
   pruneRuns,
   purgeClosed,
   reapStaleRuns,
   rebuildDuplicates,
   refreshSiteStats,
   repairSchedule,
+  saveHousekeepingRun,
   schema,
+  sweepScratch,
 } from "@tallo/db";
 import { drizzle } from "drizzle-orm/d1";
 import { createApp } from "./app.ts";
@@ -56,6 +59,28 @@ const r2 = (bucket: R2Bucket): BlobStore => ({
     return object ? new Uint8Array(await object.arrayBuffer()) : null;
   },
   delete: (key) => bucket.delete(key),
+  deleteMany: async (keys) => {
+    for (let i = 0; i < keys.length; i += 1000) {
+      const part = keys.slice(i, i + 1000);
+      if (part.length > 0) await bucket.delete(part);
+    }
+  },
+  list: async ({ prefix, cursor, limit } = {}) => {
+    const listed = await bucket.list({
+      ...(prefix ? { prefix } : {}),
+      ...(cursor ? { cursor } : {}),
+      ...(limit ? { limit } : {}),
+    });
+    return {
+      objects: listed.objects.map((o) => ({
+        key: o.key,
+        uploaded: Math.floor(o.uploaded.getTime() / 1000),
+        size: o.size,
+      })),
+      cursor: listed.truncated ? (listed.cursor ?? null) : null,
+      truncated: listed.truncated,
+    };
+  },
 });
 
 /** Defaults apply only when absent; malformed production settings must be visible. */
@@ -116,12 +141,15 @@ export default {
       {
         reapStaleRuns: () => reapStaleRuns(db),
         repairSchedule: () => repairSchedule(db),
-        // Default 30 days and the wall clock; `limit` bounds the subrequests this invocation spends.
-        purgeClosed: (limit) => purgeClosed(db, blobs, undefined, undefined, limit),
+        // Default 30 days and the wall clock; `limit` bounds the D1 writes this invocation spends.
+        purgeClosed: (limit) => purgeClosed(db, undefined, undefined, limit),
+        blobGc: (limit) => drainBlobGc(db, blobs, undefined, { limit }),
         pruneRuns: () => pruneRuns(db, blobs),
+        scratchGc: (pages) => sweepScratch(db, blobs, undefined, { pages }),
         regroupPage: (after) => rebuildDuplicates(db, undefined, { after }),
       },
       (event) => console.error(JSON.stringify({ job: "hourly", ...event })),
+      (summary) => saveHousekeepingRun(db, summary),
     );
     // The /status snapshot: one stored row, the catalog count inside it repeated about daily. Its failure is not
     // the housekeeping's, and the page keeps the last stored row.

@@ -120,7 +120,7 @@ export function testDb() {
       const { changes } = stmt.run(...(params as never[]));
       cost.rows += totalChanges() - before;
       cost.indexEntries += Number(changes) * opened;
-      return { rows: [] };
+      return { rows: [], meta: { changes: Number(changes) } };
     }
     stmt.setReturnArrays(true);
     const rows = stmt.all(...(params as never[])) as unknown as unknown[][];

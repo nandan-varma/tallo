@@ -66,7 +66,7 @@ export function createApp({
 
   app.route("/", publicRoutes({ db, blobs, blockedHost: readsBlockedHost }));
   app.route("/", ingestRoutes({ db, blobs, write: ingest, adminWrite: write }));
-  app.route("/", adminRoutes({ db, write, ...(collect ? { collect } : {}) }));
+  app.route("/", adminRoutes({ db, blobs, write, ...(collect ? { collect } : {}) }));
 
   return app;
 }

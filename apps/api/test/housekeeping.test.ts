@@ -1,20 +1,21 @@
 import {
-  type BlobStore,
-  jdKey,
-  memoryBlobs,
+  type HousekeepingStep,
   purgeClosed,
   rebuildDuplicates,
+  saveHousekeepingRun,
   schema,
 } from "@tallo/db";
 import { testDb } from "@tallo/db/testing";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import {
+  BLOB_GC_PER_RUN,
   type Housekeeping,
   type HousekeepingEvent,
   housekeeping,
   MAX_REGROUP_PAGES,
   PURGE_JOBS_PER_RUN,
+  SCRATCH_PAGES_PER_RUN,
 } from "../src/housekeeping.ts";
 
 /** Fakes that succeed quietly; a test overrides the step it cares about. */
@@ -23,30 +24,71 @@ function fakes(over: Partial<Housekeeping> = {}): Housekeeping {
     reapStaleRuns: vi.fn(async () => 0),
     repairSchedule: vi.fn(async () => 0),
     purgeClosed: vi.fn(async () => 0),
+    blobGc: vi.fn(async () => ({
+      selected: 0,
+      deleted: 0,
+      referenced: 0,
+      restored: 0,
+      repaired: 0,
+      missing: 0,
+      bytes: 0,
+    })),
     pruneRuns: vi.fn(async () => ({ packs: 0, runs: 0 })),
+    scratchGc: vi.fn(async () => ({
+      seen: 0,
+      eligible: 0,
+      deleted: 0,
+      bytes: 0,
+      nextCursor: null,
+    })),
     regroupPage: vi.fn(async () => ({ next: null })),
     ...over,
   };
 }
 
-const run = (ops: Housekeeping) => {
+const run = (
+  ops: Housekeeping,
+  save?: (summary: Parameters<typeof saveHousekeepingRun>[1]) => Promise<void>,
+) => {
   const events: HousekeepingEvent[] = [];
-  return housekeeping(ops, (event) => events.push(event)).then(() => events);
+  return housekeeping(ops, (event) => events.push(event), save).then(() => events);
 };
 
 describe("hourly housekeeping", () => {
   it("runs every step, in order, when all succeed", async () => {
     const order: string[] = [];
     const ops = fakes({
-      reapStaleRuns: async () => void order.push("reap"),
-      repairSchedule: async () => void order.push("repair"),
+      reapStaleRuns: async () => {
+        order.push("reap");
+        return 0;
+      },
+      repairSchedule: async () => {
+        order.push("repair");
+        return 0;
+      },
       purgeClosed: async () => {
         order.push("purge");
         return 0;
       },
+      blobGc: async () => {
+        order.push("blob");
+        return {
+          selected: 0,
+          deleted: 0,
+          referenced: 0,
+          restored: 0,
+          repaired: 0,
+          missing: 0,
+          bytes: 0,
+        };
+      },
       pruneRuns: async () => {
         order.push("prune");
         return { packs: 0, runs: 0 };
+      },
+      scratchGc: async () => {
+        order.push("scratch");
+        return { seen: 0, eligible: 0, deleted: 0, bytes: 0, nextCursor: null };
       },
       regroupPage: async () => {
         order.push("regroup");
@@ -54,7 +96,7 @@ describe("hourly housekeeping", () => {
       },
     });
     expect(await run(ops)).toEqual([]);
-    expect(order).toEqual(["reap", "repair", "purge", "prune", "regroup"]);
+    expect(order).toEqual(["reap", "repair", "purge", "blob", "prune", "scratch", "regroup"]);
   });
 
   it("a step that throws is reported, and every other step still runs", async () => {
@@ -67,7 +109,9 @@ describe("hourly housekeeping", () => {
     expect(events).toEqual([{ step: "repairSchedule", outcome: "error", error: "D1 exploded" }]);
     expect(ops.reapStaleRuns).toHaveBeenCalledOnce();
     expect(ops.purgeClosed).toHaveBeenCalledOnce();
+    expect(ops.blobGc).toHaveBeenCalledOnce();
     expect(ops.pruneRuns).toHaveBeenCalledOnce();
+    expect(ops.scratchGc).toHaveBeenCalledOnce();
     expect(ops.regroupPage).toHaveBeenCalledOnce();
   });
 
@@ -101,6 +145,52 @@ describe("hourly housekeeping", () => {
 
     const short = fakes({ purgeClosed: vi.fn(async () => PURGE_JOBS_PER_RUN - 1) });
     expect(await run(short)).toEqual([]);
+  });
+
+  it("bounds blob GC and scratch pages per invocation", async () => {
+    const ops = fakes({
+      blobGc: vi.fn(async () => ({
+        selected: BLOB_GC_PER_RUN,
+        deleted: BLOB_GC_PER_RUN,
+        referenced: 0,
+        restored: 0,
+        repaired: 0,
+        missing: 0,
+        bytes: 1,
+      })),
+      scratchGc: vi.fn(async () => ({
+        seen: 1,
+        eligible: 1,
+        deleted: 1,
+        bytes: 1,
+        nextCursor: "more",
+      })),
+    });
+    expect(await run(ops)).toEqual([
+      { step: "blobGc", outcome: "budget" },
+      { step: "scratchGc", outcome: "budget" },
+    ]);
+    expect(ops.blobGc).toHaveBeenCalledWith(BLOB_GC_PER_RUN);
+    expect(ops.scratchGc).toHaveBeenCalledWith(SCRATCH_PAGES_PER_RUN);
+  });
+
+  it("records a step failure in the single pass summary and saves one row", async () => {
+    const db = testDb();
+    const ops = fakes({
+      repairSchedule: async () => {
+        throw new Error("D1 exploded");
+      },
+    });
+    const events = await run(ops, (summary) => saveHousekeepingRun(db, summary));
+    expect(events).toEqual([{ step: "repairSchedule", outcome: "error", error: "D1 exploded" }]);
+    const rows = await db.select().from(schema.housekeepingRuns);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.id).toBe(1);
+    const failed = (rows[0]!.steps as HousekeepingStep[]).find(
+      (step) => step.step === "repairSchedule",
+    );
+    expect(failed).toMatchObject({ ok: false, error: "D1 exploded", counts: {} });
+    expect(rows[0]?.steps).toHaveLength(7);
   });
 
   it("regroup starts by resuming (undefined cursor), then follows each returned cursor", async () => {
@@ -142,6 +232,7 @@ describe("hourly housekeeping against a database", () => {
       updatedAt?: number;
       closedAt?: number | null;
       dupOf?: number | null;
+      jdHash?: string;
     },
   ): Promise<number> {
     const [inserted] = await db
@@ -152,7 +243,7 @@ describe("hourly housekeeping against a database", () => {
         company: "Acme",
         companySlug: "acme",
         title: `Engineer ${n}`,
-        jdHash: `h${n}`,
+        jdHash: fields.jdHash ?? `h${n}`,
         jdBytes: 1,
         sourceHash: `s${n}`,
         excerpt: "",
@@ -180,47 +271,23 @@ describe("hourly housekeeping against a database", () => {
     });
   }
 
-  it("purges at most PURGE_JOBS_PER_RUN jobs, and at most two blob calls per job, per invocation", async () => {
+  it("purgeClosed deletes a bounded batch and enqueues each distinct released hash once", async () => {
     const db = testDb();
-    await freshSource(db);
-    const inner = memoryBlobs();
-    let calls = 0;
-    const counted =
-      <A extends unknown[], R>(f: (...args: A) => R) =>
-      (...args: A): R => {
-        calls++;
-        return f(...args);
-      };
-    const blobs: BlobStore = {
-      has: counted(inner.has),
-      put: counted(inner.put),
-      get: counted(inner.get),
-      delete: counted(inner.delete),
-    };
-    const total = PURGE_JOBS_PER_RUN * 2 + 50;
-    for (let n = 0; n < total; n++) {
-      await job(db, n, { closedAt: NOW - 60 * DAY });
-      await inner.put(jdKey(`h${n}`), new Uint8Array([n]));
-    }
-    const ops: Housekeeping = {
-      reapStaleRuns: async () => 0,
-      repairSchedule: async () => 0,
-      purgeClosed: (limit) => purgeFromDb(db, blobs, limit, NOW),
-      pruneRuns: async () => ({ packs: 0, runs: 0 }),
-      regroupPage: async () => ({ next: null }),
-    };
+    for (let n = 0; n < 4; n++) await job(db, n, { closedAt: NOW - 60 * DAY, jdHash: "shared" });
+    await job(db, 4, { closedAt: NOW - 60 * DAY, jdHash: "other" });
+    await job(db, 5, { closedAt: NOW - 10 * DAY, jdHash: "recent" }); // not old enough
+    await job(db, 6, { closedAt: null, jdHash: "open" });
 
-    calls = 0;
-    await run(ops);
-    // One get and one delete per purged job with an unreferenced blob; the bound is the per-invocation cap.
-    expect(calls).toBeLessThanOrEqual(2 * PURGE_JOBS_PER_RUN);
-    expect(await countJobs(db)).toBe(total - PURGE_JOBS_PER_RUN);
+    expect(await purgeClosed(db, 30, NOW, 3)).toBe(3);
+    expect(await db.select().from(schema.jobs)).toHaveLength(4);
+    // The fourth shared-hash row still references the description, so nothing is queued yet.
+    expect(await db.select().from(schema.blobGc)).toHaveLength(0);
 
-    // The next hours continue the backlog: 150, then the last 50, which is a short batch and reports nothing.
-    await run(ops);
-    expect(await countJobs(db)).toBe(total - 2 * PURGE_JOBS_PER_RUN);
-    expect(await run(ops)).toEqual([]);
-    expect(await countJobs(db)).toBe(0);
+    expect(await purgeClosed(db, 30, NOW, 10)).toBe(2);
+    expect(await db.select().from(schema.jobs)).toHaveLength(2);
+    const queued = await db.select().from(schema.blobGc);
+    expect(queued.map((r) => r.hash).sort()).toEqual(["other", "shared"]);
+    expect(queued.every((r) => r.queuedAt === NOW)).toBe(true);
   });
 
   it("two budget-limited invocations together finish a regroup backlog", async () => {
@@ -238,7 +305,23 @@ describe("hourly housekeeping against a database", () => {
       reapStaleRuns: async () => 0,
       repairSchedule: async () => 0,
       purgeClosed: async () => 0,
+      blobGc: async () => ({
+        selected: 0,
+        deleted: 0,
+        referenced: 0,
+        restored: 0,
+        repaired: 0,
+        missing: 0,
+        bytes: 0,
+      }),
       pruneRuns: async () => ({ packs: 0, runs: 0 }),
+      scratchGc: async () => ({
+        seen: 0,
+        eligible: 0,
+        deleted: 0,
+        bytes: 0,
+        nextCursor: null,
+      }),
       regroupPage: (after) => rebuildDuplicates(db, NOW, { limit: 3, after }),
     };
 
@@ -265,12 +348,4 @@ describe("hourly housekeeping against a database", () => {
       ?.checkedAt;
   const progressRow = async (db: ReturnType<typeof testDb>) =>
     (await db.select().from(schema.regroupProgress).where(eq(schema.regroupProgress.id, 1)))[0];
-  const countJobs = async (db: ReturnType<typeof testDb>) =>
-    (await db.select().from(schema.jobs)).length;
-  const purgeFromDb = (
-    db: ReturnType<typeof testDb>,
-    blobs: BlobStore,
-    limit: number,
-    now: number,
-  ) => purgeClosed(db, blobs, 30, now, limit);
 });

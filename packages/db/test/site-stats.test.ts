@@ -132,15 +132,21 @@ describe("refreshSiteStats", () => {
     expect(nextDay.history.map((p) => p.openJobs)).toEqual([1, 2]);
   });
 
-  it("counts failing and retired boards", async () => {
+  it("counts failing and retired boards, ignoring a retiring board in stats", async () => {
     const db = testDb();
     await db.insert(schema.sources).values([
       { ...source("a", "greenhouse", "Acme", 1), failureCount: 2 },
       { ...source("b", "lever", "Beta", 1), status: "dead" as const },
+      { ...source("c", "lever", "Retiring", 1), status: "retiring" as const },
     ]);
+    await db.insert(schema.jobs).values(job(1, "lever:c"));
     const stats = await refreshSiteStats(db, NOW);
     expect(stats.health).toEqual({ failing: 1, dead: 1 });
     expect(stats.boards).toBe(1);
+    expect(stats.platforms).toBe(1);
+    expect(stats.openJobs).toBe(0);
+    expect(stats.employers).toBe(1);
+    expect(stats.topEmployers.map((e) => e.name)).toEqual(["Acme"]);
   });
 
   it("reads the catalog once a day and a page view reads one row", async () => {
