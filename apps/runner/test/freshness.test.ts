@@ -173,6 +173,8 @@ const fast: Timing = {
   bottleneckMs: 60_000,
   learnedSaveMs: 30,
   learnedMaxAgeMs: 7 * 24 * 3_600_000,
+  sleptAfterMs: 30_000,
+  wakeSettleMs: 30_000,
 };
 const ok = {
   outcome: {

@@ -15,8 +15,11 @@ public enum SweepHealth: Equatable, Sendable {
   /// The status is considered stale after this long without an update (the sweep writes every 5 seconds).
   public static let staleAfter: TimeInterval = 45
 
+  /// `awakeSince` is when the Mac last woke: the sweep could not write while it slept, so its silence is counted from
+  /// the later of its last update and the wake, never across the sleep.
   public static func evaluate(
-    status: SweepStatus?, now: Date = .now, isAlive: (Int) -> Bool = ProcessLiveness.isAlive
+    status: SweepStatus?, now: Date = .now, awakeSince: Date? = nil,
+    isAlive: (Int) -> Bool = ProcessLiveness.isAlive
   ) -> SweepHealth {
     guard let status else { return .notRunning }
     switch status.state {
@@ -24,7 +27,8 @@ public enum SweepHealth: Equatable, Sendable {
       return .ended(status.state)
     default:
       guard status.pid > 0, isAlive(status.pid) else { return .notRunning }
-      return now.timeIntervalSince(status.updatedAt) > staleAfter ? .unresponsive(since: status.updatedAt) : .alive
+      let silentSince = max(status.updatedAt, awakeSince ?? .distantPast)
+      return now.timeIntervalSince(silentSince) > staleAfter ? .unresponsive(since: status.updatedAt) : .alive
     }
   }
 }

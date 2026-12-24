@@ -61,6 +61,19 @@ struct SweepHealthTests {
     #expect(result == .unresponsive(since: now.addingTimeInterval(-120)))
   }
 
+  @Test func silenceAcrossASleepIsNotUnresponsive() {
+    // Written 10 hours ago, just before the Mac slept; the Mac woke 5 seconds ago.
+    let result = SweepHealth.evaluate(
+      status: status(.running, age: 36_000), now: now, awakeSince: now.addingTimeInterval(-5), isAlive: { _ in true })
+    #expect(result == .alive)
+  }
+
+  @Test func silenceLongAfterAWakeIsUnresponsive() {
+    let result = SweepHealth.evaluate(
+      status: status(.running, age: 36_000), now: now, awakeSince: now.addingTimeInterval(-120), isAlive: { _ in true })
+    #expect(result == .unresponsive(since: now.addingTimeInterval(-36_000)))
+  }
+
   @Test func aFinishedRunKeepsItsEndState() {
     #expect(SweepHealth.evaluate(status: status(.finished), now: now, isAlive: { _ in false }) == .ended(.finished))
     #expect(SweepHealth.evaluate(status: status(.stopped), now: now, isAlive: { _ in false }) == .ended(.stopped))

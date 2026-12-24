@@ -174,6 +174,21 @@ function hostOf(input: Parameters<typeof fetch>[0]): string | undefined {
   }
 }
 
+/**
+ * ky's HTTPError carries the response body on `data`, not in its message. Put the API's `error` text into
+ * the message so an issue recorded by the collect engine (e.g. a lapsed run's 409) can be classified.
+ */
+export async function withErrorText<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    const body = (error as { data?: { error?: unknown } } | null)?.data?.error;
+    if (error instanceof Error && typeof body === "string" && !error.message.includes(body))
+      error.message = `${error.message}: ${body}`;
+    throw error;
+  }
+}
+
 /** The real board runner: `syncSource` through the lane's limiter, watching the lane's responses. */
 export function createBoardRunner(deps: BoardDeps): RunBoard {
   return async (source, lane) => {
@@ -191,16 +206,16 @@ export function createBoardRunner(deps: BoardDeps): RunBoard {
     const api: Api = {
       ...deps.api,
       applyJobs: async (runId, jobs) => {
-        const result = await deps.api.applyJobs(runId, jobs);
+        const result = await withErrorText(() => deps.api.applyJobs(runId, jobs));
         usage.applied += result.applied;
         return result;
       },
       putJd: async (hash, gz) => {
-        await deps.api.putJd(hash, gz);
+        await withErrorText(() => deps.api.putJd(hash, gz));
         usage.descriptions++;
       },
       putRaw: async (runId, gz) => {
-        const key = await deps.api.putRaw(runId, gz);
+        const key = await withErrorText(() => deps.api.putRaw(runId, gz));
         usage.rawPacks++;
         return key;
       },
@@ -240,10 +255,11 @@ export function guardedFetch(base: typeof fetch, sweep: () => Sweep | undefined)
         response.status,
         Date.now() - started,
         parseRetryAfter(response.headers.get("retry-after")),
+        started,
       );
       return response;
     } catch (error) {
-      sweep()?.observeApi(0, Date.now() - started);
+      sweep()?.observeApi(0, Date.now() - started, undefined, started);
       throw error;
     }
   };
