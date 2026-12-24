@@ -13,6 +13,7 @@ import {
   registerSources,
   retireSources,
   reviveSources,
+  stripInferredFacts,
   sweepJdOrphans,
   sweepRawOrphans,
   sweepScratch,
@@ -57,6 +58,12 @@ const maintenancePageSchema = z.object({
   dryRun: z.boolean(),
   limit: z.number().int().min(1).max(1_000).optional(),
   cursor: z.string().max(4096).nullable().optional(),
+});
+const inferredSchema = z.object({
+  dryRun: z.boolean(),
+  sources: z.array(z.string().min(1).max(200)).max(100).optional(),
+  after: z.number().int().nonnegative().optional(),
+  limit: z.number().int().min(1).max(1000).optional(),
 });
 
 /**
@@ -108,6 +115,16 @@ export function adminRoutes({
   routes.post("/v1/admin/sources/retire", write, zValidator("json", retireSchema), async (c) => {
     const { sources, dryRun } = c.req.valid("json");
     return c.json(await retireSources(db, sources, { dryRun, blobs }));
+  });
+
+  /**
+   * One-off cleanup of historical text-heuristic values stored with `inferred: true` in job facts. Pages are
+   * bounded by `after`/`limit`; call with `dryRun: true` first, then `dryRun: false` until `next` is null. `sources`
+   * limits the scan to the boards that own them (index seek). Only `jobs.facts` is rewritten.
+   */
+  routes.post("/v1/admin/inferred", write, zValidator("json", inferredSchema), async (c) => {
+    const { dryRun, sources, after, limit } = c.req.valid("json");
+    return c.json(await stripInferredFacts(db, { dryRun, sources, after, limit }));
   });
 
   /**
