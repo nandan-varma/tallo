@@ -31,9 +31,13 @@ automatic holds below, which are never saved and lift themselves. Stop and Quit 
 
 The menu bar shows a state glyph and the age of the oldest board (`3h`, `2d`): when every board had last been
 completed at least once since. The glyph turns to a warning at 10 days, and a notification goes out then (Tallo hides a
-board's postings after 14 days without a complete listing). The popover holds the catalogue card (age, median board
-age, boards older than 10 days, an age bar), this pass (boards left, time left, rows against the budget; between passes,
-the last pass and the next), the lanes with their controls, and Pause or Resume.
+board's postings after 14 days without a complete listing). The popover is built around a freshness ring (the oldest
+age in the middle, a segment per age group), the phase with one short value line and round glass Pause/Resume/Start and
+Stop/Refresh controls plus the Auto chip for Keep refreshing. Below are a compact problem banner with its fix, the
+current pass (or the next pass as one row) and the lanes as two-column tiles: working lanes first, idle lanes dimmed,
+failed/stuck counts as orange badges. Tapping a lane opens its detail page (Collect, Hold, Boards at once, in-flight
+boards, last error, requests and rate limits) inside the popover; the Activity page holds the event log. The footer has
+icon-only Boards, Activity, Settings, More and Quit buttons. Explanations live in tooltips and VoiceOver.
 
 Where the numbers come from, with no extra queries: the runner writes `freshness.json` (aggregates, overall and per
 lane) and `boards-index.json` (every board: lane, last completed time, last status, pinned, skipped) when a pass starts
@@ -47,11 +51,13 @@ Boards on a platform no lane collects (a few, at the time of writing) are counte
 
 ## Controls
 
-- Per lane (tap a lane): collect it or not, hold it for now, boards at once. These are `tallo sweep set` orders written
-  to `control.json`, so they also hold for the next pass.
-- Popover: the main button is Pause, Resume or Start (Try Again after a failed start); beside it Stop while a pass runs
-  (Stop Now while it drains) or Refresh Now between passes (⌘R). A problem card carries the button that fixes it, such as
-  using a tallo checkout found in a usual place. ⌘B opens Boards, ⌘, Settings, ⌘Q quits.
+- Per lane (tap a lane tile): collect it or not, hold it for now, boards at once. These are `tallo sweep set` orders
+  written to `control.json`, so they also hold for the next pass.
+- Popover: the main round button is Pause, Resume or Start (Try Again after a failed start); beside it Stop while a pass
+  runs (Stop Now while it drains) or Refresh Now between passes (⌘R). The Auto chip toggles Keep refreshing. A problem
+  banner carries the button that fixes it, such as using a tallo checkout found in a usual place, with secondary
+  actions in its menu. The footer has Boards (⌘B), Activity, Settings (⌘,), More (Refresh Now, Stop This Pass, Open in
+  Window, Show Sweep Files) and Quit (⌘Q).
 - Per board (Boards window): a table sortable by name, platform, lane, age and status; search; filter by lane, stale,
   failed, pinned, skipped. Select several and right-click (or use the bar below) to pin, skip, copy IDs or collect
   now (up to 5 boards at a time, each is its own runner process; double-click collects one). Pin runs the board first in its lane,
