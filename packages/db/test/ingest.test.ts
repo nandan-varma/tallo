@@ -144,19 +144,13 @@ describe("ingest", () => {
     expect((await inspectJobs(db, { limit: 10 })).jobs).toHaveLength(2);
   });
 
-  it("shows the source's stated pay line in its own interval, and only stated pay", async () => {
+  it("shows the source's stated pay line in its own interval, and never parses prose", async () => {
     const run = await start();
     await ingest(run, [
       mapped("1", {
         compensation: [{ min: 50, max: 60, currency: "USD", interval: "hour", component: "base" }],
       }),
-      mapped("2", {
-        // Inferred from text: never used for a pay line.
-        compensation: [
-          { min: 200000, currency: "USD", interval: "year", component: "base", inferred: true },
-        ],
-      }),
-      mapped("3", { description: "Pay $200,000 - $250,000 per year." }),
+      mapped("2", { description: "Pay $200,000 - $250,000 per year." }),
     ]);
     const pay = Object.fromEntries(
       (await inspectJobs(db, { limit: 10 })).jobs.map((j) => [j.title, j.pay]),
@@ -164,7 +158,6 @@ describe("ingest", () => {
     expect(pay).toEqual({
       "Software Engineer 1": "USD 50-60 per hour",
       "Software Engineer 2": null,
-      "Software Engineer 3": null,
     });
   });
 });

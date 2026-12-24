@@ -13,11 +13,6 @@ export interface Quantity {
   kind: "required" | "preferred" | "stated";
   /** Source text this was read from, for audit. */
   text?: string;
-  /**
-   * True only for a value parsed from free text. No platform map sets it, and the pay line never uses it:
-   * the database stores what the source stated.
-   */
-  inferred?: boolean;
 }
 
 export const payIntervalSchema = z.enum([
@@ -41,11 +36,6 @@ export const moneySchema = z.object({
   /** Geography this band applies to, when the source scopes it. */
   region: z.string().optional(),
   text: z.string().optional(),
-  /**
-   * True only for a value parsed from free text. No platform map sets it, and the pay line never uses it:
-   * the database stores what the source stated.
-   */
-  inferred: z.boolean().optional(),
 });
 export type Money = z.infer<typeof moneySchema>;
 
@@ -103,13 +93,11 @@ const RATE_INTERVALS: PayInterval[] = ["year", "month", "week", "day", "hour"];
 
 /**
  * The pay line a result shows, in the interval the source stated: "USD 90000-95000 per hour". Only base
- * pay the source stated (not inferred from text) with a rate interval counts; the first such band wins.
- * Null when there is none.
+ * pay the source stated with a rate interval counts; the first such band wins. Null when there is none.
  */
 export function payText(compensation: Money[] | undefined): string | null {
   const band = (compensation ?? []).find(
     (b) =>
-      !b.inferred &&
       b.component === "base" &&
       RATE_INTERVALS.includes(b.interval) &&
       (b.min !== undefined || b.max !== undefined),

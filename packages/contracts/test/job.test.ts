@@ -36,17 +36,12 @@ describe("payText", () => {
     expect(payText([base({ component: "bonus" })])).toBeNull();
     expect(payText([base({ interval: "once" })])).toBeNull();
     expect(payText([base({ interval: "unknown" })])).toBeNull();
-    expect(payText([base({ inferred: true })])).toBeNull();
     expect(payText([base({ min: undefined, max: undefined })])).toBeNull();
   });
 
   it("picks the first usable band, skipping ones it must not use", () => {
     expect(
-      payText([
-        base({ component: "equity" }),
-        base({ inferred: true, min: 1, max: 2 }),
-        base({ min: 60, max: 70, interval: "hour" }),
-      ]),
+      payText([base({ component: "equity" }), base({ min: 60, max: 70, interval: "hour" })]),
     ).toBe("USD 60-70 per hour");
   });
 });

@@ -18,7 +18,7 @@ cloud collector): `pnpm parity` (verified on `lever:15five`).
 Work and decisions live in GitHub issues; this is only the map.
 
 - **Credits-gated (hold until the monthly Cloudflare credits renew):** #265 D1 backup
-  schedule, #266 reprocess inferred rows, #270 the overdue sweep and first syncs of the new collectors (Starbucks,
+  schedule, #270 the overdue sweep and first syncs of the new collectors (Starbucks,
   FedEx, Radancy incl. Walgreens' full listing, Dell, UPS `phenom`, Best Buy).
 - **#137 Apple:** a collection trial was started 2026-11-22; read its result there, then decide.
 - **#269** TypeScript 7 / cf held back.
