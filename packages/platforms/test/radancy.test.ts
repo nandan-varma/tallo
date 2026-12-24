@@ -1,5 +1,6 @@
+import type { CollectContext } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
-import { platformFor, radancy } from "../src/index.ts";
+import { PostingGone, platformFor, radancy } from "../src/index.ts";
 import { drain, fakeCtx, fixture, source, textCtx, textFixture } from "./helpers.ts";
 
 const att = source("radancy", "www.att.jobs");
@@ -86,6 +87,30 @@ describe("radancy", () => {
     });
     expect(urls).toEqual([posting.listing.url]);
     await expect(radancy.detail?.(att, posting, textCtx("<html/>").ctx)).rejects.toThrow();
+  });
+
+  it("treats a posting the site no longer has (404) as gone, and other failures as failures", async () => {
+    const posting = {
+      id: "999999999999",
+      listing: { url: "https://www.att.jobs/job/town/x/117/999999999999" },
+    };
+    const failing = (status: number): CollectContext => ({
+      http: {
+        getJson: async () => {
+          throw new Error("unexpected getJson");
+        },
+        postJson: async () => {
+          throw new Error("unexpected postJson");
+        },
+        getText: async () => {
+          throw Object.assign(new Error(`HTTP ${status}`), { status });
+        },
+      },
+      maxPostings: 1000,
+      record: () => {},
+    });
+    await expect(radancy.detail?.(att, posting, failing(404))).rejects.toBeInstanceOf(PostingGone);
+    await expect(radancy.detail?.(att, posting, failing(500))).rejects.toThrow("HTTP 500");
   });
 
   it("maps AT&T", () => {

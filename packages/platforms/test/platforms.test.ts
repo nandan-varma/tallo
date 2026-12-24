@@ -6,6 +6,7 @@ import {
   greenhouse,
   lever,
   oraclecloud,
+  PostingGone,
   platformFor,
   recruitee,
   SchemaError,
@@ -381,6 +382,24 @@ describe("smartrecruiters", () => {
     const rowsFx = jobs("smartrecruiters-list", "content") as Json[];
     const { ctx } = fakeCtx(() => ({ totalFound: rowsFx.length, content: rowsFx }));
     expect((await drain(smartrecruiters.list(src, ctx))).result.complete).toBe(true);
+  });
+  it("treats a posting the API no longer has (404) as gone, and other failures as failures", async () => {
+    const failing = (status: number): CollectContext => ({
+      http: {
+        getJson: async () => {
+          throw Object.assign(new Error(`HTTP ${status}`), { status });
+        },
+        postJson: async () => fail("no POST"),
+        getText: async () => fail("no text"),
+      },
+      maxPostings: 1000,
+      record() {},
+    });
+    const posting = { id: "744000099999999", listing: {} };
+    await expect(smartrecruiters.detail?.(src, posting, failing(404))).rejects.toBeInstanceOf(
+      PostingGone,
+    );
+    await expect(smartrecruiters.detail?.(src, posting, failing(500))).rejects.toThrow("HTTP 500");
   });
   it("maps the scheduled unpublish date as the expiry", () => {
     const listing = { id: "1", name: "Nurse", unpublishOn: "2026-12-01T05:00:00.000Z" };
@@ -808,6 +827,23 @@ describe("workday", () => {
     });
     expect(job.locations[0]?.countryCode).toBe("US");
     expect(job.description).toContain("pay range");
+  });
+
+  it("treats a posting the API no longer has (404) as gone, and other failures as failures", async () => {
+    const failing = (status: number): CollectContext => ({
+      http: {
+        getJson: async () => {
+          throw Object.assign(new Error(`HTTP ${status}`), { status });
+        },
+        postJson: async () => fail("no POST"),
+        getText: async () => fail("no text"),
+      },
+      maxPostings: 1000,
+      record() {},
+    });
+    const posting = { id: "/job/x/nonexistent_R999999999", listing: {} };
+    await expect(workday.detail?.(src, posting, failing(404))).rejects.toBeInstanceOf(PostingGone);
+    await expect(workday.detail?.(src, posting, failing(500))).rejects.toThrow("HTTP 500");
   });
 
   it("takes the country code from the requisition location's alpha-2, else from the country name", () => {

@@ -6,6 +6,7 @@ import {
   jobPostingLd,
   locations,
   lookup,
+  PostingGone,
   requireKey,
   rows,
   SchemaError,
@@ -50,8 +51,17 @@ export const breezy: Platform = {
     if (!str(listing.salary)) return {};
     const slug = str(listing.friendly_id);
     if (!slug) throw new SchemaError("Breezy position without friendly_id");
-    const html = (await ctx.http.getText(`${host(source.key)}/p/${encodeURIComponent(slug)}`)).data;
-    return { jobPosting: jobPostingOf(html) };
+    try {
+      const html = (await ctx.http.getText(`${host(source.key)}/p/${encodeURIComponent(slug)}`))
+        .data;
+      return { jobPosting: jobPostingOf(html) };
+    } catch (error) {
+      // A posting closed after the feed was read answers 404 on its job page (checked live: a missing
+      // /p/<slug> on a live portal answered 404).
+      if ((error as { status?: unknown } | null)?.status === 404)
+        throw new PostingGone(`Breezy posting ${posting.id} is gone (404)`);
+      throw error;
+    }
   },
 
   map({ id: postingId, listing, detail }) {

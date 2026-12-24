@@ -7,7 +7,7 @@ import type {
   SourceConfig,
 } from "@tallo/contracts";
 import { arr, isObject, num, obj, str } from "@tallo/contracts";
-import { describe, locations, lookup, rows, SchemaError, strings } from "../kit.ts";
+import { describe, locations, lookup, PostingGone, rows, SchemaError, strings } from "../kit.ts";
 
 /**
  * Apple's public jobs API. `POST /api/v1/search` lists twenty postings a page (no auth); the
@@ -114,7 +114,16 @@ export const apple: Platform = {
   },
 
   async detail(_source, posting, ctx) {
-    const body = (await ctx.http.getJson(`${DETAIL}${encodeURIComponent(posting.id)}`)).data;
+    let body: Json;
+    try {
+      body = (await ctx.http.getJson(`${DETAIL}${encodeURIComponent(posting.id)}`)).data;
+    } catch (error) {
+      // A posting withdrawn after the search was read answers 404 `jobsite.general.serviceError`
+      // (checked live).
+      if ((error as { status?: unknown } | null)?.status === 404)
+        throw new PostingGone(`Apple job ${posting.id} is gone (404)`);
+      throw error;
+    }
     const detail = obj(body).res;
     if (!isObject(detail) || !str(detail.postingTitle) || !str(detail.id))
       throw new SchemaError(`Apple detail ${posting.id} has no posting title or id`);

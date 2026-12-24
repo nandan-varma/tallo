@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { CollectContext, Json, RawPosting } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
-import { breezy, gem, pinpoint, rippling, SchemaError } from "../src/index.ts";
+import { breezy, gem, PostingGone, pinpoint, rippling, SchemaError } from "../src/index.ts";
 import { drain, fakeCtx, fixture, source } from "./helpers.ts";
 
 const text = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
@@ -259,5 +259,27 @@ describe("breezy", () => {
       ctxFor("<html></html>"),
     );
     expect(breezy.map({ id: "36028fb8ea4f", listing, detail }, src).compensation).toEqual([]);
+  });
+
+  it("treats a posting page that no longer exists (404) as gone, and other failures as failures", async () => {
+    const listing = feed[0] as Json;
+    const failing = (status: number): CollectContext => ({
+      http: {
+        getJson: async () => {
+          throw new Error("unexpected getJson");
+        },
+        postJson: async () => {
+          throw new Error("unexpected postJson");
+        },
+        getText: async () => {
+          throw Object.assign(new Error(`HTTP ${status}`), { status });
+        },
+      },
+      maxPostings: 1_000_000,
+      record: () => {},
+    });
+    const posting = { id: "36028fb8ea4f", listing };
+    await expect(breezy.detail?.(src, posting, failing(404))).rejects.toBeInstanceOf(PostingGone);
+    await expect(breezy.detail?.(src, posting, failing(500))).rejects.toThrow("HTTP 500");
   });
 });

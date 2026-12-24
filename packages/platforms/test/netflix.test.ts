@@ -1,8 +1,8 @@
 import { prepareJob } from "@tallo/catalog";
-import type { Json } from "@tallo/contracts";
+import type { CollectContext, Json } from "@tallo/contracts";
 import { jobFactsSchema, obj } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
-import { netflix, platformFor, SchemaError } from "../src/index.ts";
+import { netflix, PostingGone, platformFor, SchemaError } from "../src/index.ts";
 import { drain, fakeCtx, fixture, source } from "./helpers.ts";
 
 const src = source("netflix", "netflix.com");
@@ -52,6 +52,27 @@ describe("netflix", () => {
       "https://explore.jobs.netflix.net/api/apply/v2/jobs/790298014263?domain=netflix.com",
     ]);
     expect(obj(detail).job_description).toContain("At Netflix, our mission");
+  });
+
+  it("treats a posting the API no longer has (404) as gone, and other failures as failures", async () => {
+    const failing = (status: number): CollectContext => ({
+      http: {
+        getJson: async () => {
+          throw Object.assign(new Error(`HTTP ${status}`), { status });
+        },
+        postJson: async () => {
+          throw new Error("unexpected postJson");
+        },
+        getText: async () => {
+          throw new Error("unexpected getText");
+        },
+      },
+      maxPostings: 1000,
+      record() {},
+    });
+    const posting = { id: "999999999999", listing: rows[0]! };
+    await expect(netflix.detail?.(src, posting, failing(404))).rejects.toBeInstanceOf(PostingGone);
+    await expect(netflix.detail?.(src, posting, failing(500))).rejects.toThrow("HTTP 500");
   });
 
   it("maps the onsite job and states only structured facts", async () => {

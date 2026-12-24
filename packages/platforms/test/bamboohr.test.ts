@@ -1,7 +1,7 @@
-import type { Json } from "@tallo/contracts";
+import type { CollectContext, Json } from "@tallo/contracts";
 import { obj } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
-import { bamboohr, platformFor, SchemaError } from "../src/index.ts";
+import { bamboohr, PostingGone, platformFor, SchemaError } from "../src/index.ts";
 import { drain, fakeCtx, fixture, source } from "./helpers.ts";
 
 describe("bamboohr", () => {
@@ -29,6 +29,26 @@ describe("bamboohr", () => {
     const job = bamboohr.map(items[1]!, src);
     expect(job.title).toBeTruthy();
     expect(job.description).toBe("");
+  });
+  it("treats a posting the API no longer has (404) as gone, and other failures as failures", async () => {
+    const failing = (status: number): CollectContext => ({
+      http: {
+        getJson: async () => {
+          throw Object.assign(new Error(`HTTP ${status}`), { status });
+        },
+        postJson: async () => {
+          throw new Error("unexpected postJson");
+        },
+        getText: async () => {
+          throw new Error("unexpected getText");
+        },
+      },
+      maxPostings: 1000,
+      record() {},
+    });
+    const posting = { id: "999999999999", listing: {} };
+    await expect(bamboohr.detail?.(src, posting, failing(404))).rejects.toBeInstanceOf(PostingGone);
+    await expect(bamboohr.detail?.(src, posting, failing(500))).rejects.toThrow("HTTP 500");
   });
   it("reports an incomplete listing when the count disagrees", async () => {
     const list = obj(fixture("bamboohr-list"));

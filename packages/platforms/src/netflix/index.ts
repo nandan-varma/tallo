@@ -1,6 +1,6 @@
 import type { JsonObject, Platform, SourceConfig, WorkMode } from "@tallo/contracts";
 import { arr, id, num, obj, str } from "@tallo/contracts";
-import { describe, locations, lookup, requireKey, rows, SchemaError } from "../kit.ts";
+import { describe, locations, lookup, PostingGone, requireKey, rows, SchemaError } from "../kit.ts";
 
 const API = "https://explore.jobs.netflix.net/api/apply/v2/jobs";
 /** The public board answers at most 10 rows per request, whatever `num` asks for. */
@@ -135,11 +135,18 @@ export const netflix: Platform = {
 
   /** The listing carries no description; the job endpoint adds it plus the structured custom fields. */
   async detail(source, posting, ctx) {
-    return (
-      await ctx.http.getJson(
-        `${API}/${encodeURIComponent(posting.id)}?domain=${encodeURIComponent(source.key)}`,
-      )
-    ).data;
+    try {
+      return (
+        await ctx.http.getJson(
+          `${API}/${encodeURIComponent(posting.id)}?domain=${encodeURIComponent(source.key)}`,
+        )
+      ).data;
+    } catch (error) {
+      // A posting withdrawn after the listing was read answers 404 "Job with ID ... not found" (checked live).
+      if ((error as { status?: unknown } | null)?.status === 404)
+        throw new PostingGone(`Netflix posting ${posting.id} is gone (404)`);
+      throw error;
+    }
   },
 
   map({ id: postingId, listing, detail }) {

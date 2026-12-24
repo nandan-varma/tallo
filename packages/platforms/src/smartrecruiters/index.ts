@@ -1,6 +1,6 @@
 import type { Platform, RawPosting } from "@tallo/contracts";
 import { arr, id, num, obj, str } from "@tallo/contracts";
-import { describe, locations, lookup, pairs, requireKey, rows } from "../kit.ts";
+import { describe, locations, lookup, PostingGone, pairs, requireKey, rows } from "../kit.ts";
 
 const API = "https://api.smartrecruiters.com/v1/companies";
 const PAGE = 100;
@@ -37,9 +37,17 @@ export const smartrecruiters: Platform = {
 
   /** The listing is thin; the job ad sections only exist on the posting endpoint. */
   async detail(source, posting, ctx) {
-    return (
-      await ctx.http.getJson(`${API}/${source.key}/postings/${encodeURIComponent(posting.id)}`)
-    ).data;
+    try {
+      return (
+        await ctx.http.getJson(`${API}/${source.key}/postings/${encodeURIComponent(posting.id)}`)
+      ).data;
+    } catch (error) {
+      // A posting withdrawn after the listing was read answers 404 (RESOURCE_NOT_FOUND) while the company's
+      // listing still answers: it leaves the listing and closes by absence, not a failed board.
+      if ((error as { status?: unknown } | null)?.status === 404)
+        throw new PostingGone(`SmartRecruiters posting ${posting.id} is gone (404)`);
+      throw error;
+    }
   },
 
   map({ id: postingId, listing, detail }) {

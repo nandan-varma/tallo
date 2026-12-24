@@ -1,6 +1,6 @@
 import type { Platform } from "@tallo/contracts";
 import { id, num, obj, str } from "@tallo/contracts";
-import { describe, locations, lookup, requireKey, rows, SchemaError } from "../kit.ts";
+import { describe, locations, lookup, PostingGone, requireKey, rows, SchemaError } from "../kit.ts";
 
 const base = (key: string) => `https://${key}.bamboohr.com/careers`;
 
@@ -27,12 +27,20 @@ export const bamboohr: Platform = {
 
   /** The list has no description; it only exists on the per-posting endpoint. */
   async detail(source, posting, ctx) {
-    const { data } = await ctx.http.getJson(
-      `${base(source.key)}/${encodeURIComponent(posting.id)}/detail`,
-    );
-    const opening = obj(obj(obj(data).result).jobOpening);
-    if (!str(opening.jobOpeningName)) throw new SchemaError("Missing result.jobOpening");
-    return obj(data).result ?? null;
+    try {
+      const { data } = await ctx.http.getJson(
+        `${base(source.key)}/${encodeURIComponent(posting.id)}/detail`,
+      );
+      const opening = obj(obj(obj(data).result).jobOpening);
+      if (!str(opening.jobOpeningName)) throw new SchemaError("Missing result.jobOpening");
+      return obj(data).result ?? null;
+    } catch (error) {
+      // A posting closed after the list was read answers 404 "not_found" / "the id you provided doesn't exist"
+      // (checked live).
+      if ((error as { status?: unknown } | null)?.status === 404)
+        throw new PostingGone(`BambooHR posting ${posting.id} is gone (404)`);
+      throw error;
+    }
   },
 
   map({ id: postingId, listing, detail }) {

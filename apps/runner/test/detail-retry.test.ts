@@ -117,7 +117,7 @@ const meta: Board = {
 const boards = [netflix, apple, meta];
 
 /**
- * Fake fetch for one board. Detail requests for ids in `failing` answer 404 (a non-retried HTTP error, which
+ * Fake fetch for one board. Detail requests for ids in `failing` answer 400 (a non-retried HTTP error that does not mean "gone", which
  * is what a failed detail looks like to the engine). Every detail request is recorded in `detailCalls`.
  */
 function serve(
@@ -129,7 +129,7 @@ function serve(
     const answer = board.answer(url, state.renamed);
     if (answer.kind === "detail") {
       state.detailCalls.push(answer.id);
-      if (state.failing.has(answer.id)) return new Response("unavailable", { status: 404 });
+      if (state.failing.has(answer.id)) return new Response("unavailable", { status: 400 });
     }
     return new Response(answer.body, { status: 200 });
   };

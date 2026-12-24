@@ -15,6 +15,7 @@ import {
   jobPostingLd,
   locations,
   lookup,
+  PostingGone,
   SchemaError,
   stated,
   uniqueWithinBudget,
@@ -222,7 +223,15 @@ export const radancy: Platform = {
   async detail(_source, posting, ctx) {
     const url = str(obj(posting.listing).url);
     if (!url) throw new SchemaError("Radancy listing without url");
-    return parseJobPage((await ctx.http.getText(url)).data);
+    try {
+      return parseJobPage((await ctx.http.getText(url)).data);
+    } catch (error) {
+      // A posting dropped after the sitemap was read answers 404 with the "Custom Job Error" page
+      // (checked live).
+      if ((error as { status?: unknown } | null)?.status === 404)
+        throw new PostingGone(`Radancy job ${posting.id} is gone (404)`);
+      throw error;
+    }
   },
 
   map({ id: postingId, listing, detail }) {

@@ -167,7 +167,7 @@ describe("syncSource end to end", () => {
       log,
       runnerId: "test",
       version: "t",
-      fetch: bamboohr(() => new Response("nope", { status: 404 })),
+      fetch: bamboohr(() => new Response("nope", { status: 400 })),
     });
     expect(result).toMatchObject({ listingComplete: true, detailsComplete: false });
     expect(result.issues.some((i) => i.code === "detail")).toBe(true);
