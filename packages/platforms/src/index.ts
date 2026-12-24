@@ -31,6 +31,7 @@ import { smartrecruiters } from "./smartrecruiters/index.ts";
 import { starbucks } from "./starbucks/index.ts";
 import { successfactors, requestHosts as successfactorsHosts } from "./successfactors/index.ts";
 import { teamtailor, requestHosts as teamtailorHosts } from "./teamtailor/index.ts";
+import { tiktok } from "./tiktok/index.ts";
 import { walmart } from "./walmart/index.ts";
 import { workable } from "./workable/index.ts";
 import { workday, requestHosts as workdayHosts } from "./workday/index.ts";
@@ -74,6 +75,7 @@ export const platforms: Record<string, Platform> = Object.fromEntries(
     qualcomm,
     morganstanley,
     ericsson,
+    tiktok,
   ].map((p) => [p.id, p]),
 );
 
@@ -127,6 +129,8 @@ export function requestHosts(source: SourceConfig): string[] {
       return ["morganstanley.eightfold.ai"];
     case "ericsson":
       return ["jobs.ericsson.com"];
+    case "tiktok":
+      return ["api.lifeattiktok.com"];
     default: {
       const hosts = platforms[source.platform]?.hosts ?? [];
       return hosts.length === 1 && !hosts[0]!.includes("*") ? [hosts[0]!] : [];
@@ -170,6 +174,7 @@ export {
   starbucks,
   successfactors,
   teamtailor,
+  tiktok,
   walmart,
   workable,
   workday,
