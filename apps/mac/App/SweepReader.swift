@@ -7,6 +7,7 @@ struct SweepSnapshot: Sendable {
   /// Only read on some polls (the log changes slowly).
   var events: [SweepEvent]?
   var freshness: Freshness?
+  var plan: DuePlan?
   var lastPass: PassRecord?
   /// What the control file orders: it outlives a pass, so it is the truth about a lane's settings.
   var laneControls: [String: ControlFile.LaneControl] = [:]
@@ -15,8 +16,10 @@ struct SweepSnapshot: Sendable {
 
 /// The whole board list, read when the Boards window is open.
 struct BoardsSnapshot: Sendable {
-  var boards: [BoardEntry]
+  /// Nil when the index has not changed since the last read.
+  var boards: [BoardEntry]?
   var choices: BoardChoices
+  var modified: Date?
 }
 
 enum SweepReader {
@@ -25,21 +28,26 @@ enum SweepReader {
     let status = (try? Data(contentsOf: paths.status)).flatMap { try? SweepStatus.decode($0) }
     let events = includeEvents ? EventLog(url: paths.events).recent(limit: 40) : nil
     let freshness = (try? Data(contentsOf: paths.freshness)).flatMap { try? Freshness.decode($0) }
+    let plan = (try? Data(contentsOf: paths.plan)).flatMap { try? DuePlan.decode($0) }
     let control = ControlFile(url: paths.control)
     return SweepSnapshot(
-      status: status, events: events, freshness: freshness,
+      status: status, events: events, freshness: freshness, plan: plan,
       lastPass: PassRecord.last(inLines: tail(of: paths.passes, bytes: 16_000)),
       laneControls: control.lanes(), budget: control.maxRowsWritten())
   }
 
-  /// `boards-index.json` is large (about 2 MB), so it is read only when someone is looking at it.
+  /// `boards-index.json` is large (about 2 MB), so it is read only when someone is looking at it, and only when it
+  /// changed since `known` (its modification date at the last read). Nil when unreadable.
   @concurrent
-  static func readBoards(_ paths: SweepPaths) async -> BoardsSnapshot? {
+  static func readBoards(_ paths: SweepPaths, unlessModified known: Date? = nil) async -> BoardsSnapshot? {
+    // boards.json is small and may be edited outside the app, so it is always read; only the index is gated.
+    let choices = (try? BoardChoicesFile(url: paths.boards).read()) ?? BoardChoices()
+    let modified = try? paths.boardsIndex.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    if let known, modified == known { return BoardsSnapshot(boards: nil, choices: choices, modified: modified) }
     guard let data = try? Data(contentsOf: paths.boardsIndex), let boards = try? BoardEntry.decodeList(data) else {
       return nil
     }
-    let choices = (try? BoardChoicesFile(url: paths.boards).read()) ?? BoardChoices()
-    return BoardsSnapshot(boards: boards, choices: choices)
+    return BoardsSnapshot(boards: boards, choices: choices, modified: modified)
   }
 
   /// The last few lines a process printed, for explaining a crash or a board's result.

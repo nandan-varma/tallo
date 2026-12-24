@@ -78,10 +78,6 @@ public struct SweepStatus: Decodable, Equatable, Sendable {
     return known.count == working.count ? .about(minutes: longest) : .atLeast(minutes: longest)
   }
 
-  /// Lanes that still have work: not done, not idle.
-  public var activeLanes: [Lane] { lanes.filter { !$0.isFinished } }
-
-  public var rate429: Int { lanes.reduce(0) { $0 + $1.r429 } }
   public var requestsPerMinute: Int { lanes.reduce(0) { $0 + $1.requestsPerMin } }
 }
 

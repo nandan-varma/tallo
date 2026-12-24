@@ -26,7 +26,8 @@ struct SweepModelTests {
     let store = SettingsStore(defaults: defaults)
     store.save(settings)
     let rig = Rig(model: SweepModel(paths: paths, store: store), paths: paths, defaults: defaults)
-    try writeStatus(rig, pid: pid)
+    // A dead pid stands for a pass that ended long ago; one that died just now earns a cooldown (tested below).
+    try writeStatus(rig, pid: pid, age: pid == Int(getpid()) ? 1 : 2 * 3600)
     return rig
   }
 
@@ -190,11 +191,49 @@ struct SweepModelTests {
   // MARK: Keep refreshing
 
   /// A rig whose runner cannot start, so "starting a pass" shows up as a setup failure and never runs anything.
-  private func offlineRig(pid: Int = 999_999) async throws -> Rig {
+  private func offlineRig(pid: Int = 999_999, dueNow: Int = 500) async throws -> Rig {
     let rig = try rig(pid: pid)
     rig.model.settings.repoPath = "/nonexistent/tallo"
+    try writePlan(rig, dueNow: dueNow)
     await rig.model.refresh()
     return rig
+  }
+
+  /// A plan made now: `dueNow` boards due from now on, none before; `later` due from 3 hours on.
+  private func writePlan(_ rig: Rig, dueNow: Int, later: Int? = nil) throws {
+    let hours = 4
+    let counts = (0...(2 * hours)).map { i in i < hours ? 0 : (i >= hours + 3 ? (later ?? dueNow) : dueNow) }
+    let json = """
+      {"updatedAt":"\(ISO8601DateFormatter().string(from: .now))","staleHours":24,"heavyStaleHours":48,"hours":\(hours),
+       "lanes":{"greenhouse":{"heavy":false,"dueAt":\(counts),"waitedAt":\(counts.indices.map { max(0, $0 - hours) })}}}
+      """
+    try Data(json.utf8).write(to: rig.paths.plan)
+  }
+
+  @Test func waitsForABatchInsteadOfRunningForAFewBoards() async throws {
+    let rig = try rig(pid: 999_999)
+    rig.model.settings.repoPath = "/nonexistent/tallo"
+    try writePlan(rig, dueNow: 5, later: 300)
+    await rig.model.refresh()
+    rig.model.scheduleStep()
+    #expect(rig.model.startAttempts == 0)
+    #expect(rig.model.waitReason == .batch(boards: 300))
+    guard case .waiting(let at) = rig.model.phase else {
+      Issue.record("expected the waiting phase")
+      return
+    }
+    #expect(abs(at.timeIntervalSinceNow - 3 * 3600) < 5)
+  }
+
+  @Test func withoutAPlanItChecksTheCatalogueInsteadOfStarting() async throws {
+    let rig = try rig(pid: 999_999)
+    rig.model.settings.repoPath = "/nonexistent/tallo"
+    await rig.model.refresh()
+    rig.model.scheduleStep()
+    #expect(rig.model.startAttempts == 0)
+    #expect(rig.model.waitReason == nil)
+    // The check cannot run either, and says why instead of "checking" for ever.
+    #expect(rig.model.setupFailure?.problems.first == .repoMissing("/nonexistent/tallo"))
   }
 
   @Test func startsAPassByItselfWhenNothingIsRunning() async throws {
@@ -206,24 +245,25 @@ struct SweepModelTests {
   @Test func doesNotStartWhileAPassIsRunning() async throws {
     let rig = try await offlineRig(pid: Int(getpid()))
     rig.model.scheduleStep()
-    #expect(rig.model.setupFailure == nil)
+    #expect(rig.model.startAttempts == 0)
   }
 
   @Test func doesNotStartWhenKeepRefreshingIsOff() async throws {
     let rig = try await offlineRig()
     rig.model.settings.keepRefreshing = false
     rig.model.scheduleStep()
-    #expect(rig.model.setupFailure == nil)
+    #expect(rig.model.startAttempts == 0)
   }
 
   @Test func waitsOutTheCooldownAfterAPassFinished() async throws {
     let rig = try rig()
     rig.model.settings.repoPath = "/nonexistent/tallo"
     try writeStatus(rig, state: "finished", age: 600)
+    try writePlan(rig, dueNow: 500)
     await rig.model.refresh()
     #expect(rig.model.lastEnded != nil)
     rig.model.scheduleStep()
-    #expect(rig.model.setupFailure == nil)
+    #expect(rig.model.startAttempts == 0)
     guard case .waiting(let at) = rig.model.phase else {
       Issue.record("expected the waiting phase")
       return
@@ -231,15 +271,39 @@ struct SweepModelTests {
     #expect(abs(at.timeIntervalSinceNow - (30 * 60 - 600)) < 5)
     // Past the cooldown it starts.
     rig.model.scheduleStep(now: .now.addingTimeInterval(30 * 60))
-    #expect(rig.model.setupFailure != nil)
+    #expect(rig.model.startAttempts == 1)
+  }
+
+  @Test func aRunnerThatDiedJustNowRestsOutTheCooldown() async throws {
+    let rig = try rig(pid: 999_999)
+    rig.model.settings.repoPath = "/nonexistent/tallo"
+    try writeStatus(rig, pid: 999_999, state: "stopped", age: 60)
+    try writePlan(rig, dueNow: 500)
+    await rig.model.refresh()
+    rig.model.scheduleStep()
+    #expect(rig.model.startAttempts == 0)
+    #expect(rig.model.waitReason == .cooldown)
+  }
+
+  @Test func aLaneTheControlFileTurnedOffStartsNoPass() async throws {
+    let rig = try await offlineRig()
+    rig.model.setLane("greenhouse", "enabled", to: false)
+    rig.model.scheduleStep()
+    #expect(rig.model.startAttempts == 0)
+    #expect(rig.model.batching.lanes == [])
+    // Started by hand, it refuses rather than run every lane, the held one included; turning it on clears that.
+    rig.model.start()
+    #expect(rig.model.launchError == SweepModel.noLanesOn)
+    rig.model.setLane("greenhouse", "enabled", to: true)
+    #expect(rig.model.launchError == nil)
   }
 
   @Test func theOwnersPauseHoldsBackTheNextPassAndSurvivesARelaunch() async throws {
     let rig = try await offlineRig()
     rig.model.pauseByUser()
     rig.model.scheduleStep()
-    #expect(rig.model.setupFailure == nil)
-    #expect(rig.model.phase == .held(.user))
+    #expect(rig.model.startAttempts == 0)
+    #expect(rig.model.heldReason == .user)
     #expect(rig.model.settings.userPaused)
     // A new model over the same saved settings is still paused.
     let again = SweepModel(paths: rig.paths, store: SettingsStore(defaults: rig.defaults))
@@ -252,12 +316,12 @@ struct SweepModelTests {
     let rig = try await offlineRig()
     rig.model.handle(.network(online: false))
     rig.model.scheduleStep()
-    #expect(rig.model.setupFailure == nil)
+    #expect(rig.model.startAttempts == 0)
     #expect(rig.model.phase == .held(.offline))
     #expect(!rig.model.settings.userPaused)
     rig.model.handle(.network(online: true))
     rig.model.scheduleStep()
-    #expect(rig.model.setupFailure != nil)
+    #expect(rig.model.startAttempts == 1)
   }
 
   @Test func aPausePersistedFromBeforeIsKeptWhenAdoptingARunningSweep() async throws {

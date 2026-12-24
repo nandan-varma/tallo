@@ -70,7 +70,10 @@ public struct SweepCommand: Equatable, Sendable {
     var arguments = ["--max-http-header-size=65536", "src/cli.ts"]
     switch kind {
     case .sweep, .dryRun:
-      arguments += ["sweep", "start", "--stale-hours", String(max(0, settings.staleHours)), "--dir", paths.directory.path]
+      arguments += [
+        "sweep", "start", "--stale-hours", String(max(0, settings.staleHours)),
+        "--heavy-stale-hours", String(max(0, settings.heavyStaleHours)), "--dir", paths.directory.path,
+      ]
       // The app holds the keep-awake assertion itself, so pausing lets the Mac sleep.
       if kind == .sweep { arguments.append("--no-caffeinate") } else { arguments.append("--dry-run") }
       // A dry run looks at every lane, so the catalogue numbers do not depend on the lanes chosen for the sweep.
@@ -98,6 +101,20 @@ public struct SweepCommand: Equatable, Sendable {
 public struct SetupFailure: Error, Equatable, Sendable {
   public var problems: [SetupProblem]
   public init(problems: [SetupProblem]) { self.problems = problems }
+}
+
+/// Finds a tallo checkout to suggest when the chosen folder is wrong. It only suggests: the owner confirms.
+public enum RepoLocator {
+  /// Where a tallo checkout usually lives, relative to the home folder.
+  public static let usual = ["dev/tallo", "dev/web/tallo", "Developer/tallo", "code/tallo", "src/tallo", "Projects/tallo", "tallo"]
+
+  /// The first usual place with a runner in it, as a `~` path.
+  public static func find(
+    home: String = FileManager.default.homeDirectoryForCurrentUser.path,
+    fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+  ) -> String? {
+    usual.first { fileExists("\(home)/\($0)/apps/runner/src/cli.ts") }.map { "~/\($0)" }
+  }
 }
 
 /// Finds a Node to run the runner with.

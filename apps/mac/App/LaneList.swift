@@ -7,6 +7,7 @@ struct LaneList: View {
   let model: SweepModel
   @State private var expanded: Set<String> = []
   @State private var showOthers = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private var names: [String] {
     SweepStatus.Lane.sortedNames(
@@ -19,19 +20,34 @@ struct LaneList: View {
     let others = names.filter { !working.contains($0) }
     if !names.isEmpty {
       VStack(alignment: .leading, spacing: 4) {
-        SectionHeader(title: "Lanes", trailing: model.isAlive ? "\(working.count) of \(names.count) working" : nil)
-        VStack(spacing: 2) {
-          ForEach(working, id: \.self) { row($0) }
+        SectionHeader(title: "Lanes", trailing: model.isAlive ? "\(working.count) of \(names.count) working" : "\(names.count)")
+        VStack(spacing: 0) {
+          ForEach(working, id: \.self) { name in
+            if name != working.first { Divider() }
+            row(name)
+          }
         }
         if !others.isEmpty {
           DisclosureGroup(isExpanded: $showOthers) {
-            VStack(spacing: 2) { ForEach(others, id: \.self) { row($0) } }
+            VStack(spacing: 0) {
+              ForEach(others, id: \.self) { name in
+                if name != others.first { Divider() }
+                row(name)
+              }
+            }
           } label: {
-            Text(working.isEmpty ? "All lanes (\(others.count))" : "\(others.count) more").font(.caption).foregroundStyle(.secondary)
+            Text(working.isEmpty ? "Show lanes" : "\(others.count) idle").font(.caption).foregroundStyle(.secondary)
           }
-          .padding(.top, 4)
+          .padding(.top, working.isEmpty ? 0 : 4)
+        }
+        if let unlaned = model.freshness?.unlaned, unlaned > 0 {
+          Text("\(unlaned) boards are on platforms no lane collects; only `tallo sync` refreshes them.")
+            .font(.caption2).foregroundStyle(.tertiary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 4)
         }
       }
+      .panel()
     }
   }
 
@@ -44,7 +60,7 @@ struct LaneList: View {
       model: model, name: name, lane: lane(name), fresh: model.freshness?.lanes[name],
       isExpanded: expanded.contains(name)
     ) {
-      withAnimation(.smooth(duration: 0.25)) {
+      withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) {
         if expanded.contains(name) { expanded.remove(name) } else { expanded.insert(name) }
       }
     }
@@ -69,7 +85,7 @@ private struct LaneRow: View {
         VStack(spacing: 5) {
           HStack(spacing: 8) {
             Text(laneTitle(name)).font(.callout.weight(.medium))
-            if !enabled { tag("Off") } else if paused { tag("Paused") }
+            if !enabled { Tag("Off") } else if paused { Tag("Held", tint: .yellow) }
             if let lane, lane.stuck > 0 || lane.failedPermanent > 0 { warning(lane) }
             Spacer()
             trailing
@@ -83,7 +99,7 @@ private struct LaneRow: View {
             HStack {
               Text(detail(lane)).font(.caption).foregroundStyle(.tertiary).monospacedDigit()
               Spacer()
-              if enabled, lane.remaining > 0 { Text(eta(lane)).font(.caption).foregroundStyle(.tertiary).monospacedDigit() }
+              if enabled, lane.remaining > 0, model.status?.isEstimating == false { Text(eta(lane)).font(.caption).foregroundStyle(.tertiary).monospacedDigit() }
             }
           }
         }
@@ -95,13 +111,13 @@ private struct LaneRow: View {
 
       if isExpanded { controls.transition(.opacity.combined(with: .move(edge: .top))) }
     }
-    .padding(.vertical, 6)
+    .padding(.vertical, 7)
   }
 
   @ViewBuilder private var trailing: some View {
     if let lane, model.isAlive, lane.due > 0 {
       Text("\(lane.done) / \(lane.due)").font(.callout).monospacedDigit().foregroundStyle(.secondary)
-    } else if let fresh, let age = fresh.oldestCompletedAt.map({ Date.now.timeIntervalSince($0) }) {
+    } else if let fresh, let age = fresh.oldestCompletedAt.map({ model.minute.timeIntervalSince($0) }) {
       Text("oldest \(Format.shortAge(age))").font(.callout).monospacedDigit()
         .foregroundStyle(age >= Freshness.warnAfter ? Color.orange : Color.secondary)
     }
@@ -110,14 +126,18 @@ private struct LaneRow: View {
   private var accessibilityTitle: String {
     var parts = [laneTitle(name)]
     if !enabled { parts.append("off") } else if paused { parts.append("paused") }
-    if let lane, model.isAlive, lane.due > 0 { parts.append("\(lane.done) of \(lane.due) boards done") }
+    if let lane {
+      if lane.failedPermanent > 0 { parts.append("\(lane.failedPermanent) failed") }
+      if lane.stuck > 0 { parts.append("\(lane.stuck) stuck") }
+      if model.isAlive, lane.due > 0 { parts.append("\(lane.done) of \(lane.due) boards done") }
+    }
     return parts.joined(separator: ", ")
   }
 
   private var controls: some View {
     VStack(alignment: .leading, spacing: 6) {
       Toggle("Collect this lane", isOn: Binding(get: { enabled }, set: { model.setLane(name, "enabled", to: $0) }))
-      Toggle("Hold it for now", isOn: Binding(get: { paused }, set: { model.setLane(name, "paused", to: $0) }))
+      Toggle("Hold for now", isOn: Binding(get: { paused }, set: { model.setLane(name, "paused", to: $0) }))
         .disabled(!enabled)
       if let concurrency = control?.concurrency ?? lane?.concurrency {
         Stepper(
@@ -146,11 +166,6 @@ private struct LaneRow: View {
       }
       if lane.inFlight.count > 6 { Text("and \(lane.inFlight.count - 6) more").font(.caption2).foregroundStyle(.tertiary) }
     }
-  }
-
-  private func tag(_ text: String) -> some View {
-    Text(text).font(.caption2.weight(.medium)).padding(.horizontal, 6).padding(.vertical, 1)
-      .background(.quaternary, in: .capsule)
   }
 
   private func warning(_ lane: SweepStatus.Lane) -> some View {

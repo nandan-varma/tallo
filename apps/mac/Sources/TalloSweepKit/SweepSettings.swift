@@ -4,11 +4,18 @@ import Foundation
 /// loses what is already saved.
 public struct SweepSettings: Equatable, Codable, Sendable {
   /// The tallo checkout. `~` is expanded.
-  public var repoPath = "~/dev/web/tallo"
+  public var repoPath = "~/dev/tallo"
   /// The Node to run the sweep with; empty finds one (Homebrew, then the PATH).
   public var nodePath = ""
-  /// Boards completed within this many hours are skipped, so a restart resumes where the last run stopped.
-  public var staleHours = 20
+  /// A board on a light lane (a few requests each: Greenhouse, Lever, Ashby...) is refreshed once it is this many
+  /// hours old. Boards completed more recently are skipped, so a restart resumes where the last pass stopped.
+  public var staleHours = 24
+  /// The same for heavy lanes (hundreds to thousands of requests a board: Workday, Oracle, big employers' own sites).
+  public var heavyStaleHours = 48
+  /// A pass starts once this many boards are due...
+  public var batchBoards = 200
+  /// ...or once a due board has waited this many hours.
+  public var maxWaitHours = 12
   /// Lanes to run; empty runs them all.
   public var lanes: [String] = []
   /// Hold the Mac awake while the sweep runs and is not paused.
@@ -21,6 +28,23 @@ public struct SweepSettings: Equatable, Codable, Sendable {
   public var userPaused = false
   public var rules = PauseRules()
   public var notifications = Notifications()
+
+  /// How passes are grouped, for `RefreshPolicy`.
+  public var batching: RefreshPolicy.Batching {
+    RefreshPolicy.Batching(
+      lanes: lanes.isEmpty ? nil : lanes, boards: batchBoards, maxWaitHours: maxWaitHours, staleHours: staleHours,
+      heavyStaleHours: heavyStaleHours)
+  }
+
+  /// What the menu bar item shows.
+  public var menuBar = MenuBarStyle.symbolAndAge
+
+  public enum MenuBarStyle: String, Codable, Sendable {
+    /// The state symbol and the catalogue's age (`3h`).
+    case symbolAndAge
+    /// The state symbol only.
+    case symbol
+  }
 
   public struct Notifications: Equatable, Codable, Sendable {
     public var finished = true
@@ -46,6 +70,9 @@ public struct SweepSettings: Equatable, Codable, Sendable {
     repoPath = try c.decodeIfPresent(String.self, forKey: .repoPath) ?? d.repoPath
     nodePath = try c.decodeIfPresent(String.self, forKey: .nodePath) ?? d.nodePath
     staleHours = try c.decodeIfPresent(Int.self, forKey: .staleHours) ?? d.staleHours
+    heavyStaleHours = try c.decodeIfPresent(Int.self, forKey: .heavyStaleHours) ?? d.heavyStaleHours
+    batchBoards = try c.decodeIfPresent(Int.self, forKey: .batchBoards) ?? d.batchBoards
+    maxWaitHours = try c.decodeIfPresent(Int.self, forKey: .maxWaitHours) ?? d.maxWaitHours
     lanes = try c.decodeIfPresent([String].self, forKey: .lanes) ?? d.lanes
     keepAwake = try c.decodeIfPresent(Bool.self, forKey: .keepAwake) ?? d.keepAwake
     keepRefreshing = try c.decodeIfPresent(Bool.self, forKey: .keepRefreshing) ?? d.keepRefreshing
@@ -53,12 +80,14 @@ public struct SweepSettings: Equatable, Codable, Sendable {
     userPaused = try c.decodeIfPresent(Bool.self, forKey: .userPaused) ?? d.userPaused
     rules = try c.decodeIfPresent(PauseRules.self, forKey: .rules) ?? d.rules
     notifications = try c.decodeIfPresent(Notifications.self, forKey: .notifications) ?? d.notifications
+    menuBar = (try? c.decodeIfPresent(MenuBarStyle.self, forKey: .menuBar)) ?? d.menuBar
   }
 }
 
 extension PauseRules {
   enum CodingKeys: String, CodingKey {
-    case pauseOnSleep, pauseWhenOffline, pauseOnLowBattery, batteryFloorPercent, pauseWhenHot, settleAfterWake
+    case pauseOnSleep, pauseWhenOffline, pauseOnLowBattery, batteryFloorPercent, pauseWhenHot, pauseInLowPowerMode
+    case settleAfterWake
   }
 
   public init(from decoder: any Decoder) throws {
@@ -69,6 +98,7 @@ extension PauseRules {
     pauseOnLowBattery = try c.decodeIfPresent(Bool.self, forKey: .pauseOnLowBattery) ?? d.pauseOnLowBattery
     batteryFloorPercent = try c.decodeIfPresent(Int.self, forKey: .batteryFloorPercent) ?? d.batteryFloorPercent
     pauseWhenHot = try c.decodeIfPresent(Bool.self, forKey: .pauseWhenHot) ?? d.pauseWhenHot
+    pauseInLowPowerMode = try c.decodeIfPresent(Bool.self, forKey: .pauseInLowPowerMode) ?? d.pauseInLowPowerMode
     settleAfterWake = try c.decodeIfPresent(TimeInterval.self, forKey: .settleAfterWake) ?? d.settleAfterWake
   }
 }

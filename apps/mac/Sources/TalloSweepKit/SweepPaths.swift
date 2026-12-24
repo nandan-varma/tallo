@@ -13,6 +13,8 @@ public struct SweepPaths: Equatable, Sendable {
   public var boardsIndex: URL { directory.appending(path: "boards-index.json") }
   /// The owner's pinned and skipped boards, written by the app, read by the runner.
   public var boards: URL { directory.appending(path: "boards.json") }
+  /// When boards come due, per lane and hour: written by the dry run, read to plan passes.
+  public var plan: URL { directory.appending(path: "plan.json") }
   /// One line per finished pass.
   public var passes: URL { directory.appending(path: "passes.jsonl") }
   /// What the app captured from the look-at-the-catalogue run's output.

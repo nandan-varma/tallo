@@ -11,7 +11,7 @@ enum Format {
     return "\(s)s"
   }
 
-  /// How old something is, in words: `just now`, `12 min`, `5h 38m`, `2d 4h`.
+  /// How old something is, in words: `under a minute`, `12 min`, `5h 38m`, `2d 4h`.
   static func age(_ seconds: Double) -> String {
     let total = max(0, Int(seconds.rounded()))
     if total < 60 { return "under a minute" }
@@ -38,6 +38,30 @@ enum Format {
     case 1000...: String(format: "%.1fk", Double(value) / 1000)
     default: "\(value)"
     }
+  }
+
+  /// A time ahead, as a person says it: `6:40 PM`, `tomorrow 6:40 AM`, `Fri 6:40 AM`.
+  static func when(_ date: Date, now: Date = .now) -> String {
+    let calendar = Calendar.current
+    let time = date.formatted(date: .omitted, time: .shortened)
+    if calendar.isDate(date, inSameDayAs: now) { return time }
+    if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) {
+      return "tomorrow \(time)"
+    }
+    return date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+  }
+
+  /// A setting in hours: `12 h`, `2 days`, `1 day 12 h`.
+  static func hours(_ hours: Int) -> String {
+    if hours < 24 || hours % 24 != 0 && hours < 48 { return "\(hours) h" }
+    let (days, rest) = (hours / 24, hours % 24)
+    let dayText = days == 1 ? "1 day" : "\(days) days"
+    return rest == 0 ? dayText : "\(dayText) \(rest) h"
+  }
+
+  /// A setting in minutes: `30 min`, `1h 30m`.
+  static func minutes(_ minutes: Int) -> String {
+    minutes < 60 ? "\(minutes) min" : duration(Double(minutes) * 60)
   }
 
   /// `about 57 min`, `about 2h 10m`, for the sweep's own estimate in minutes.

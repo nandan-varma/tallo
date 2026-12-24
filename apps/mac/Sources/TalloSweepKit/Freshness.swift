@@ -97,7 +97,6 @@ public struct Freshness: Decodable, Equatable, Sendable {
 
   /// Tallo hides postings of a board 14 days after its last complete listing.
   public static let warnAfter: TimeInterval = 10 * 86_400
-  public static let hideAfter: TimeInterval = 14 * 86_400
 
   /// True when the oldest board is at the warning line.
   public func isOverdue(now: Date = .now) -> Bool { (oldestAge(now: now) ?? 0) >= Self.warnAfter }

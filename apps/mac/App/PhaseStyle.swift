@@ -53,6 +53,7 @@ extension PauseReason {
     case .settling: "sunrise.fill"
     case .offline: "wifi.slash"
     case .lowBattery: "battery.25percent"
+    case .lowPowerMode: "leaf.fill"
     case .hot: "thermometer.high"
     case .budget: "gauge.with.dots.needle.100percent"
     }
@@ -65,6 +66,7 @@ extension PauseReason {
     case .settling: "Waking up"
     case .offline: "Offline"
     case .lowBattery: "Battery low"
+    case .lowPowerMode: "Low Power Mode"
     case .hot: "Mac is hot"
     case .budget: "At budget"
     }
@@ -77,6 +79,7 @@ extension PauseReason {
     case .settling: "Waiting a moment for the network to settle."
     case .offline: "It resumes when the network is back."
     case .lowBattery: "It resumes on power, or when the battery recovers."
+    case .lowPowerMode: "It resumes when Low Power Mode is turned off."
     case .hot: "It resumes when the Mac cools down."
     case .budget: "The sweep hit its row budget. Raise the budget in Settings to continue."
     }

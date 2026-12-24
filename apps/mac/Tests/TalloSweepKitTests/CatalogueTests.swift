@@ -129,26 +129,141 @@ struct PassTests {
 }
 
 struct RefreshPolicyTests {
-  private let now = Date(timeIntervalSince1970: 10_000)
-  private func decide(
-    keep: Bool = true, held: Bool = false, owner: Bool = false, active: Bool = false, ended: Date? = nil
-  ) -> RefreshPolicy.Decision {
-    RefreshPolicy.decide(
-      keepRefreshing: keep, held: held, needsOwner: owner, active: active, lastEnded: ended, cooldown: 1800, now: now)
+  private let now = Date(timeIntervalSince1970: 1_000_000)
+  private let batching = RefreshPolicy.Batching(boards: 100, maxWaitHours: 12)
+
+  /// A plan made `age` seconds ago over 4 hours either side, one lane.
+  private func plan(_ dueAt: [Int], age: TimeInterval = 60, lanes: [String: [Int]]? = nil) -> DuePlan {
+    let all = lanes ?? ["greenhouse": dueAt]
+    return DuePlan(
+      updatedAt: now.addingTimeInterval(-age), staleHours: 24, heavyStaleHours: 48, hours: 4,
+      lanes: all.mapValues { DuePlan.Lane(dueAt: $0, waitedAt: waits($0), heavy: false) })
   }
 
-  @Test func startsAtOnceWhenNothingRanYet() { #expect(decide() == .startNow) }
+  /// The wait of a lane whose due boards stay due: hours since its current run of due hours began.
+  private func waits(_ dueAt: [Int]) -> [Int] {
+    var since: Int?
+    return dueAt.indices.map { i in
+      guard dueAt[i] > 0 else {
+        since = nil
+        return 0
+      }
+      since = since ?? i
+      return i - since!
+    }
+  }
 
-  @Test func waitsOutTheCooldownAfterAPass() {
+  private func decide(
+    keep: Bool = true, held: Bool = false, owner: Bool = false, active: Bool = false, ended: Date? = nil,
+    plan: DuePlan?, batching: RefreshPolicy.Batching? = nil
+  ) -> RefreshPolicy.Decision {
+    RefreshPolicy.decide(
+      keepRefreshing: keep, held: held, needsOwner: owner, active: active, lastEnded: ended, cooldown: 1800,
+      plan: plan, batching: batching ?? self.batching, now: now)
+  }
+
+  @Test func looksBeforeDecidingWithoutAPlan() {
+    #expect(decide(plan: nil) == .look)
+  }
+
+  @Test func looksAgainWhenThePlanIsOldOrPredatesTheLastPass() {
+    #expect(decide(plan: plan([0, 0, 0, 0, 500, 500, 500, 500, 500], age: 2 * 3600)) == .look)
+    // Made before the last pass ended (and the cooldown is over): what is due has changed since.
+    let ended = now.addingTimeInterval(-1900)
+    #expect(decide(ended: ended, plan: plan([0, 0, 0, 0, 500, 500, 500, 500, 500], age: 2000)) == .look)
+  }
+
+  @Test func startsWhenABatchIsDue() {
+    #expect(decide(plan: plan([0, 0, 0, 0, 150, 150, 150, 150, 150])) == .startNow)
+  }
+
+  @Test func waitsForTheBatchInsteadOfRunningForAFewBoards() {
+    let p = plan([0, 0, 0, 0, 3, 3, 40, 120, 130])
+    #expect(decide(plan: p) == .wait(until: p.updatedAt.addingTimeInterval(3 * 3600), why: .batch(boards: 120)))
+  }
+
+  @Test func aBoardThatWaitedLongEnoughStartsAPassAlone() {
+    // Due since 3 hours ago; with a 5-hour limit the pass starts 2 hours from now with the 2 boards then due.
+    let p = plan([0, 2, 2, 2, 2, 2, 2, 2, 2])
+    let short = RefreshPolicy.Batching(boards: 100, maxWaitHours: 5)
+    #expect(decide(plan: p, batching: short) == .wait(until: p.updatedAt.addingTimeInterval(2 * 3600), why: .waited(boards: 2)))
+  }
+
+  @Test func nothingDueWaitsForTheNextLook() {
+    let p = plan([0, 0, 0, 0, 0, 0, 0, 0, 0])
+    #expect(decide(plan: p) == .wait(until: p.updatedAt.addingTimeInterval(RefreshPolicy.planLifetime), why: .nothingDue))
+  }
+
+  @Test func countsOnlyTheChosenLanes() {
+    let p = plan([], lanes: ["workday": [0, 0, 0, 0, 500, 500, 500, 500, 500], "greenhouse": [0, 0, 0, 0, 1, 1, 1, 1, 1]])
+    #expect(decide(plan: p, batching: .init(lanes: ["greenhouse"], boards: 100, maxWaitHours: 12)) != .startNow)
+    #expect(decide(plan: p, batching: .init(lanes: ["workday"], boards: 100, maxWaitHours: 12)) == .startNow)
+  }
+
+  @Test func restsOutTheCooldownAfterAPass() {
     let ended = now.addingTimeInterval(-600)
-    #expect(decide(ended: ended) == .wait(until: ended.addingTimeInterval(1800)))
-    #expect(decide(ended: now.addingTimeInterval(-1800)) == .startNow)
+    let fresh = DuePlan(
+      updatedAt: now.addingTimeInterval(-60), staleHours: 24, heavyStaleHours: 48, hours: 4,
+      lanes: ["greenhouse": .init(dueAt: [0, 0, 0, 0, 500, 500, 500, 500, 500], heavy: false)])
+    #expect(decide(ended: ended, plan: fresh) == .wait(until: ended.addingTimeInterval(1800), why: .cooldown))
+    #expect(decide(ended: ended, plan: nil) == .wait(until: ended.addingTimeInterval(1800), why: .cooldown))
   }
 
   @Test func neverStartsWhileSwitchedOffHeldRunningOrBroken() {
-    #expect(decide(keep: false) == .idle)
-    #expect(decide(held: true) == .idle)
-    #expect(decide(active: true) == .idle)
-    #expect(decide(owner: true) == .idle)
+    let p = plan([0, 0, 0, 0, 500, 500, 500, 500, 500])
+    #expect(decide(keep: false, plan: p) == .idle)
+    #expect(decide(held: true, plan: p) == .idle)
+    #expect(decide(active: true, plan: p) == .idle)
+    #expect(decide(owner: true, plan: p) == .idle)
+  }
+
+  @Test func waitIsMeasuredFromTheCurrentRunOfDueHours() {
+    // Due now, not due for three hours (the empty-board back-off), then due again: it has not waited four hours.
+    let p = plan([0, 0, 0, 0, 1, 0, 0, 0, 1])
+    let short = RefreshPolicy.Batching(boards: 100, maxWaitHours: 3)
+    #expect(decide(plan: p, batching: short) == .wait(until: p.updatedAt.addingTimeInterval(RefreshPolicy.planLifetime), why: .nothingDue))
+  }
+
+  @Test func aBoardThatJustBecameDueDoesNotInheritAnotherBoardsWait() {
+    // One board due for 11 hours drops out at +1 h; another, due from now, keeps the count above zero.
+    var p = plan([0, 0, 0, 0, 1, 1, 1, 1, 1])
+    p.lanes["greenhouse"]?.waitedAt = [0, 0, 0, 0, 0, 1, 2, 3, 4]
+    let short = RefreshPolicy.Batching(boards: 100, maxWaitHours: 12)
+    #expect(decide(plan: p, batching: short) == .wait(until: p.updatedAt.addingTimeInterval(RefreshPolicy.planLifetime), why: .nothingDue))
+  }
+
+  @Test func noLanesMeansNothingDue() {
+    let p = plan([0, 0, 0, 0, 500, 500, 500, 500, 500])
+    #expect(decide(plan: p, batching: .init(lanes: [], boards: 100, maxWaitHours: 12)) != .startNow)
+  }
+
+  @Test func looksAgainWhenThePlanUsedOtherHorizons() {
+    let p = plan([0, 0, 0, 0, 500, 500, 500, 500, 500])
+    #expect(decide(plan: p, batching: .init(boards: 100, maxWaitHours: 12, staleHours: 12)) == .look)
+    #expect(decide(plan: p, batching: .init(boards: 100, maxWaitHours: 12, heavyStaleHours: 72)) == .look)
+  }
+
+  @Test func aFailedLookStartsNothingFromAnOlderPlan() {
+    let p = plan([0, 0, 0, 0, 500, 500, 500, 500, 500])
+    let failed = RefreshPolicy.decide(
+      keepRefreshing: true, held: false, needsOwner: false, active: false, lastEnded: nil, cooldown: 1800, plan: p,
+      batching: batching, lookFailed: true, now: now)
+    #expect(failed == .look)
+  }
+
+  @Test func neverRestsLessThanTheMinimumCooldown() {
+    let ended = now.addingTimeInterval(-60)
+    let zero = RefreshPolicy.decide(
+      keepRefreshing: true, held: false, needsOwner: false, active: false, lastEnded: ended, cooldown: 0, plan: nil,
+      batching: batching, now: now)
+    #expect(zero == .wait(until: ended.addingTimeInterval(RefreshPolicy.minimumCooldown), why: .cooldown))
+  }
+
+  @Test func decodesWhatTheRunnerWrites() throws {
+    let json = #"{"updatedAt":"2026-12-24T10:00:00.000Z","staleHours":24,"heavyStaleHours":48,"hours":1,"lanes":{"workday":{"heavy":true,"dueAt":[3,5,9],"waitedAt":[0,1,2]},"greenhouse":{"heavy":false,"dueAt":[0,1,2],"waitedAt":[0,0,1]}}}"#
+    let plan = try DuePlan.decode(Data(json.utf8))
+    #expect(plan.dueNow(lanes: nil) == 6)
+    #expect(plan.dueNow(lanes: ["workday"]) == 5)
+    #expect(plan.lanes["workday"]?.heavy == true)
   }
 }

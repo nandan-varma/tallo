@@ -11,15 +11,19 @@ final class SweepProcess {
   }
 
   private var process: Process?
-  private(set) var interrupts = 0
 
   var isRunning: Bool { process?.isRunning ?? false }
-  var processIdentifier: Int32? { isRunning ? process?.processIdentifier : nil }
 
   /// Starts the command, appending its output to `log`. `onExit` is called on the main actor when it ends.
-  func start(_ command: SweepCommand, log: URL, onExit: @escaping @MainActor (Exit) -> Void) throws {
+  /// `priority` is the child's quality of service: utility by default, so macOS runs it on efficiency cores when it
+  /// can and it never competes with what the owner is doing.
+  func start(
+    _ command: SweepCommand, log: URL, priority: QualityOfService = .utility,
+    onExit: @escaping @MainActor (Exit) -> Void
+  ) throws {
     guard !isRunning else { return }
     let process = Process()
+    process.qualityOfService = priority
     process.executableURL = command.executable
     process.arguments = command.arguments
     process.currentDirectoryURL = command.workingDirectory
@@ -35,19 +39,12 @@ final class SweepProcess {
     }
     try process.run()
     self.process = process
-    interrupts = 0
   }
 
   /// Asks the sweep to stop: the first call lets boards in flight finish, a second ends it at once.
   func interrupt() {
     guard let process, process.isRunning else { return }
-    interrupts += 1
     process.interrupt()
-  }
-
-  func terminate() {
-    guard let process, process.isRunning else { return }
-    kill(process.processIdentifier, SIGKILL)
   }
 
   private static func openForAppending(_ url: URL) throws -> FileHandle {

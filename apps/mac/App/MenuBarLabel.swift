@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import TalloSweepKit
 
 /// What sits in the menu bar: a symbol for the state and how long ago the whole catalogue was last completed.
 struct MenuBarLabel: View {
@@ -18,7 +17,7 @@ struct MenuBarLabel: View {
     HStack(spacing: 4) {
       Image(systemName: overdue && phase.isHealthy ? "exclamationmark.triangle.fill" : phase.symbol)
         .symbolRenderingMode(.hierarchical)
-      if let age { Text(Format.shortAge(age)).monospacedDigit() }
+      if let age, model.settings.menuBar == .symbolAndAge { Text(Format.shortAge(age)).monospacedDigit() }
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Tallo Sweep")
