@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "jobs": [
     {
       "postingId": "cfbf9ee6-527a-4579-8f6d-88083859f5a4",
@@ -21,7 +21,14 @@
       "compensation": [],
       "experience": [],
       "extras": {
-        "role": "Order executive"
+        "role": "Order executive",
+        "locationDetails": [
+          {
+            "location": "Nijmegen, Netherlands",
+            "streetAddress": "Wijchenseweg 20",
+            "postalCode": "6537 TL"
+          }
+        ]
       }
     }
   ]

@@ -95,6 +95,7 @@ describe("personio", () => {
     expect(job.compensation).toEqual([
       { min: 73022, max: 82950, currency: "GBP", interval: "year", component: "base" },
     ]);
+    expect(job.extras).toMatchObject({ currencySymbol: "£" });
     const odd = personio.map(
       { id: "1", listing: { salaryInformation: { min: "10.00", currencyCode: "EUR", type: "x" } } },
       src,

@@ -52,7 +52,7 @@ export const WORK_MODES: Record<string, WorkMode> = {
 
 export const teamtailor: Platform = {
   id: "teamtailor",
-  version: 2,
+  version: 3,
   hosts: ["*.teamtailor.com"],
   validate: (source) => requireKey(source, /^[a-z0-9][a-z0-9-]*(?:\.na)?$/i),
 
@@ -89,14 +89,23 @@ export const teamtailor: Platform = {
 
   map({ id: postingId, listing }) {
     const read = lookup(listing);
+    const locationDetails: JsonObject[] = [];
     const places = arr(obj(read("tt:locations"))["tt:location"]).map((l) => {
       const loc = lookup(l);
       const city = str(loc("tt:city"));
       const country = str(loc("tt:country"));
-      return {
-        text: [city, country].filter(Boolean).join(", ") || str(loc("tt:name")),
-        hints: { city, country },
-      };
+      const name = str(loc("tt:name"));
+      const address = str(loc("tt:address"));
+      const zip = str(loc("tt:zip"));
+      const text = [city, country].filter(Boolean).join(", ") || name;
+      if (address || zip) {
+        locationDetails.push({
+          ...(text ? { location: text } : {}),
+          ...(address ? { streetAddress: address } : {}),
+          ...(zip ? { postalCode: zip } : {}),
+        });
+      }
+      return { text, hints: { city, country } };
     });
     const role = str(read("tt:role"));
     const division = str(read("tt:division"));
@@ -107,6 +116,7 @@ export const teamtailor: Platform = {
     if (companyName) extras.companyName = companyName;
     const companyUuid = str(read("company_uuid"));
     if (companyUuid) extras.companyUuid = companyUuid;
+    if (locationDetails.length) extras.locationDetails = locationDetails;
     return {
       postingId,
       title: str(read("title")) ?? "",
@@ -122,6 +132,9 @@ export const teamtailor: Platform = {
     };
   },
 };
+
+/** Source fields intentionally ignored: the feed guid is the postingId; location name is mapped when city/country are absent. */
+export const IGNORED_FIELDS = ["listing.guid"];
 
 const MONTHS: Record<string, number> = {
   Jan: 1,

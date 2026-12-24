@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "jobs": [
     {
       "postingId": "260d9feb-dfb0-4830-9da0-1346ba4e6f03",
@@ -28,7 +28,20 @@
         "contractType": "Temporary",
         "schedule": "Part time",
         "workHours": "24 hours per week",
-        "directApply": false
+        "directApply": false,
+        "organization": "UPS",
+        "dateCreated": "2025-11-20T23:21:03.022+0000",
+        "externalApply": true,
+        "latitude": "47.54593",
+        "longitude": "-122.31929",
+        "locationDetails": [
+          {
+            "city": "Seattle",
+            "region": "Washington",
+            "country": "United States of America",
+            "postalCode": "98108"
+          }
+        ]
       }
     }
   ]

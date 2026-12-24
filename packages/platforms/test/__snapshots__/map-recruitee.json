@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "jobs": [
     {
       "postingId": "2824483",
@@ -35,7 +35,15 @@
         "experience_code": "experienced",
         "education_code": "master_degree",
         "category_code": "internet",
-        "slug": "clinical-research-scientist"
+        "slug": "clinical-research-scientist",
+        "companyName": "DeepHealth",
+        "createdAt": "2026-11-11T17:55:08.000Z",
+        "locationDetails": [
+          {
+            "location": "Boston",
+            "regionCode": "MA"
+          }
+        ]
       }
     }
   ]

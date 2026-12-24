@@ -69,6 +69,41 @@ describe("successfactors", () => {
     expect(jobFactsSchema.safeParse((await prepareJob(job, src, sha)).facts).success).toBe(true);
   });
 
+  it("maps multiple locations, validThrough and industry from live microdata", async () => {
+    const html = `<!DOCTYPE html><html><body>
+      <div itemscope itemtype="http://schema.org/JobPosting">
+        <span itemprop="title">Engineer</span>
+        <span itemprop="jobLocation" itemscope itemtype="http://schema.org/Place">
+          <span itemprop="address" itemscope itemtype="http://schema.org/PostalAddress">
+            <meta itemprop="addressLocality" content="Orlando"><meta itemprop="addressRegion" content="FL">
+            <meta itemprop="postalCode" content="32827"><meta itemprop="addressCountry" content="US">
+          </span>
+          <span itemprop="address" itemscope itemtype="http://schema.org/PostalAddress">
+            <meta itemprop="addressLocality" content="Salt Lake City"><meta itemprop="addressRegion" content="UT">
+            <meta itemprop="postalCode" content="84121"><meta itemprop="addressCountry" content="US">
+          </span>
+        </span>
+        <meta itemprop="datePosted" content="Mon Dec 14 00:00:00 UTC 2026">
+        <meta itemprop="validThrough" content="Sun Jan 10 05:00:00 UTC 2027">
+        <meta itemprop="hiringOrganization" content="JetBlue Airways Corporation">
+        <span itemprop="industry">Engineering, Technology</span>
+        <div itemprop="description"><p>Job description text long enough.</p></div>
+      </div></body></html>`;
+    const posting = { id: "1", listing: { id: "1", url: "https://careers.jetblue.com/job/x/1/" } };
+    const detail = await successfactors.detail?.(src, posting, textCtx(html).ctx);
+    const job = successfactors.map({ ...posting, detail }, src);
+    expect(job.locations.map((l) => l.text)).toEqual(["Orlando, FL, US", "Salt Lake City, UT, US"]);
+    expect(job.postedAt).toBe("2026-12-14T00:00:00.000Z");
+    expect(job.expiresAt).toBe("2027-01-10T05:00:00.000Z");
+    expect(job.extras).toMatchObject({
+      industry: "Engineering, Technology",
+      locationDetails: [
+        { location: "Orlando, FL, US", postalCode: "32827" },
+        { location: "Salt Lake City, UT, US", postalCode: "84121" },
+      ],
+    });
+  });
+
   it("treats a page without the posting as gone", async () => {
     const posting = { id: "1", listing: { url: "https://careers.jetblue.com/job/x/1/" } };
     const { ctx } = textCtx("<html><body>not found</body></html>");

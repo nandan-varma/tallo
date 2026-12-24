@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { CollectContext, Json, RawPosting } from "@tallo/contracts";
+import { obj } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
 import { breezy, gem, PostingGone, pinpoint, rippling, SchemaError } from "../src/index.ts";
 import { drain, fakeCtx, fixture, source } from "./helpers.ts";
@@ -97,7 +98,14 @@ describe("rippling", () => {
       { text: "Remote (United States)" },
     ]);
     expect(mapped.extras).toEqual({
+      companyName: "Rippling",
       departmentTree: ["Customer Success", "Technical Account Management"],
+      baseDepartment: "Customer Success",
+      employmentTypeLabel: "SALARIED_FT",
+      payRangeDetails: [
+        { location: "US Tier 2", isRemote: false },
+        { location: "US Tier 3", isRemote: false },
+      ],
     });
   });
 
@@ -292,6 +300,36 @@ describe("breezy", () => {
       ctxFor("<html></html>"),
     );
     expect(breezy.map({ id: "36028fb8ea4f", listing, detail }, src).compensation).toEqual([]);
+  });
+
+  it("maps structured street addresses, coordinates and postal codes from the feed", () => {
+    const listing = {
+      ...(feed[0] as Record<string, Json>),
+      locations: [],
+      location: {
+        ...obj(obj(feed[0]).location),
+        streetAddress: {
+          location: "270 Lafayette St, New York, NY 10012, USA",
+          lat: 40.7238449,
+          lng: -73.9965201,
+          components: [
+            { long_name: "New York", short_name: "NY", types: ["administrative_area_level_1"] },
+            { long_name: "10012", short_name: "10012", types: ["postal_code"] },
+          ],
+        },
+      },
+    };
+    const job = breezy.map({ id: "36028fb8ea4f", listing }, src);
+    expect(job.extras.locationDetails).toEqual([
+      {
+        location: "Beverly Hills, CA",
+        regionCode: "CA",
+        streetAddress: "270 Lafayette St, New York, NY 10012, USA",
+        postalCode: "10012",
+        latitude: 40.7238449,
+        longitude: -73.9965201,
+      },
+    ]);
   });
 
   it("treats a posting page that no longer exists (404) as gone, and other failures as failures", async () => {

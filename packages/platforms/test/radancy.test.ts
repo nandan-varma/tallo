@@ -140,6 +140,14 @@ describe("radancy", () => {
     expect(job.locations[0]).toMatchObject({ city: "ALAMEDA", region: "CA" });
     expect(job.locations[0]?.countryCode).toBeUndefined();
     expect(job.applyUrl).toContain("brassring.com");
+    expect(job.description).toContain("Bachelor");
+    expect(job.extras.locationDetails).toEqual([
+      {
+        location: "ALAMEDA, CA",
+        streetAddress: "2300 OTIS DR",
+        postalCode: "94501",
+      },
+    ]);
   });
 
   describe("search listing", () => {

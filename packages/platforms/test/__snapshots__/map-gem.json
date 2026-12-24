@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "jobs": [
     {
       "postingId": "x",
@@ -21,7 +21,9 @@
       "compensation": [],
       "experience": [],
       "extras": {
-        "locationType": "remote"
+        "locationType": "remote",
+        "createdAt": "2026-07-02T01:51:38.840Z",
+        "offices": ["USA"]
       }
     }
   ]

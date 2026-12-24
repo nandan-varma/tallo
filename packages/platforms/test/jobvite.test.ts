@@ -24,6 +24,21 @@ describe("jobvite", () => {
     expect(job.extras).toMatchObject({ region: "APJ", category: "Sales" });
     expect(jobvite.map(items[0]!, src).extras.parentId).toBe("o3J1Afw7");
   });
+  it("keeps array regions and maps business unit and start date", async () => {
+    const xml =
+      "<result><job><id>a1</id><title>Cook</title><region>APJ</region><region>India/Pune</region>" +
+      "<business_x0020_unit>R&amp;D</business_x0020_unit><start_x0020_date>2027-01-04</start_x0020_date>" +
+      "<agency_x0020_access></agency_x0020_access><hiring_x0020_manager>Jane Doe</hiring_x0020_manager></job></result>";
+    const { items } = await drain(jobvite.list(src, textCtx(xml).ctx));
+    const job = jobvite.map(items[0]!, src);
+    expect(job.extras).toMatchObject({
+      region: ["APJ", "India/Pune"],
+      businessUnit: "R&D",
+      startDate: "2027-01-04",
+    });
+    expect(job.extras).not.toHaveProperty("hiringManager");
+  });
+
   it("handles a feed with a single job and does not guess an invalid date", async () => {
     const xml =
       "<result><job><id>a1</id><title>Cook</title><category>Kitchen</category><date>2/30/2026</date></job></result>";

@@ -1,5 +1,5 @@
 import type { Json, JsonObject, Platform, RawPosting, SourceConfig } from "@tallo/contracts";
-import { obj, str } from "@tallo/contracts";
+import { arr, obj, str } from "@tallo/contracts";
 import { parse } from "node-html-parser";
 import {
   captureGroups,
@@ -55,17 +55,29 @@ function parseJobPage(html: string, origin: string): JsonObject {
       properties[key] = value;
   }
   const apply = posting.querySelector("a.apply")?.getAttribute("href");
+  const addresses = posting.querySelectorAll('[itemprop="address"]').map((address) => ({
+    city:
+      stated(address.querySelector('meta[itemprop="addressLocality"]')?.getAttribute("content")) ??
+      null,
+    region:
+      stated(address.querySelector('meta[itemprop="addressRegion"]')?.getAttribute("content")) ??
+      null,
+    postalCode:
+      stated(address.querySelector('meta[itemprop="postalCode"]')?.getAttribute("content")) ?? null,
+    country:
+      stated(address.querySelector('meta[itemprop="addressCountry"]')?.getAttribute("content")) ??
+      null,
+  }));
   return {
     title: stated(posting.querySelector('[itemprop="title"]')?.text.trim()) ?? null,
     descriptionHtml: posting.querySelector('[itemprop="description"]')?.innerHTML ?? null,
     datePosted: meta("datePosted") ?? null,
+    validThrough: meta("validThrough") ?? null,
     organization: meta("hiringOrganization") ?? null,
-    address: {
-      city: meta("addressLocality") ?? null,
-      region: meta("addressRegion") ?? null,
-      postalCode: meta("postalCode") ?? null,
-      country: meta("addressCountry") ?? null,
-    },
+    industry:
+      stated(posting.querySelector('[itemprop="industry"]')?.text.replace(/\s+/g, " ").trim()) ??
+      null,
+    addresses,
     applyUrl: apply ? new URL(apply, origin).href : null,
     properties,
   };
@@ -133,7 +145,7 @@ export const requestHosts = (source: SourceConfig): string[] => [source.key];
 
 export const successfactors: Platform = {
   id: "successfactors",
-  version: 2,
+  version: 3,
   hosts: HOSTS,
   validate(source) {
     if (!HOSTS.includes(source.key))
@@ -166,38 +178,59 @@ export const successfactors: Platform = {
 
   map({ id: postingId, listing, detail }) {
     const page = lookup(detail);
-    const address = lookup(page("address"));
-    const properties = lookup(page("properties"));
+    const rawProperties = obj(page("properties"));
+    const properties = lookup(rawProperties);
+    const copiedProperties: JsonObject = {};
+    for (const key of Object.keys(rawProperties)) {
+      const value = rawProperties[key];
+      if (value !== undefined && value !== null) copiedProperties[key] = value;
+    }
     const postedAt = isoDate(page("datePosted"));
+    const validThrough = isoDate(page("validThrough"));
     const extras: JsonObject = {};
     const put = (key: string, value: Json | undefined) => {
       if (value !== undefined) extras[key] = value;
     };
     put("organization", stated(page("organization")));
-    put("properties", page("properties") as Json | undefined);
+    put("industry", stated(page("industry")));
+    if (Object.keys(copiedProperties).length) put("properties", copiedProperties);
     if (postedAt === undefined) put("datePosted", stated(page("datePosted")));
-    const [city, region, country] = [
-      stated(address("city")),
-      stated(address("region")),
-      stated(address("country")),
-    ];
+    if (validThrough === undefined) put("validThrough", stated(page("validThrough")));
+    const locationDetails: Json[] = [];
+    const places = arr(page("addresses")).map((value) => {
+      const address = obj(value);
+      const [city, region, country, postalCode] = [
+        stated(address.city),
+        stated(address.region),
+        stated(address.country),
+        stated(address.postalCode),
+      ];
+      const text = [city, region, country].filter(Boolean).join(", ");
+      if (postalCode) {
+        locationDetails.push({
+          ...(text ? { location: text } : {}),
+          postalCode,
+        });
+      }
+      return { text, hints: { city, region, country } };
+    });
+    if (locationDetails.length) put("locationDetails", locationDetails);
     return {
       postingId,
       title: str(page("title")) ?? "",
       url: str(lookup(listing)("url")),
       applyUrl: str(page("applyUrl")),
       description: describe(page("descriptionHtml")),
-      locations: locations([
-        {
-          text: [city, region, country].filter(Boolean).join(", "),
-          hints: { city, region, country },
-        },
-      ]),
+      locations: locations(places),
       department: stated(properties("department")),
       postedAt,
+      expiresAt: validThrough,
       compensation: [],
       experience: [],
       extras,
     };
   },
 };
+
+/** Source fields intentionally ignored: the listing id duplicates postingId. */
+export const IGNORED_FIELDS = ["listing.id"];

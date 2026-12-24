@@ -1,4 +1,4 @@
-import type { Platform, WorkMode } from "@tallo/contracts";
+import type { Json, Platform, WorkMode } from "@tallo/contracts";
 import { arr, id, obj, str } from "@tallo/contracts";
 import { COMMON_WORK_MODES, describe, locations, requireKey, rows, workModeOf } from "../kit.ts";
 
@@ -9,7 +9,7 @@ export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
 
 export const gem: Platform = {
   id: "gem",
-  version: 2,
+  version: 3,
   hosts: ["api.gem.com"],
   // Board names are the company's own vanity path; one (`-joinforage`) starts with a hyphen.
   validate: (source) => requireKey(source, /^[\w.-]+$/),
@@ -27,11 +27,20 @@ export const gem: Platform = {
   map({ id: postingId, listing }) {
     const j = obj(listing);
     const departments = arr(j.departments).flatMap((d) => str(obj(d).name) ?? []);
+    const offices = arr(j.offices).flatMap((o) => str(obj(o).name) ?? []);
+    const content = describe(j.content);
+    const contentPlain = str(j.content_plain);
+    const createdAt = str(j.created_at);
+    const extras: Record<string, Json> = {};
+    if (departments.length > 1) extras.departments = departments;
+    if (str(j.location_type)) extras.locationType = str(j.location_type) as string;
+    if (createdAt) extras.createdAt = createdAt;
+    if (offices.length) extras.offices = offices;
     return {
       postingId,
       title: str(j.title) ?? "",
       url: str(j.absolute_url),
-      description: describe(j.content) || str(j.content_plain) || "",
+      description: content || contentPlain || "",
       locations: locations([
         { text: obj(j.location).name },
         ...arr(j.offices).map((o) => ({ text: obj(obj(o).location).name })),
@@ -44,10 +53,21 @@ export const gem: Platform = {
       updatedAt: str(j.updated_at),
       compensation: [],
       experience: [],
-      extras: {
-        ...(departments.length > 1 ? { departments } : {}),
-        ...(str(j.location_type) ? { locationType: str(j.location_type) } : {}),
-      },
+      extras,
     };
   },
 };
+
+/** Source fields intentionally ignored: internal/numeric ids and hierarchy ids. */
+export const IGNORED_FIELDS = [
+  "listing.id",
+  "listing.internal_job_id",
+  "listing.departments[].id",
+  "listing.departments[].parent_id",
+  "listing.departments[].child_ids*",
+  "listing.offices[].id",
+  "listing.offices[].parent_id",
+  "listing.offices[].parent_office_external_id",
+  "listing.offices[].child_ids*",
+  "listing.offices[].child_office_external_ids*",
+];

@@ -31,7 +31,7 @@ export const requestHosts = (source: SourceConfig): string[] => [`${source.key}.
 
 export const pinpoint: Platform = {
   id: "pinpoint",
-  version: 3,
+  version: 4,
   hosts: ["*.pinpointhq.com"],
   validate: (source) => requireKey(source, /^[a-z0-9][a-z0-9-]*$/),
 
@@ -49,8 +49,8 @@ export const pinpoint: Platform = {
     const loc = obj(j.location);
     const html = SECTIONS.flatMap((key) => {
       const body = str(j[key]);
-      if (!body) return [];
       const header = str(j[`${key}_header`]);
+      if (!body) return [];
       return [`${header ? `<h3>${htmlText(header)}</h3>` : ""}${body}`];
     });
     const min = num(j.compensation_minimum);
@@ -70,6 +70,11 @@ export const pinpoint: Platform = {
           ]
         : [];
     const group = obj(job.structure_custom_group_one);
+    const employmentCode = str(j.employment_type);
+    const employmentText = str(j.employment_type_text);
+    const workplaceText = str(j.workplace_type_text);
+    const streetAddress = str(loc.street_address);
+    const postalCode = str(loc.postal_code);
     return {
       postingId,
       title: str(j.title) ?? "",
@@ -84,7 +89,7 @@ export const pinpoint: Platform = {
       workMode: workModeOf(j.workplace_type, WORK_MODES),
       department: str(obj(job.department).name),
       team: str(obj(job.division).name),
-      employmentType: str(j.employment_type_text) ?? str(j.employment_type),
+      employmentType: employmentText ?? employmentCode,
       requisitionId: str(job.requisition_id),
       expiresAt: str(j.deadline_at),
       compensation,
@@ -94,7 +99,31 @@ export const pinpoint: Platform = {
         ...(str(group.title) ? { customGroupTitle: str(group.title) } : {}),
         ...(str(j.reporting_to) ? { reportingTo: str(j.reporting_to) } : {}),
         ...(str(j.workplace_type) ? { workplaceType: str(j.workplace_type) } : {}),
+        ...(workplaceText ? { workplaceTypeText: workplaceText } : {}),
+        ...(employmentCode ? { employmentTypeCode: employmentCode } : {}),
+        ...(streetAddress || postalCode
+          ? {
+              locationDetails: [
+                {
+                  ...(str(loc.name) ? { location: str(loc.name) } : {}),
+                  ...(streetAddress ? { streetAddress } : {}),
+                  ...(postalCode ? { postalCode } : {}),
+                },
+              ],
+            }
+          : {}),
       },
     };
   },
 };
+
+/** Source fields intentionally ignored: internal ids and the path duplicate of the stored URL. */
+export const IGNORED_FIELDS = [
+  "listing.id",
+  "listing.path",
+  "listing.job.id",
+  "listing.job.department.id",
+  "listing.job.division.id",
+  "listing.job.structure_custom_group_one.id",
+  "listing.location.id",
+];

@@ -74,7 +74,22 @@ describe("teamtailor", () => {
       "Preston, Australia",
       "Sydney, Australia",
     ]);
-    expect(multi.extras).toEqual({});
+    expect(multi.extras).toEqual({
+      locationDetails: [
+        { location: "Gurugram, India", streetAddress: "468-469", postalCode: "122016" },
+        {
+          location: "Singapore, Singapore",
+          streetAddress: "51 Changi Business Park Central 2",
+          postalCode: "486066",
+        },
+        { location: "Preston, Australia", streetAddress: "79 Chifley Dr", postalCode: "3072" },
+        {
+          location: "Sydney, Australia",
+          streetAddress: "Mayfair Platinum",
+          postalCode: "2000",
+        },
+      ],
+    });
   });
   it("follows offset while answers are full, then stops on a short one", async () => {
     const page = (from: number, n: number) =>

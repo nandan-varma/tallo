@@ -2,9 +2,12 @@ import type { Json, JsonObject, Platform, RawPosting, SourceConfig } from "@tall
 import { arr, obj, str } from "@tallo/contracts";
 import { parse } from "node-html-parser";
 import {
+  applicantRegions,
   definedOnly,
   describe,
+  htmlFragments,
   jobPostingLd,
+  jsonLdMoney,
   locations,
   lookup,
   PostingGone,
@@ -84,7 +87,7 @@ export const requestHosts = (source: SourceConfig): string[] => [source.key];
 
 export const phenom: Platform = {
   id: "phenom",
-  version: 1,
+  version: 2,
   hosts: HOSTS,
   validate(source) {
     if (!HOSTS.includes(source.key))
@@ -154,43 +157,151 @@ export const phenom: Platform = {
     const ld = lookup(lookup(detail)("jsonLd"));
     const places = strings(row("multi_location"));
     const single = places.length <= 1;
+    const city = stated(row("city"));
+    const region = stated(row("state"));
+    const country = stated(row("country"));
     const types = arr(ld("employmentType"))
       .map(stated)
       .filter((t): t is string => t !== undefined);
+    const rowType = stated(row("type"));
+    const rowEmploymentType = stated(row("employmentType"));
+    const postedDate = stated(row("postedDate"));
+    const ldDatePosted = stated(ld("datePosted"));
+    const rowTitle = str(row("title"));
+    const ldTitle = str(ld("title"));
+    const rowCategory = stated(row("category"));
+    const ldCategory = stated(ld("occupationalCategory"));
+    const identifier = obj(ld("identifier"));
+    const identifierValue = stated(identifier.value);
+    const reqId = stated(row("reqId")) ?? identifierValue;
+    const organization = stated(obj(ld("hiringOrganization")).name);
+    const workHours = stated(ld("workHours"));
+    const directApply = ld("directApply");
+    const jobLocationType = stated(ld("jobLocationType"));
+    const applicantLocationRequirements = applicantRegions(ld("applicantLocationRequirements"));
+    const multiCategory = strings(row("multi_category"));
+    const multiCategoryArray = arr(row("multi_category_array")).flatMap(
+      (entry) => stated(obj(entry).category) ?? [],
+    );
+    const categories = multiCategory.length ? multiCategory : multiCategoryArray;
+    const industry = stated(row("industry"));
+    const categoryRaw = stated(row("category_raw"));
+    const dateCreated = stated(row("dateCreated"));
+    const externalApply =
+      typeof row("externalApply") === "boolean" ? row("externalApply") : undefined;
+    const latitude = stated(row("latitude"));
+    const longitude = stated(row("longitude"));
+    const bonuses = stated(row("bonus"));
+    const openingPayRate = stated(row("openingPayRate"));
+    const locationDetails: Json[] = [];
+    const jobLocationsRaw = ld("jobLocation");
+    const jobLocations = Array.isArray(jobLocationsRaw)
+      ? arr(jobLocationsRaw)
+      : jobLocationsRaw
+        ? [jobLocationsRaw]
+        : [];
+    for (const entry of jobLocations) {
+      const place = obj(entry);
+      const addr = obj(place.address);
+      const locality = stated(addr.addressLocality);
+      const regionName = stated(addr.addressRegion);
+      const countryName = stated(addr.addressCountry);
+      const postalCode = stated(addr.postalCode);
+      const streetAddress = stated(addr.streetAddress);
+      if (!postalCode && !streetAddress) continue;
+      locationDetails.push({
+        ...(locality ? { city: locality } : {}),
+        ...(regionName ? { region: regionName } : {}),
+        ...(countryName ? { country: countryName } : {}),
+        ...(streetAddress ? { streetAddress } : {}),
+        ...(postalCode ? { postalCode } : {}),
+      });
+    }
+    const ldDescription = str(ld("description")) ?? "";
     // The JSON-LD description is HTML escaped once more (`&lt;p&gt;`); parsing it yields the real markup.
-    const html = parse(str(ld("description")) ?? "").text;
+    const html = parse(ldDescription).text;
+    const extraFragments = [
+      ...htmlFragments(ld("qualifications")),
+      ...htmlFragments(ld("responsibilities")),
+      ...htmlFragments(ld("skills")),
+    ];
+    const compensation = jsonLdMoney(ld("baseSalary"));
+    const locationHints = single ? { city, region, country } : {};
+    const extras = definedOnly({
+      openingPayRate,
+      bonus: bonuses,
+      contractType: rowEmploymentType,
+      schedule: rowType,
+      workHours,
+      directApply,
+      organization,
+      categories: categories.length > 1 ? categories : undefined,
+      industry,
+      categoryRaw,
+      dateCreated,
+      externalApply,
+      latitude,
+      longitude,
+      locationDetails: locationDetails.length ? locationDetails : undefined,
+      jobLocationType,
+      applicantLocationRequirements: applicantLocationRequirements.length
+        ? applicantLocationRequirements
+        : undefined,
+    });
     return {
       postingId,
-      title: str(row("title")) ?? str(ld("title")) ?? "",
+      title: rowTitle ?? ldTitle ?? "",
       url: `https://${source.key}/${pathOf(source)}/job/${encodeURIComponent(postingId)}`,
       applyUrl: stated(row("applyUrl")),
-      description: describe(html),
+      description: describe(html, ...extraFragments),
       locations: locations(
         places.map((text) => ({
           text,
-          hints: single
-            ? {
-                city: stated(row("city")),
-                region: stated(row("state")),
-                country: stated(row("country")),
-              }
-            : {},
+          hints: locationHints,
         })),
       ),
-      department: stated(row("category")),
-      employmentType: types.length > 0 ? types.join(", ") : stated(row("type")),
-      requisitionId: stated(row("reqId")),
-      postedAt: stated(row("postedDate")) ?? stated(ld("datePosted")),
-      compensation: [],
+      workMode: jobLocationType === "TELECOMMUTE" ? "remote" : undefined,
+      department: rowCategory ?? ldCategory,
+      employmentType: types.length > 0 ? types.join(", ") : rowType,
+      requisitionId: reqId,
+      postedAt: postedDate ?? ldDatePosted,
+      compensation,
       experience: [],
-      extras: definedOnly({
-        openingPayRate: stated(row("openingPayRate")),
-        bonus: stated(row("bonus")),
-        contractType: stated(row("employmentType")),
-        schedule: stated(row("type")),
-        workHours: stated(ld("workHours")),
-        directApply: ld("directApply"),
-      }),
+      extras,
     };
   },
 };
+
+/** Source fields intentionally ignored: machine-derived teasers/skills, UI/visibility flags, internal ids and duplicate location strings. */
+export const IGNORED_FIELDS = [
+  "listing.jobId",
+  "listing.jobSeqNo",
+  "listing.locale",
+  "listing.siteType",
+  "listing.visibilityType",
+  "listing.jobVisibility*",
+  "listing.isMultiLocation",
+  "listing.isMultiCategory",
+  "listing.descriptionTeaser",
+  "listing.ml_skills*",
+  "listing.ml_job_parser*",
+  "listing.badge",
+  "listing.address",
+  "listing.cityState",
+  "listing.cityStateCountry",
+  "listing.location",
+  "listing.multi_location_array*",
+  "detail.jsonLd.@context",
+  "detail.jsonLd.@type",
+  "detail.jsonLd.identifier.@type",
+  "detail.jsonLd.identifier.name",
+  "detail.jsonLd.hiringOrganization.@type",
+  "detail.jsonLd.hiringOrganization.sameAs",
+  "detail.jsonLd.hiringOrganization.url",
+  "detail.jsonLd.hiringOrganization.logo",
+  "detail.jsonLd.jobLocation*.@type",
+  "detail.jsonLd.jobLocation*.address.@type",
+  "detail.jsonLd.jobLocation*.geo*",
+  "detail.jsonLd.baseSalary*.@type",
+  "detail.jsonLd.baseSalary*.value.@type",
+];
