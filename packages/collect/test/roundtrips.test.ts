@@ -76,6 +76,23 @@ function server(opts: { conditional: boolean }) {
         }),
       };
     }),
+    syncRun: note("sync", async (runId, input) => {
+      if (input.postings) {
+        const changed = diffNow(input.postings);
+        if (changed.length) return { changed };
+        return {
+          changed,
+          finalized: await finalize(runId, {
+            ...input.finish,
+            seenIds: input.postings.map((p) => p.id),
+          }),
+        };
+      }
+      return {
+        changed: [],
+        finalized: await finalize(runId, { ...input.finish, seenIds: [] }),
+      };
+    }),
   };
   const options: EngineOptions = {
     ingest,
@@ -98,14 +115,7 @@ describe("ingest round trips per board", () => {
     const { calls, outcome } = await s.run("run-trips-0001");
     const n = s.blobs.size;
     expect(n).toBeGreaterThan(0);
-    expect(calls).toEqual([
-      "start",
-      "diff+finalize",
-      "jobs",
-      ...Array(n).fill("putJd"),
-      "jobs",
-      "finalize",
-    ]);
+    expect(calls).toEqual(["start", "sync", "jobs", ...Array(n).fill("putJd"), "jobs", "finalize"]);
     expect(outcome.changed).toBeGreaterThan(0);
     // The engine declares an empty upload set first, then the hashes it just uploaded.
     expect(s.uploadedCalls).toHaveLength(2);
@@ -118,14 +128,14 @@ describe("ingest round trips per board", () => {
     await s.run("run-trips-0001");
     s.hashes.clear(); // every fingerprint differs, every description is already stored
     const { calls } = await s.run("run-trips-0002");
-    expect(calls).toEqual(["start", "diff+finalize", "jobs", "finalize"]);
+    expect(calls).toEqual(["start", "sync", "jobs", "finalize"]);
   });
 
-  it("an unchanged listing (no 304): start, diff+finalize", async () => {
+  it("an unchanged listing (no 304): start, then one sync call", async () => {
     const combined = server({ conditional: false });
     await combined.run("run-trips-0001");
     const after = await combined.run("run-trips-0002");
-    expect(after.calls).toEqual(["start", "diff+finalize"]);
+    expect(after.calls).toEqual(["start", "sync"]);
     expect(after.outcome).toMatchObject({
       listingComplete: true,
       detailsComplete: true,
@@ -135,11 +145,11 @@ describe("ingest round trips per board", () => {
     expect(after.outcome.seenIds.length).toBeGreaterThan(0);
   });
 
-  it("a 304 board: start, finalize", async () => {
+  it("a 304 board: start, then one sync call", async () => {
     const s = server({ conditional: true });
     await s.run("run-trips-0001");
     const { calls, outcome } = await s.run("run-trips-0002");
-    expect(calls).toEqual(["start", "finalize"]);
+    expect(calls).toEqual(["start", "sync"]);
     expect(outcome).toMatchObject({ notModified: true, listingComplete: true });
   });
 });

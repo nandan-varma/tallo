@@ -23,12 +23,12 @@ describe("nextDueAt", () => {
       neverListed: false,
     };
     expect(nextDueAt({ ...complete, tier: "hot" })).toBe(t0 + DAY);
-    expect(nextDueAt({ ...complete, tier: "normal" })).toBe(t0 + 7 * DAY);
-    expect(nextDueAt({ ...complete, tier: "rare" })).toBe(t0 + 7 * DAY);
+    expect(nextDueAt({ ...complete, tier: "normal" })).toBe(t0 + DAY);
+    expect(nextDueAt({ ...complete, tier: "rare" })).toBe(t0 + DAY);
   });
 
   it("a complete run ignores earlier failures: the back-off is over", () => {
-    expect(nextDueAt({ ...failed(5), outcome: "complete", failures: 0 })).toBe(t0 + 7 * DAY);
+    expect(nextDueAt({ ...failed(5), outcome: "complete", failures: 0 })).toBe(t0 + DAY);
   });
 
   it("a dead board waits thirty days, whatever its tier", () => {

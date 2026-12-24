@@ -159,6 +159,22 @@ export function createApi(
       client
         .post(`v1/runs/${runId}/diff-or-finish`, { json: { postings, finish } })
         .json<{ changed: string[]; finalized?: FinalizeResult }>(),
+    /**
+     * Diff a started run and, when nothing changed (or when `postings` is absent: a 304 or a failed
+     * listing), finalize it in the same call. A changed board answers its changed ids.
+     */
+    syncRun: (
+      runId: string,
+      input: { finish: Omit<Finalize, "seenIds">; postings?: { id: string; hash: string }[] },
+    ) =>
+      client
+        .post(`v1/runs/${runId}/sync`, {
+          json: {
+            finish: input.finish,
+            ...(input.postings === undefined ? {} : { postings: input.postings }),
+          },
+        })
+        .json<{ changed: string[]; finalized?: FinalizeResult }>(),
     /** The server caps a check at 1000 hashes, so ask in chunks. */
     missingBlobs: async (hashes: string[]) => {
       const missing: string[] = [];

@@ -186,6 +186,23 @@ export class FakeIngest implements Ingest {
     return { changed: [], finalized };
   }
 
+  async syncRun(
+    runId: string,
+    input: { finish: Omit<Finalize, "seenIds">; postings?: { id: string; hash: string }[] },
+  ): Promise<{ changed: string[]; finalized?: FinalizeResult }> {
+    if (input.postings) {
+      const changed = this.changed(runId, input.postings);
+      if (changed.length > 0) return { changed };
+      const finalized = await this.finalize(runId, {
+        ...input.finish,
+        seenIds: input.postings.map((p) => p.id),
+      });
+      return { changed: [], finalized };
+    }
+    const finalized = await this.finalize(runId, { ...input.finish, seenIds: [] });
+    return { changed: [], finalized };
+  }
+
   async missingBlobs(hashes: string[]): Promise<string[]> {
     return hashes.filter((hash) => !this.blobs.has(hash));
   }

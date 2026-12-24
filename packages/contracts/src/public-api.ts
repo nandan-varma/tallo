@@ -74,7 +74,7 @@ export const DISCOVERY_MAX_RESULTS = 50;
 export const DISCOVERY_MIN_PREFIX = 1;
 export const DISCOVERY_MAX_PREFIX = 40;
 
-/** Search answers depend only on the query and the catalog's last refresh: cache them for an hour at the edge: boards are re-collected weekly, so a longer edge cache costs no freshness a reader can see. */
+/** Search answers depend only on the query and the catalog's last refresh: cache them for an hour at the edge: boards are re-collected daily, so a longer edge cache costs no freshness a reader can see. */
 export const SEARCH_CACHE_CONTROL = "public, max-age=60, s-maxage=3600";
 /** A posting changes rarely: cache its facts and description for six hours at the edge. */
 export const JOB_CACHE_CONTROL = "public, max-age=300, s-maxage=21600";

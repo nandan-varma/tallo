@@ -50,10 +50,11 @@ writing through the HTTP ingest protocol below; the Mac collects everything. The
 keeps working. It is not the primary path and may become it later; `schedules_enabled` switches it off
 (`infra/aws/README.md`). The Cloudflare cloud collector in `apps/api/src/collect.ts` is supported and tested but
 switched off by default (`COLLECT_ENABLED=0`); its `*/5` cron is deployed only while the switch is on.
-- **Schedule (D1)**: `sources.next_due_at` (epoch seconds) and `sources.tier` (`hot`, `normal`, `rare`). Every board is
-  collected once a week (`normal`, `rare`). Boards in `sources/hot.json` are `hot` and collected daily. A seen-dead board
-  waits 30 days. A failed or partial run backs off 1h, 3h, 6h, then 24h for each further failure in a row
-  (`sources.failure_count`; a complete run resets it), so a transient failure does not cost a week and a board that
+- **Schedule (D1)**: `sources.next_due_at` (epoch seconds) and `sources.tier` (`hot`, `normal`, `rare`). Every active
+  board is collected daily (`normal`, `hot`, and legacy stored `rare` rows all have the one-day interval). Boards in
+  `sources/hot.json` keep the `hot` label (status grouping; a board that becomes hot is made due now on registration).
+  A seen-dead board waits 30 days. A failed or partial run backs off 1h, 3h, 6h, then 24h for each further failure in a
+  row (`sources.failure_count`; a complete run resets it), so a transient failure does not cost a day and a board that
   always fails costs one request a day. A board that has never listed anything waits 30 days after ten failures, and
   stays active. The policy is one pure function (`packages/contracts/src/schedule.ts`).
 - **Claim (Cloudflare collector, supported and off by default; cron every 5 minutes, deployed only while COLLECT_ENABLED is `"1"`)**: one statement moves up to `COLLECT_BATCH` (default 40) due boards' `next_due_at`
@@ -99,9 +100,16 @@ is reaped as partial (nothing closes). Such a board is collected by the Mac runn
 
 ## Ingest protocol (runner → API)
 
-1. `POST /v1/runs` start (idempotent on `runId`; one running run per source, stale after 2h).
-2. List, then `POST /v1/runs/:id/diff` with `{id, sourceHash}` for every listed posting. `sourceHash` =
-   sha256(fingerprint + platform version). Server answers which are new/changed.
+1. `POST /v1/runs` start (idempotent on `runId`; creates the running run row, busy 409, lease and reaper intact) returns
+   the server's current stored validator. List with `If-None-Match` from that validator (versioned by platform +
+   prepare version), then `POST /v1/runs/:id/sync` with `{finish, postings?}`. It diffs `postings` (each
+   `{id, sourceHash}`; `sourceHash` = sha256(fingerprint + platform version)) and, when nothing changed (or when
+   `postings` is absent: a 304 or a failed listing), also finalizes in the same request, answering
+   `{changed: [], finalized}`. A changed board answers `{changed}`; the caller finishes it with `applyJobs` and
+   `finalize`. A no-change board is 2 Worker requests and 10 D1 rows written including indexes (running run row 5 +
+   source update 1 at start; source update 3 + run update 1 at finish); listings over 50,000 postings use
+   `POST /v1/runs/:id/diff` instead of `sync`.
+2. `POST /v1/runs/:id/diff` (large listings only) answers which postings are new/changed.
 3. Detail + map + `prepareJob` for changed postings only (Worker CPU).
 4. `POST /v1/runs/:id/jobs` in batches of ≤200 (`jobsBatchSchema` in `packages/contracts/src/ingest.ts`; the
    engine sends 100) with `uploaded: []` first. The server trusts descriptions referenced by any job row whose
@@ -115,13 +123,11 @@ is reaped as partial (nothing closes). Such a board is collected by the Mac runn
    stays for other callers; the engine no longer uses it.
 5. `POST /v1/runs/:id/finalize` with every listed id and completeness flags. Server applies closure.
 
-**One call for an unchanged board.** `POST /v1/runs/:id/diff-or-finish` takes `{postings, finish}`: `finish` is the
-finalize body (without `seenIds`) the run would send if nothing changed. The server diffs; if the diff is empty it
-runs the ordinary `finalize` with `seenIds` = the diffed ids and answers `{changed: [], finalized}`; otherwise it
-answers `{changed}` and the run stays open. Same closure rules, same idempotence on `runId` (a replay finds the run
-finished and returns its result). `diff` and `finalize` remain.
-A 304 board costs two calls (start, finalize): start must come first because it returns the validator the listing
-request needs.
+The `diff-or-finish` (diff, then finalize when nothing changed) and `finalize` endpoints remain for old clients.
+`sync` keeps the same closure rules, idempotence on `runId` (a replay finds the finished run and returns its result),
+`progressed`/`continueWindow` scheduling and `applied`/`progressed` result fields; a 304 board and an unchanged listing
+both cost the start call plus one sync call. Deploy the API before the runner and AWS Lambdas: new clients need
+`/v1/runs/:id/sync` (an old API returns 404), while old clients keep using the older endpoints against the new API.
 
 Runs are recorded (`runs` table: runner id, collector version, counts, issues) so it is always clear
 what ran where and when. Failures finalize the run as `partial`; nothing is inferred from them.

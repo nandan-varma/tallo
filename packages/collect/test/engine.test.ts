@@ -65,6 +65,23 @@ function fakeIngest(over: Partial<Ingest> = {}) {
             }),
           };
     },
+    async syncRun(runId, input) {
+      if (input.postings) {
+        const changed = await this.diff(runId, input.postings);
+        if (changed.length) return { changed };
+        return {
+          changed,
+          finalized: await this.finalize(runId, {
+            ...input.finish,
+            seenIds: input.postings.map((p) => p.id),
+          }),
+        };
+      }
+      return {
+        changed: [],
+        finalized: await this.finalize(runId, { ...input.finish, seenIds: [] }),
+      };
+    },
     diff: async (_runId, postings) => postings.map((p) => p.id),
     missingBlobs: async (hashes) => hashes.filter((h) => !blobs.has(h)),
     putJd: async (hash) => void blobs.add(hash),

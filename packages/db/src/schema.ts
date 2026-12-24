@@ -41,7 +41,7 @@ export const sources = sqliteTable(
       .default("active"),
     /** Epoch second the board is next due (0: due now). The cron claims due boards by moving this forward (a lease). */
     nextDueAt: integer("next_due_at").notNull().default(0),
-    /** Collection frequency class, from the reviewed hot list. See contracts `schedule.ts`. */
+    /** Priority label from the reviewed hot list (every tier is collected daily). See contracts `schedule.ts`. */
     tier: text({ enum: TIERS }).notNull().default("rare"),
   },
   (t) => [

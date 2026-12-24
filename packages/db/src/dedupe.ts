@@ -27,7 +27,8 @@ export async function regroupSource(
       and(
         eq(jobs.sourceId, sourceId),
         isNotNull(jobs.dedupeKey),
-        recovered ? undefined : gte(jobs.updatedAt, now - DEDUPE_WINDOW),
+        // A recovered source regroups its open rows; closed rows no longer take part in a group.
+        recovered ? isNull(jobs.closedAt) : gte(jobs.updatedAt, now - DEDUPE_WINDOW),
       ),
     );
   const keys = rows.flatMap((r) => (r.key === null ? [] : [r.key]));
@@ -35,7 +36,7 @@ export async function regroupSource(
 }
 
 /** A rebuild regroups every key touched within this window (also the look-back before the first cursor). */
-const DEDUPE_WINDOW = 3 * 60 * 60;
+export const DEDUPE_WINDOW = 3 * 60 * 60;
 /**
  * Overlap between incremental passes. Each pass must reach back past the previous pass's end by more than the
  * time a write takes between stamping and committing, and the time a pass takes to run. Thirty minutes is far
@@ -364,21 +365,33 @@ async function incrementalPage(db: Db, cursor: IncrementalCursor, limit: number)
 export async function regroup(db: Db, keys: string[], staleBefore: number): Promise<number> {
   let changed = 0;
   for (const part of chunks(keys, KEY_CHUNK)) {
+    // No per-row join to sources and no ORDER BY: the group key only needs each row's source freshness, which
+    // is one small lookup per distinct source, and the canonical (lowest id) is chosen in memory. This halves the
+    // rows read on the hottest ingest query (one index seek per key instead of a job row plus a source row).
     const rows = await db
       .select({
         id: jobs.id,
         key: jobs.dedupeKey,
         dupOf: jobs.dupOf,
-        stale: sql<number>`coalesce(${sources.lastListedAt}, 0) < ${staleBefore}`,
+        sourceId: jobs.sourceId,
       })
       .from(jobs)
-      .leftJoin(sources, eq(sources.id, jobs.sourceId))
-      .where(and(isNull(jobs.closedAt), sql`${jobs.dedupeKey} IN ${jsonIds(part)}`))
-      .orderBy(jobs.id);
+      .where(and(isNull(jobs.closedAt), sql`${jobs.dedupeKey} IN ${jsonIds(part)}`));
+    const fresh = new Map<string, number>();
+    const sourceIds = [...new Set(rows.map((row) => row.sourceId))];
+    if (sourceIds.length > 0) {
+      const sourceRows = await db
+        .select({ id: sources.id, lastListedAt: sources.lastListedAt })
+        .from(sources)
+        .where(sql`${sources.id} IN ${jsonIds(sourceIds)}`);
+      for (const row of sourceRows) fresh.set(row.id, row.lastListedAt ?? 0);
+    }
 
     const groups = new Map<string, typeof rows>();
     for (const row of rows) {
-      const groupKey = `${row.key}|${row.stale}`;
+      if (row.key === null) continue;
+      const stale = (fresh.get(row.sourceId) ?? 0) < staleBefore;
+      const groupKey = `${row.key}|${stale}`;
       const members = groups.get(groupKey) ?? [];
       members.push(row);
       groups.set(groupKey, members);
@@ -387,10 +400,11 @@ export async function regroup(db: Db, keys: string[], staleBefore: number): Prom
     const statements: BatchItem<"sqlite">[] = [];
     const unlink: number[] = [];
     for (const members of groups.values()) {
-      const [canonical, ...others] = members;
-      if (!canonical) continue;
+      const canonical = members.reduce((min, row) => (row.id < min.id ? row : min));
       if (canonical.dupOf !== null) unlink.push(canonical.id);
-      const attach = others.filter((m) => m.dupOf !== canonical.id).map((m) => m.id);
+      const attach = members
+        .filter((m) => m.id !== canonical.id && m.dupOf !== canonical.id)
+        .map((m) => m.id);
       if (attach.length > 0) {
         changed += attach.length;
         statements.push(

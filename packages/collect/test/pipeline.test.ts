@@ -60,6 +60,23 @@ function ingestFor(events: string[], over: Partial<Ingest> = {}) {
             }),
           };
     },
+    async syncRun(runId, input) {
+      if (input.postings) {
+        const changed = await this.diff(runId, input.postings);
+        if (changed.length) return { changed };
+        return {
+          changed,
+          finalized: await this.finalize(runId, {
+            ...input.finish,
+            seenIds: input.postings.map((p) => p.id),
+          }),
+        };
+      }
+      return {
+        changed: [],
+        finalized: await this.finalize(runId, { ...input.finish, seenIds: [] }),
+      };
+    },
     diff: async (_r, postings) => postings.map((p) => p.id),
     missingBlobs: async (hashes) => hashes,
     putJd: async () => undefined,

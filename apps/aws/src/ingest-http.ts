@@ -110,6 +110,15 @@ export function createHttpIngest(options: HttpIngestOptions): Ingest {
         { postings, finish },
       ),
 
+    syncRun: (
+      runId: string,
+      input: { finish: Omit<Finalize, "seenIds">; postings?: { id: string; hash: string }[] },
+    ) =>
+      json<{ changed: string[]; finalized?: FinalizeResult }>("POST", `v1/runs/${runId}/sync`, {
+        finish: input.finish,
+        ...(input.postings === undefined ? {} : { postings: input.postings }),
+      }),
+
     missingBlobs: async (hashes: string[]) => {
       const missing: string[] = [];
       for (let i = 0; i < hashes.length; i += 500) {

@@ -473,9 +473,9 @@ describe("registerSources", () => {
 });
 
 describe("finalize sets the next due time", () => {
-  it("a complete run is due again after its tier's interval", async () => {
+  it("every board is due again the next day, hot or normal", async () => {
     await startAndFinish(config("a"), "run-a-0000001", { finishedAt: T });
-    expect((await dueOf("greenhouse:a")).nextDueAt).toBe(T + 7 * DAY);
+    expect((await dueOf("greenhouse:a")).nextDueAt).toBe(T + DAY);
     await startAndFinish(config("d", "Hot Co"), "run-d-0000001", { finishedAt: T });
     expect((await dueOf("greenhouse:d")).nextDueAt).toBe(T + DAY);
   });
@@ -499,12 +499,12 @@ describe("finalize sets the next due time", () => {
     expect((await rowOf("greenhouse:a")).failureCount).toBe(5);
   });
 
-  it("a complete run resets the failure count and returns to the tier interval", async () => {
+  it("a complete run resets the failure count and returns to the daily interval", async () => {
     await startAndFinish(config("a"), "run-a-rs0001", { listingComplete: false, finishedAt: T });
     await startAndFinish(config("a"), "run-a-rs0002", { listingComplete: false, finishedAt: T });
     await startAndFinish(config("a"), "run-a-rs0003", { finishedAt: T });
     expect(await rowOf("greenhouse:a")).toMatchObject({ failureCount: 0, status: "active" });
-    expect((await dueOf("greenhouse:a")).nextDueAt).toBe(T + 7 * DAY);
+    expect((await dueOf("greenhouse:a")).nextDueAt).toBe(T + DAY);
   });
 
   it("a board that never listed anything is checked every 30 days after ten failures, and stays active", async () => {
