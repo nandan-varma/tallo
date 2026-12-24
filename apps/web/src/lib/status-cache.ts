@@ -34,7 +34,10 @@ export async function serveStatusPage(
 ): Promise<Response> {
   if (!cache) return next();
   const request = new Request(KEY);
-  const hit = await cache.match(request).catch(() => undefined);
+  const hit = await cache.match(request).catch((error: unknown) => {
+    console.error("status cache read failed", error);
+    return undefined;
+  });
   if (hit) return visitorResponse(hit);
   const response = await next();
   if (response.ok && response.headers.get("cache-control")?.startsWith("public")) {
@@ -46,7 +49,9 @@ export async function serveStatusPage(
       statusText: clone.statusText,
       headers,
     });
-    await cache.put(request, stored).catch(() => undefined);
+    await cache
+      .put(request, stored)
+      .catch((error: unknown) => console.error("status cache write failed", error));
   }
   return response;
 }
