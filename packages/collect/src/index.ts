@@ -2,6 +2,7 @@
 export * from "./cpu.ts";
 export * from "./engine.ts";
 export * from "./gate.ts";
+export * from "./ingest-http.ts";
 export * from "./messages.ts";
 export * from "./policy.ts";
 export * from "./timings.ts";

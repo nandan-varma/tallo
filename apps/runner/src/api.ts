@@ -1,13 +1,5 @@
-import type {
-  CreateRun,
-  Finalize,
-  FinalizeResult,
-  JobFacts,
-  RetireResult,
-  SourceConfig,
-  StartedRun,
-} from "@tallo/contracts";
-import { applyResultSchema, JD_BATCH_MAX, jdBatchResultSchema } from "@tallo/contracts";
+import { createHttpIngest, type Ingest } from "@tallo/collect";
+import type { RetireResult, SourceConfig } from "@tallo/contracts";
 import ky from "ky";
 import PQueue from "p-queue";
 import type { SourceState } from "./due.ts";
@@ -30,65 +22,6 @@ const KEYED_REQUESTS_PER_SECOND = 100;
 export function pacedFetch(base: typeof fetch, perSecond = API_REQUESTS_PER_SECOND): typeof fetch {
   const queue = new PQueue({ intervalCap: perSecond, interval: 1000 });
   return (input, init) => queue.add(() => base(input, init));
-}
-
-/** A description at least this large is uploaded on its own; batches stay well under the API's body cap. */
-const JD_BATCH_BYTES = 1024 * 1024;
-const JD_BATCH_WINDOW_MS = 25;
-
-/**
- * `putJd` that gathers descriptions from every board in flight into one upload of up to JD_BATCH_MAX. Under the
- * per-IP request limit, one request a description made uploads the whole sweep's bottleneck. A batch is sent when
- * it is full, or JD_BATCH_WINDOW_MS after its first description, so boards share requests and a lone description is
- * barely held back. Each caller's promise settles with its batch: rejected when the batch failed, or when the API
- * refused that caller's description (`sendBatch` answers the refused hashes and why).
- */
-export function jdBatcher(
-  sendBatch: (
-    blobs: { hash: string; gz: Uint8Array }[],
-  ) => Promise<{ hash: string; error: string }[]>,
-  sendOne: (hash: string, gz: Uint8Array) => Promise<void>,
-): (hash: string, gz: Uint8Array) => Promise<void> {
-  type Item = {
-    hash: string;
-    gz: Uint8Array;
-    resolve: () => void;
-    reject: (error: unknown) => void;
-  };
-  let pending: Item[] = [];
-  let bytes = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const flush = () => {
-    clearTimeout(timer);
-    timer = undefined;
-    const batch = pending;
-    pending = [];
-    bytes = 0;
-    if (!batch.length) return;
-    sendBatch(batch.map(({ hash, gz }) => ({ hash, gz }))).then(
-      (rejected) => {
-        const refused = new Map(rejected.map((r) => [r.hash, r.error]));
-        for (const item of batch) {
-          const error = refused.get(item.hash);
-          if (error === undefined) item.resolve();
-          else item.reject(new Error(`Description ${item.hash} refused by the API: ${error}`));
-        }
-      },
-      (error) => {
-        for (const item of batch) item.reject(error);
-      },
-    );
-  };
-  return (hash, gz) => {
-    if (gz.byteLength >= JD_BATCH_BYTES) return sendOne(hash, gz);
-    return new Promise<void>((resolve, reject) => {
-      if (bytes + gz.byteLength > JD_BATCH_BYTES) flush();
-      pending.push({ hash, gz, resolve, reject });
-      bytes += gz.byteLength;
-      if (pending.length >= JD_BATCH_MAX) flush();
-      else timer ??= setTimeout(flush, JD_BATCH_WINDOW_MS);
-    });
-  };
 }
 
 export interface MaintenancePage {
@@ -121,8 +54,9 @@ export interface MaintenanceStatus {
 }
 
 /**
- * Typed client for the Tallo ingest API. Retries are handled by ky; requests are paced by `pacedFetch`, under the
- * zone's per-IP limit unless `runnerKey` (env TALLO_RUNNER_KEY) is given.
+ * Typed client for the Tallo API: the shared ingest protocol plus the runner's admin and maintenance calls.
+ * Retries are handled by ky; requests are paced by `pacedFetch`, under the zone's per-IP limit unless
+ * `runnerKey` (env TALLO_RUNNER_KEY) is given.
  */
 export function createApi(
   baseUrl: string,
@@ -130,11 +64,13 @@ export function createApi(
   fetchImpl?: typeof fetch,
   runnerKey = process.env.TALLO_RUNNER_KEY,
 ) {
+  const paced = pacedFetch(
+    fetchImpl ?? globalThis.fetch,
+    runnerKey ? KEYED_REQUESTS_PER_SECOND : API_REQUESTS_PER_SECOND,
+  );
+  const ingest = createHttpIngest({ baseUrl, token, fetch: paced, runnerKey });
   const client = ky.create({
-    fetch: pacedFetch(
-      fetchImpl ?? globalThis.fetch,
-      runnerKey ? KEYED_REQUESTS_PER_SECOND : API_REQUESTS_PER_SECOND,
-    ),
+    fetch: paced,
     prefix: baseUrl.replace(/\/$/, ""),
     headers: {
       authorization: `Bearer ${token}`,
@@ -143,74 +79,41 @@ export function createApi(
     timeout: 120_000,
     retry: { limit: 3, methods: ["get", "post", "put"] },
   });
-  return {
-    startRun: (run: CreateRun) => client.post("v1/runs", { json: run }).json<StartedRun>(),
-    diff: (runId: string, postings: { id: string; hash: string }[]) =>
-      client
-        .post(`v1/runs/${runId}/diff`, { json: { postings } })
-        .json<{ changed: string[] }>()
-        .then((r) => r.changed),
-    /** Diff; when nothing changed the server also finalizes with `finish` and says so. */
-    diffOrFinish: (
-      runId: string,
-      postings: { id: string; hash: string }[],
-      finish: Omit<Finalize, "seenIds">,
-    ) =>
-      client
-        .post(`v1/runs/${runId}/diff-or-finish`, { json: { postings, finish } })
-        .json<{ changed: string[]; finalized?: FinalizeResult }>(),
-    /**
-     * Diff a started run and, when nothing changed (or when `postings` is absent: a 304 or a failed
-     * listing), finalize it in the same call. A changed board answers its changed ids.
-     */
-    syncRun: (
-      runId: string,
-      input: { finish: Omit<Finalize, "seenIds">; postings?: { id: string; hash: string }[] },
-    ) =>
-      client
-        .post(`v1/runs/${runId}/sync`, {
-          json: {
-            finish: input.finish,
-            ...(input.postings === undefined ? {} : { postings: input.postings }),
-          },
-        })
-        .json<{ changed: string[]; finalized?: FinalizeResult }>(),
-    /** The server caps a check at 1000 hashes, so ask in chunks. */
-    missingBlobs: async (hashes: string[]) => {
-      const missing: string[] = [];
-      for (let i = 0; i < hashes.length; i += 500) {
-        const result = await client
-          .post("v1/blobs/check", { json: { hashes: hashes.slice(i, i + 500) } })
-          .json<{ missing: string[] }>();
-        missing.push(...result.missing);
-      }
-      return missing;
-    },
-    /** Gathered into batch uploads (see `jdBatcher`); a large one goes alone. */
-    putJd: jdBatcher(
-      (blobs) =>
-        client
-          .post("v1/blobs/jd", {
-            json: {
-              blobs: blobs.map((b) => ({ hash: b.hash, gz: Buffer.from(b.gz).toString("base64") })),
-            },
-          })
-          .json()
-          .then((body) => jdBatchResultSchema.parse(body).rejected),
-      (hash, gz) =>
-        client
-          .put(`v1/blobs/jd/${hash}`, { body: gz as Uint8Array<ArrayBuffer> })
-          .then(() => undefined),
-    ),
-    applyJobs: (runId: string, jobs: JobFacts[], uploaded?: string[]) =>
-      client
-        .post(`v1/runs/${runId}/jobs`, {
-          json: { jobs, ...(uploaded === undefined ? {} : { uploaded }) },
-        })
-        .json()
-        .then((body) => applyResultSchema.parse(body)),
-    finalize: (runId: string, body: Finalize) =>
-      client.post(`v1/runs/${runId}/finalize`, { json: body }).json<FinalizeResult>(),
+  const api: Ingest & {
+    dedupeRebuild: (
+      full: boolean,
+      after?: string,
+    ) => Promise<{
+      keys: number;
+      changed: number;
+      next: string | null;
+    }>;
+    sources: () => Promise<SourceState[]>;
+    registerSources: (
+      sources: SourceConfig[],
+      hot: string[],
+    ) => Promise<{ registered: number; skippedRetiring?: string[] }>;
+    reviveSources: (sources: string[]) => Promise<{ revived: string[] }>;
+    abandonRuns: (sources: string[]) => Promise<{ abandoned: number }>;
+    retireSources: (
+      sources: string[],
+      dryRun: boolean,
+    ) => Promise<RetireResult & { done?: boolean; remaining?: number }>;
+    maintenanceStatus: () => Promise<MaintenanceStatus>;
+    maintenancePurge: (body: { dryRun: boolean; limit?: number }) => Promise<MaintenancePage>;
+    maintenanceBlobGc: (body: { dryRun: boolean; limit?: number }) => Promise<MaintenancePage>;
+    maintenanceJdOrphans: (body: {
+      dryRun: boolean;
+      limit?: number;
+      cursor?: string | null;
+    }) => Promise<MaintenancePage>;
+    maintenanceScratch: (body: {
+      dryRun: boolean;
+      limit?: number;
+      cursor?: string | null;
+    }) => Promise<MaintenancePage>;
+  } = {
+    ...ingest,
     dedupeRebuild: (full: boolean, after?: string) =>
       client
         .post("v1/admin/dedupe", { searchParams: { full, ...(after ? { after } : {}) } })
@@ -241,5 +144,6 @@ export function createApi(
     maintenanceScratch: (body: { dryRun: boolean; limit?: number; cursor?: string | null }) =>
       client.post("v1/admin/maintenance/scratch", { json: body }).json<MaintenancePage>(),
   };
+  return api;
 }
 export type Api = ReturnType<typeof createApi>;
