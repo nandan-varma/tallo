@@ -1,4 +1,4 @@
-import type { Json, Money, Platform, RawPosting } from "@tallo/contracts";
+import type { Json, Money, Platform, RawPosting, SourceConfig } from "@tallo/contracts";
 import { arr, obj, str } from "@tallo/contracts";
 import {
   captureGroups,
@@ -24,8 +24,10 @@ import {
  * Source key = `jobs.bestbuy.com`. A requisition that is gone answers 200 with an empty `job`.
  */
 const HOST = "jobs.bestbuy.com";
-const HOSTS = [HOST, "bestbuy.service-now.com"];
-const SITEMAP = "https://bestbuy.service-now.com/api/93622/seo/sitemap";
+const SITEMAP_HOST = "bestbuy.service-now.com";
+const HOSTS = [HOST, SITEMAP_HOST];
+const SITEMAP = `https://${SITEMAP_HOST}/api/93622/seo/sitemap`;
+export const requestHosts = (_source: SourceConfig): string[] => [HOST, SITEMAP_HOST];
 const PORTAL = "c5f6902e1b91b850b4c011f18c4bcbf5";
 const JOB_URL =
   /<loc>https:\/\/jobs\.bestbuy\.com\/bby\?id=job_details&amp;req_id=([A-Za-z0-9_-]{1,40})<\/loc>(?:\s*<lastmod>([^<]*)<\/lastmod>)?/g;

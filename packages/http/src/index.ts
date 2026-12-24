@@ -6,6 +6,10 @@ export class HttpError extends Error {
   readonly status: number;
   readonly url: string;
   readonly retryAfterMs: number | undefined;
+  /** The host key the breaker refused, when the error came from a breaker. */
+  readonly host: string | undefined;
+  /** True only for errors thrown by a host breaker (distinct from the egress guard's `blocked`). */
+  readonly breaker: boolean;
   /** `redirect`: a redirect pointed off the host allowlist (the board moved or was retired). */
   readonly kind: "http" | "schema" | "network" | "blocked" | "redirect";
   constructor(
@@ -14,6 +18,8 @@ export class HttpError extends Error {
     url: string,
     status = 0,
     retryAfterMs?: number,
+    host?: string,
+    breaker = false,
   ) {
     super(message);
     this.name = "HttpError";
@@ -21,6 +27,8 @@ export class HttpError extends Error {
     this.url = url;
     this.status = status;
     this.retryAfterMs = retryAfterMs;
+    this.host = host;
+    this.breaker = breaker;
   }
 }
 
@@ -37,20 +45,44 @@ export function podKey(host: string): string {
   return m ? m[1]! : h;
 }
 
+/** One host's persisted breaker state. */
+export interface BreakerSnapshot {
+  trips: number;
+  openUntil: number;
+  lastRefusalAt: number;
+}
+
 /** A circuit breaker for one host key, shared by every client that shares a limiter. */
 export interface HostBreaker {
   /**
-   * Throws a `blocked` HttpError (with `retryAfterMs`) while the host is cooling down. When the cooldown ends it lets
-   * exactly one probe request through; every other request keeps failing until that probe is reported.
+   * Throws a `blocked` HttpError (with `retryAfterMs` and `host`) while the host is cooling down. When the cooldown
+   * ends it lets exactly one probe request through; every other request keeps failing until that probe is reported.
    */
   admit(host: string, url: string): void;
-  /** The final HTTP status of a request (after its retries), or 0 when no answer came back. */
-  report(host: string, status: number): void;
+  /**
+   * One HTTP answer for the host (or 0 when no answer came back). `cfMitigated` marks a Cloudflare challenge and
+   * `retryAfterMs` the response's Retry-After.
+   */
+  report(
+    host: string,
+    status: number,
+    details?: { cfMitigated?: boolean; retryAfterMs?: number },
+  ): void;
+  /** Milliseconds until the cooldown ends; 0 when closed or a probe may go. */
+  openFor(host: string): number;
+  /** Read-only state for lane gating: remaining cooldown, probe in flight, and whether trips must be cleared. */
+  state(host: string): { openMs: number; probing: boolean; tripped: boolean };
+  /** Hosts with trips > 0 or an open cooldown. */
+  snapshot(): Record<string, BreakerSnapshot>;
+  /** Restore persisted state; entries whose last refusal is older than 24 h are dropped. */
+  restore(snapshot: Record<string, BreakerSnapshot>, now: number): void;
 }
 
 interface HostBreakerOptions {
-  /** Consecutive 403 or 429 answers that open the breaker. Default 8. */
+  /** Consecutive 429/Cloudflare refusals that open the breaker. Default 3. */
   threshold?: number;
+  /** Consecutive plain 403 answers that open the breaker. Default 8. */
+  forbiddenThreshold?: number;
   /** First cooldown; it doubles with each further trip. Default 5 minutes (a typical edge rate-limit window). */
   cooldownMs?: number;
   /** Upper bound for the doubling cooldown. Default 60 minutes. */
@@ -60,22 +92,26 @@ interface HostBreakerOptions {
 }
 
 interface BreakerState {
-  refusals: number;
+  rateRefusals: number;
+  forbiddenRefusals: number;
   trips: number;
   openUntil: number;
   probing: boolean;
+  lastRefusalAt: number;
 }
 
 /**
  * Stops hammering a host that refuses us. An edge firewall (Starbucks' CloudFront) answers 403 to every request once an
  * IP passes its rate rule, and keeps counting the requests made while blocked; the collector's retries and its next
- * postings would extend the block for as long as they kept going. After `threshold` 403 or 429 answers in a row with
- * no success between, the host fails fast for a cooldown (5 minutes, doubling to an hour while probes keep being
- * refused), then one probe decides: an answer that is not a refusal closes the breaker, another refusal reopens it.
- * Any answer that is not a 403 or 429 (a 404, a 5xx) is neither: it does not count, and it does not reset the count.
+ * postings would extend the block for as long as they kept going. Rate refusals (429s and Cloudflare challenges) trip
+ * the breaker after `threshold` answers; plain 403s need `forbiddenThreshold` (consent/private-board refusals are
+ * normal on multi-tenant hosts). A Cloudflare challenge or a 429 with a long Retry-After trips it at once. After the
+ * cooldown (5 minutes, doubling to an hour while probes keep being refused) one probe decides: any answer that is not
+ * a refusal closes the breaker, another refusal reopens it. Other statuses (404, 5xx) neither count nor reset.
  */
 export function createHostBreaker(options: HostBreakerOptions = {}): HostBreaker {
-  const threshold = options.threshold ?? 8;
+  const threshold = options.threshold ?? 3;
+  const forbiddenThreshold = options.forbiddenThreshold ?? 8;
   const baseMs = options.cooldownMs ?? 5 * 60_000;
   const maxMs = options.maxCooldownMs ?? 60 * 60_000;
   const now = options.now ?? Date.now;
@@ -83,15 +119,27 @@ export function createHostBreaker(options: HostBreakerOptions = {}): HostBreaker
   const stateOf = (host: string): BreakerState => {
     let state = states.get(host);
     if (!state) {
-      state = { refusals: 0, trips: 0, openUntil: 0, probing: false };
+      state = {
+        rateRefusals: 0,
+        forbiddenRefusals: 0,
+        trips: 0,
+        openUntil: 0,
+        probing: false,
+        lastRefusalAt: 0,
+      };
       states.set(host, state);
     }
     return state;
   };
-  const trip = (state: BreakerState): void => {
-    state.openUntil = now() + Math.min(maxMs, baseMs * 2 ** state.trips);
+  const currentCooldown = (state: BreakerState) => Math.min(maxMs, baseMs * 2 ** state.trips);
+  const trip = (state: BreakerState, waitMs = currentCooldown(state)): void => {
+    const at = now();
+    state.openUntil = at + Math.min(maxMs, waitMs);
     state.trips++;
+    state.rateRefusals = 0;
+    state.forbiddenRefusals = 0;
     state.probing = false;
+    state.lastRefusalAt = at;
   };
   return {
     admit(host, url) {
@@ -101,38 +149,110 @@ export function createHostBreaker(options: HostBreakerOptions = {}): HostBreaker
       if (wait > 0) {
         throw new HttpError(
           "blocked",
-          `${host} refused ${threshold} requests in a row (403 or 429); not asking again for ${Math.ceil(wait / 1000)} s`,
+          `${host} is refusing requests (403/429); not asking again for ${Math.ceil(wait / 1000)} s`,
           url,
           0,
           wait,
+          host,
+          true,
         );
       }
       if (state.probing)
-        throw new HttpError("blocked", `${host} is being probed after a cooldown`, url, 0, 5_000);
+        throw new HttpError(
+          "blocked",
+          `${host} is being probed after a cooldown`,
+          url,
+          0,
+          5_000,
+          host,
+          true,
+        );
       state.probing = true;
     },
-    report(host, status) {
+    report(host, status, details = {}) {
       const state = stateOf(host);
       const refused = status === 403 || status === 429;
+      const cfMitigated = details.cfMitigated === true;
+      const longRetryAfter =
+        status === 429 &&
+        details.retryAfterMs !== undefined &&
+        details.retryAfterMs >= currentCooldown(state);
+      const longWait =
+        longRetryAfter && details.retryAfterMs !== undefined
+          ? Math.min(maxMs, details.retryAfterMs)
+          : undefined;
       if (state.probing) {
-        if (refused) trip(state);
+        if (refused || cfMitigated) trip(state, longWait);
         else if (status === 0) state.probing = false;
         else {
-          state.refusals = 0;
+          state.rateRefusals = 0;
+          state.forbiddenRefusals = 0;
           state.trips = 0;
           state.openUntil = 0;
           state.probing = false;
         }
         return;
       }
-      if (refused) {
-        state.refusals++;
-        if (state.refusals >= threshold) {
-          state.refusals = 0;
-          trip(state);
+      if (cfMitigated) {
+        trip(state, longWait);
+        return;
+      }
+      if (status === 429) {
+        state.lastRefusalAt = now();
+        if (longWait !== undefined) {
+          trip(state, longWait);
+          return;
         }
+        state.rateRefusals++;
+        if (state.rateRefusals >= threshold) trip(state);
+      } else if (status === 403) {
+        state.lastRefusalAt = now();
+        state.forbiddenRefusals++;
+        if (state.forbiddenRefusals >= forbiddenThreshold) trip(state);
       } else if (status >= 200 && status < 300) {
-        state.refusals = 0;
+        state.rateRefusals = 0;
+        state.forbiddenRefusals = 0;
+      }
+    },
+    openFor(host) {
+      const state = states.get(host);
+      return state ? Math.max(0, state.openUntil - now()) : 0;
+    },
+    state(host) {
+      const state = states.get(host);
+      if (!state) return { openMs: 0, probing: false, tripped: false };
+      return {
+        openMs: Math.max(0, state.openUntil - now()),
+        probing: state.probing,
+        tripped: state.trips > 0,
+      };
+    },
+    snapshot() {
+      const out: Record<string, BreakerSnapshot> = {};
+      const at = now();
+      for (const [host, state] of states) {
+        if (state.trips === 0 && state.openUntil <= at) continue;
+        out[host] = {
+          trips: state.trips,
+          openUntil: state.openUntil,
+          lastRefusalAt: state.lastRefusalAt,
+        };
+      }
+      return out;
+    },
+    restore(snapshot, at) {
+      for (const [host, entry] of Object.entries(snapshot)) {
+        if (!entry || !Number.isFinite(entry.lastRefusalAt) || !Number.isFinite(entry.trips))
+          continue;
+        if (!Number.isFinite(entry.openUntil)) continue;
+        if (at - entry.lastRefusalAt > 24 * 3_600_000) continue;
+        const state = stateOf(host);
+        state.rateRefusals = 0;
+        state.forbiddenRefusals = 0;
+        state.trips = Math.max(0, Math.floor(entry.trips));
+        state.openUntil = Math.max(0, entry.openUntil);
+        state.probing = false;
+        state.lastRefusalAt = entry.lastRefusalAt;
       }
     },
   };
@@ -140,7 +260,7 @@ export function createHostBreaker(options: HostBreakerOptions = {}): HostBreaker
 
 /** One breaker per limiter, so every client that shares a limiter shares what it learned about a host. */
 const breakers = new WeakMap<HostLimiter, HostBreaker>();
-function breakerFor(limiter: HostLimiter): HostBreaker {
+export function breakerFor(limiter: HostLimiter): HostBreaker {
   let breaker = breakers.get(limiter);
   if (!breaker) {
     breaker = createHostBreaker();
@@ -392,8 +512,12 @@ export function createHttp(options: HttpOptions): Http {
       // A timed-out request is a slow host, not a dead one: retry it like a 5xx.
       retryOnTimeout: true,
       delay: backoffMs,
-      // Plain fetch failures (DNS, reset, offline) surface as TypeError; retry them too.
-      shouldRetry: ({ error }) => (error instanceof TypeError ? true : undefined),
+      // Plain fetch failures (DNS, reset, offline) surface as TypeError; retry them too. A 429 gets at most one
+      // inline retry so the breaker sees every refusal instead of hammering the host through ky's retry budget.
+      shouldRetry: ({ error, retryCount }) => {
+        if (error instanceof HTTPError && error.response.status === 429) return retryCount <= 1;
+        return error instanceof TypeError ? true : undefined;
+      },
       ...(options.retryDelay ? { delay: options.retryDelay } : {}),
     },
   });
@@ -441,12 +565,33 @@ export function createHttp(options: HttpOptions): Http {
                 afterResponse: [
                   ({ response: r }: { response: Response }) => {
                     if (!r.ok) failedAt = Date.now();
+                    // ky runs this hook for every answer, including the ones it retries inline.
+                    const cfMitigated = r.headers.has("cf-mitigated");
+                    breaker.report(key, r.status, {
+                      cfMitigated,
+                      retryAfterMs: parseRetryAfter(r.headers.get("retry-after")),
+                    });
+                    // The answer that trips the breaker is reported as a blocked error, so the caller sees the host
+                    // and cooldown and ky never retries into an open breaker. A 2xx still resolves normally even if
+                    // another request opened the breaker while this one was in flight.
+                    if ((!r.ok || cfMitigated) && breaker.openFor(key) > 0)
+                      breaker.admit(key, url.href);
                   },
                 ],
                 beforeRetry: [
-                  () => {
+                  ({ error }: { error: unknown }) => {
                     if (failedAt) options.onWait?.("retry", Date.now() - failedAt);
                     failedAt = 0;
+                    // A failed network/timeout attempt has no response; report it before admits/retries so a
+                    // probe that never reached the host clears its probing flag instead of wedging the breaker.
+                    if (
+                      isNetworkError(error) ||
+                      isTimeoutError(error) ||
+                      error instanceof TypeError
+                    )
+                      breaker.report(key, 0);
+                    // Do not retry into a host whose breaker is open (or use a retry as the probe).
+                    breaker.admit(key, url.href);
                   },
                 ],
               },
@@ -457,10 +602,11 @@ export function createHttp(options: HttpOptions): Http {
               throwHttpErrors: (status) =>
                 !(status >= 300 && status < 400) && !init?.okStatuses?.includes(status),
             });
-            breaker.report(key, answer.status);
             return answer;
           } catch (error) {
-            breaker.report(key, error instanceof HTTPError ? error.response.status : 0);
+            // Responses are reported in afterResponse; only an answer-less failure (network, timeout) reports 0.
+            if (!(error instanceof HttpError) && !(error instanceof HTTPError))
+              breaker.report(key, 0);
             throw error;
           }
         });
@@ -554,6 +700,8 @@ export function failureOf(error: unknown): {
   retryable: boolean;
   status?: number;
   retryAfterMs?: number;
+  host?: string;
+  breaker?: true;
 } {
   const status = error instanceof HttpError ? error.status : isHTTPErrorStatus(error);
   const headers = (error as { response?: { headers?: Headers } } | null)?.response?.headers;
@@ -567,6 +715,8 @@ export function failureOf(error: unknown): {
       : isNetworkError(error) ||
         isTimeoutError(error) ||
         (error instanceof TypeError && error.message === "fetch failed");
+  const host = error instanceof HttpError ? error.host : undefined;
+  const breaker = error instanceof HttpError && error.breaker ? true : undefined;
   return {
     retryable:
       network ||
@@ -576,6 +726,8 @@ export function failureOf(error: unknown): {
       (status !== undefined && status >= 500),
     ...(status ? { status } : {}),
     ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+    ...(host ? { host } : {}),
+    ...(breaker ? { breaker } : {}),
   };
 }
 

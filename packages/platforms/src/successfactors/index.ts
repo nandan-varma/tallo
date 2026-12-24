@@ -1,4 +1,4 @@
-import type { Json, JsonObject, Platform, RawPosting } from "@tallo/contracts";
+import type { Json, JsonObject, Platform, RawPosting, SourceConfig } from "@tallo/contracts";
 import { obj, str } from "@tallo/contracts";
 import { parse } from "node-html-parser";
 import {
@@ -89,6 +89,8 @@ function* sitemapPostings(xml: string, host: string): Generator<RawPosting> {
     if (id && siteHost === host) yield { id, listing: { id, url } };
   }
 }
+
+export const requestHosts = (source: SourceConfig): string[] => [source.key];
 
 export const successfactors: Platform = {
   id: "successfactors",

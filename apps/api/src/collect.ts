@@ -129,6 +129,7 @@ const outcomeOf = (o: Outcome) =>
 export async function handleCollect(msg: CollectMessage, env: CollectEnv): Promise<void> {
   const started = nowMs(env);
   const meter: Meter = { subrequests: 0 };
+  // Its host breaker is created per queue message only (not persisted or shared across cloud invocations).
   const base = createHostLimiter({
     hostKey: podKey,
     perHostConcurrency: (h) => policyForHost(h).concurrency,

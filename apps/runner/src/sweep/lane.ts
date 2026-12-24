@@ -1,5 +1,12 @@
 import type { SourceConfig } from "@tallo/contracts";
-import { createHostLimiter, type HostLimiter, podKey } from "@tallo/http";
+import {
+  type BreakerSnapshot,
+  breakerFor,
+  createHostLimiter,
+  type HostLimiter,
+  podKey,
+} from "@tallo/http";
+import { requestHosts } from "@tallo/platforms";
 import { z } from "zod";
 import type { LaneDef, LaneSettings } from "./settings.ts";
 
@@ -25,6 +32,8 @@ export interface Tuning {
   busyCapMs: number;
   /** How long a held board is retried, from its first 409: the run lease (2 h) plus a margin. */
   busyMaxMs: number;
+  /** A host refusal longer than this skips the board for the rest of the pass instead of waiting. */
+  refusalWaitMs: number;
   /** A host's gap after a 429 without Retry-After, and the clean requests that halve it. */
   hostFirstGapMs: number;
   hostCleanRequests: number;
@@ -61,6 +70,7 @@ export const TUNING: Tuning = {
   busyBaseMs: 2 * 60_000,
   busyCapMs: 15 * 60_000,
   busyMaxMs: 130 * 60_000,
+  refusalWaitMs: 15 * 60_000,
   hostFirstGapMs: 2000,
   hostCleanRequests: 10,
   hostGapCapMs: 30_000,
@@ -91,6 +101,18 @@ export const learnedLaneSchema = z.object({
 });
 export type LearnedLane = z.infer<typeof learnedLaneSchema>;
 
+/** Host breaker state kept in learned.json, keyed by platform then host key. */
+export const learnedBreakerSchema = z.object({
+  trips: z.number().int().nonnegative(),
+  openUntil: z.number().finite().nonnegative(),
+  lastRefusalAt: z.number().finite().nonnegative(),
+});
+export const learnedBreakersSchema = z.record(
+  z.string(),
+  z.record(z.string(), learnedBreakerSchema),
+);
+export type LearnedBreakers = z.infer<typeof learnedBreakersSchema>;
+
 /** The pod a board's requests go to, when its platform limits per pod (Workday, Oracle Cloud). */
 export function boardGroup(source: SourceConfig): string | undefined {
   if (source.platform === "workday") {
@@ -103,6 +125,8 @@ export function boardGroup(source: SourceConfig): string | undefined {
   }
   return undefined;
 }
+
+const nameOf = (id: string) => id.slice(id.indexOf(":") + 1);
 
 interface HostState {
   /** Boards this pod may have in flight after its own 429s; 0 = the lane's perHost. */
@@ -141,6 +165,13 @@ export class Lane {
   done = 0;
   failedPermanent = 0;
   stuck = 0;
+  /** Boards dropped from this pass because their host refused us for longer than refusalWaitMs. */
+  refused = 0;
+  /** Host key -> id of the single probe board this lane started for a tripped breaker. */
+  private probeBoard = new Map<string, string>();
+  private probePlatform = new Map<string, string>();
+  /** Breaker host keys each board was seen requesting earlier in this pass. */
+  private seenHosts = new Map<string, Set<string>>();
   requests = 0;
   r429 = 0;
   errors: string[] = [];
@@ -343,6 +374,95 @@ export class Lane {
       badGap: this.badGap,
       hosts,
     };
+  }
+
+  /** Persisted breaker snapshots per platform limiter. */
+  breakerSnapshots(): Record<string, Record<string, BreakerSnapshot>> {
+    const out: Record<string, Record<string, BreakerSnapshot>> = {};
+    for (const [platform, limiter] of this.limiters) out[platform] = breakerFor(limiter).snapshot();
+    return out;
+  }
+
+  /** Restore one platform's breakers before the first pump. Gating reads the breaker state directly. */
+  restoreBreakers(platform: string, hosts: Record<string, BreakerSnapshot>, now: number): void {
+    breakerFor(this.limiterFor(platform)).restore(hosts, now);
+  }
+
+  /** Remember a host key this board requested earlier in this pass (from laneFetch's hostOf). */
+  noteHost(source: SourceConfig, host: string): void {
+    let seen = this.seenHosts.get(source.id);
+    if (!seen) {
+      seen = new Set();
+      this.seenHosts.set(source.id, seen);
+    }
+    seen.add(podKey(host));
+  }
+
+  /** A board attempt finished: release any probe reservation held for it. */
+  boardFinished(source: SourceConfig): void {
+    for (const [host, id] of [...this.probeBoard])
+      if (id === source.id) {
+        this.probeBoard.delete(host);
+        this.probePlatform.delete(host);
+      }
+  }
+
+  /** Drop a board for the rest of this pass because its host refuses us longer than refusalWaitMs. */
+  skipRefused(source: SourceConfig, host: string, retryAfterMs: number): void {
+    this.refused++;
+    this.emit(
+      `${this.name}: ${nameOf(source.id)} skipped this pass: ${host || boardGroup(source) || source.platform} refusing for ${Math.ceil(retryAfterMs / 60_000)} min`,
+    );
+  }
+
+  private breakerOf(source: SourceConfig) {
+    return breakerFor(this.limiterFor(source.platform));
+  }
+
+  /** Host keys whose breaker gates this board: the platform's concrete request hosts plus seen hosts. */
+  private candidateHosts(source: SourceConfig): string[] {
+    const out = new Set<string>();
+    for (const host of requestHosts(source)) out.add(podKey(host));
+    for (const host of this.seenHosts.get(source.id) ?? []) out.add(host);
+    return [...out];
+  }
+
+  private breakerState(source: SourceConfig, host: string) {
+    const state = this.breakerOf(source).state(host);
+    if (!state.tripped && this.probePlatform.get(host) === source.platform) {
+      this.probeBoard.delete(host);
+      this.probePlatform.delete(host);
+    }
+    return state;
+  }
+
+  /** Whether the breaker holds this board: open, probing, or waiting on a probe board this lane started. */
+  private heldByBreaker(source: SourceConfig): boolean {
+    for (const host of this.candidateHosts(source)) {
+      const state = this.breakerState(source, host);
+      if (state.openMs > 0 || state.probing) return true;
+      if (state.tripped && this.probeBoard.has(host)) return true;
+    }
+    return false;
+  }
+
+  private longRefusal(source: SourceConfig): { host: string; openMs: number } | undefined {
+    let worst: { host: string; openMs: number } | undefined;
+    for (const host of this.candidateHosts(source)) {
+      const { openMs } = this.breakerState(source, host);
+      if (openMs > this.tuning.refusalWaitMs && (!worst || openMs > worst.openMs))
+        worst = { host, openMs };
+    }
+    return worst;
+  }
+
+  /** True when the lane has ready boards but every one of them is held by a host breaker. */
+  readyHeldByRefusal(now: number): boolean {
+    const ready = [
+      ...this.pending,
+      ...this.deferred.filter((d) => d.notBefore <= now).map((d) => d.source),
+    ];
+    return ready.length > 0 && ready.every((s) => this.heldByBreaker(s));
   }
 
   /** Start from what an earlier sweep learned. The caller has already dropped stale entries. */
@@ -551,6 +671,14 @@ export class Lane {
    * there for the rest of the sweep because its boards are big and clean requests are few.
    */
   tick(now: number): void {
+    this.dropLongRefusals();
+    for (const host of [...this.probeBoard.keys()]) {
+      const platform = this.probePlatform.get(host);
+      if (!platform || !breakerFor(this.limiterFor(platform)).state(host).tripped) {
+        this.probeBoard.delete(host);
+        this.probePlatform.delete(host);
+      }
+    }
     for (const [host, h] of this.hosts) {
       // A pod whose board limit was halved by a 429 gets the lane's limit back after a quiet spell.
       if (h.limit > 0 && h.gap === 0 && now - h.last429 >= this.tuning.hostRecoverMs * 2) {
@@ -578,6 +706,18 @@ export class Lane {
     return slot * (0.75 + random() * 0.5);
   }
 
+  /** Drop pending/deferred boards whose host breaker is held longer than refusalWaitMs for this pass. */
+  private dropLongRefusals(): void {
+    const keep = (source: SourceConfig): boolean => {
+      const long = this.longRefusal(source);
+      if (!long) return true;
+      this.skipRefused(source, long.host, long.openMs);
+      return false;
+    };
+    this.pending = this.pending.filter(keep);
+    this.deferred = this.deferred.filter((d) => keep(d.source));
+  }
+
   /** A board whose pod is full (its own limit) or in a gap hold-down with a board already running. */
   private blocked(source: SourceConfig): boolean {
     const g = boardGroup(source);
@@ -597,21 +737,35 @@ export class Lane {
   take(now: number): { source: SourceConfig; attempts: number } | undefined {
     const retry = this.pick(
       this.deferred,
-      (d) => d.notBefore <= now && !this.blocked(d.source),
+      (d) => d.notBefore <= now && !this.blocked(d.source) && !this.heldByBreaker(d.source),
       (d) => d.source,
     );
     if (retry) {
       this.remember(retry.source);
+      this.noteProbe(retry.source);
       return { source: retry.source, attempts: retry.attempts };
     }
     const source = this.pick(
       this.pending,
-      (s) => !this.blocked(s),
+      (s) => !this.blocked(s) && !this.heldByBreaker(s),
       (s) => s,
     );
     if (!source) return undefined;
     this.remember(source);
+    this.noteProbe(source);
     return { source, attempts: 0 };
+  }
+
+  /** When the board taken is the first for a tripped breaker, mark it as the single probe for that host. */
+  private noteProbe(source: SourceConfig): void {
+    const breaker = this.breakerOf(source);
+    for (const host of this.candidateHosts(source)) {
+      const state = breaker.state(host);
+      if (state.tripped && state.openMs === 0 && !state.probing && !this.probeBoard.has(host)) {
+        this.probeBoard.set(host, source.id);
+        this.probePlatform.set(host, source.platform);
+      }
+    }
   }
 
   /**

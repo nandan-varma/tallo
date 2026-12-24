@@ -30,10 +30,11 @@ interface State {
   unidentified: Set<string>;
 }
 
+const WD = /^wd\d+$/;
 const parts = (s: SourceConfig) => {
   const [tenant, site] = s.key.split("/");
   const wd = String(s.params.wd ?? "");
-  if (!tenant || !site || !/^wd\d+$/.test(wd))
+  if (!tenant || !site || !WD.test(wd))
     throw new Error(`Workday key must be "tenant/site" with params.wd: ${s.key}`);
   return {
     tenant,
@@ -41,6 +42,10 @@ const parts = (s: SourceConfig) => {
     wd,
     api: `https://${tenant}.${wd}.myworkdayjobs.com/wday/cxs/${tenant}/${site}`,
   };
+};
+export const requestHosts = (s: SourceConfig): string[] => {
+  const wd = String(s.params.wd ?? "");
+  return WD.test(wd) ? [`${wd}.myworkdayjobs.com`] : [];
 };
 
 /** Facet values, flattened across nested groups. A group carries its own `facetParameter`. */

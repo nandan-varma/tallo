@@ -9,8 +9,10 @@ import { describe, locations, lookup, requireKey, SchemaError, XML_ENTITIES } fr
  * jobs answers 100, and `?offset=100` the other 12), so a full answer is followed by the next `offset`.
  * An unknown subdomain answers 404; a real board with no jobs answers 200 with an empty channel.
  */
+const HOST_SUFFIX = "teamtailor.com";
+export const requestHosts = (source: SourceConfig): string[] => [`${source.key}.${HOST_SUFFIX}`];
 const url = (source: SourceConfig, offset: number) =>
-  `https://${source.key}.teamtailor.com/jobs.rss${offset ? `?offset=${offset}` : ""}`;
+  `https://${source.key}.${HOST_SUFFIX}/jobs.rss${offset ? `?offset=${offset}` : ""}`;
 
 /** Items in a full answer. A shorter answer is the end of the feed. */
 const PAGE = 100;

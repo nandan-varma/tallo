@@ -6,6 +6,7 @@ import type {
   PayInterval,
   Platform,
   Quantity,
+  SourceConfig,
 } from "@tallo/contracts";
 import { arr, id, isObject, obj, str } from "@tallo/contracts";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
@@ -25,8 +26,10 @@ import {
  * `jobDescriptions`, and the English feed (`?language=en`) may carry it. `detail` reads that feed (once per
  * run and board) only for such postings. The `.de` host serves every board, `.com` ones included.
  */
+const FEED_SUFFIX = "jobs.personio.de";
+export const requestHosts = (source: SourceConfig): string[] => [`${source.key}.${FEED_SUFFIX}`];
 const feedUrl = (key: string, language?: string) =>
-  `https://${key}.jobs.personio.de/xml${language ? `?language=${language}` : ""}`;
+  `https://${key}.${FEED_SUFFIX}/xml${language ? `?language=${language}` : ""}`;
 
 const parser = new XMLParser({
   processEntities: XML_ENTITIES,

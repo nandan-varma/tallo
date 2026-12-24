@@ -10,7 +10,15 @@ import {
   summarize,
   writeJsonFile,
 } from "./freshness.ts";
-import { Lane, type LearnedLane, learnedLaneSchema, TUNING, type Tuning } from "./lane.ts";
+import {
+  Lane,
+  type LearnedBreakers,
+  type LearnedLane,
+  learnedBreakersSchema,
+  learnedLaneSchema,
+  TUNING,
+  type Tuning,
+} from "./lane.ts";
 import { DEFAULT_BUDGET, DEFAULT_GLOBAL, type Edit, type LaneDef, readEdits } from "./settings.ts";
 import { bottleneckMessage, LaneTimings } from "./timing.ts";
 
@@ -157,6 +165,7 @@ export class Sweep {
   private freshnessDirty = false;
   private lastIndexAt = 0;
   private learnedFile: Record<string, LearnedLane> = {};
+  private learnedBreakers: LearnedBreakers = {};
   private resolveDone?: (reason: "finished" | "stopped") => void;
   private timer?: ReturnType<typeof setInterval>;
   private state: "running" | "draining" | "finished" | "stopped" = "running";
@@ -334,25 +343,44 @@ export class Sweep {
         this.event(`Cannot read learned state: ${String(error)}`, "warn");
       return;
     }
-    const lanes = (raw as { lanes?: Record<string, LearnedLane> } | null)?.lanes;
+    const record = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
+    const lanes = record?.lanes as Record<string, LearnedLane> | undefined;
     if (!lanes || typeof lanes !== "object" || Array.isArray(lanes)) {
       this.event("Invalid learned state ignored", "warn");
+    } else {
+      for (const lane of this.lanes) {
+        if (lanes[lane.name] === undefined) continue;
+        const parsed = learnedLaneSchema.safeParse(lanes[lane.name]);
+        if (!parsed.success || parsed.data.at > now) {
+          this.event(`${lane.name}: invalid learned state ignored`, "warn");
+          continue;
+        }
+        const l = parsed.data;
+        if (now - l.at > this.timing.learnedMaxAgeMs) continue;
+        this.learnedFile[lane.name] = l;
+        lane.applyLearned(l, now);
+        this.event(
+          `${lane.name}: starting from learned perHost ${lane.settings.perHost}, gap ${lane.settings.gapMs} ms`,
+        );
+      }
+    }
+    this.restoreLearnedBreakers(record?.breakers, now);
+  }
+
+  /** Load persisted breakers and hold their boards before the first pump; absent or invalid is tolerated. */
+  private restoreLearnedBreakers(raw: unknown, now: number): void {
+    if (raw === undefined) return;
+    const parsed = learnedBreakersSchema.safeParse(raw);
+    if (!parsed.success) {
+      this.event("learned breakers ignored: invalid", "warn");
       return;
     }
+    this.learnedBreakers = parsed.data;
     for (const lane of this.lanes) {
-      if (lanes[lane.name] === undefined) continue;
-      const parsed = learnedLaneSchema.safeParse(lanes[lane.name]);
-      if (!parsed.success || parsed.data.at > now) {
-        this.event(`${lane.name}: invalid learned state ignored`, "warn");
-        continue;
+      for (const [platform, hosts] of Object.entries(parsed.data)) {
+        if (!lane.platforms.includes(platform)) continue;
+        lane.restoreBreakers(platform, hosts, now);
       }
-      const l = parsed.data;
-      if (now - l.at > this.timing.learnedMaxAgeMs) continue;
-      this.learnedFile[lane.name] = l;
-      lane.applyLearned(l, now);
-      this.event(
-        `${lane.name}: starting from learned perHost ${lane.settings.perHost}, gap ${lane.settings.gapMs} ms`,
-      );
     }
   }
 
@@ -363,11 +391,20 @@ export class Sweep {
     for (const lane of this.lanes) {
       const snap = lane.snapshot(now);
       if (snap) this.learnedFile[lane.name] = snap;
+      for (const [platform, hosts] of Object.entries(lane.breakerSnapshots()))
+        this.learnedBreakers[platform] = hosts;
     }
     try {
       mkdirSync(dirname(this.opts.paths.learned), { recursive: true });
       const tmp = `${this.opts.paths.learned}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ savedAt: now, lanes: this.learnedFile }, null, 2));
+      writeFileSync(
+        tmp,
+        JSON.stringify(
+          { savedAt: now, lanes: this.learnedFile, breakers: this.learnedBreakers },
+          null,
+          2,
+        ),
+      );
       renameSync(tmp, this.opts.paths.learned);
     } catch (error) {
       this.reportingError(error);
@@ -400,7 +437,32 @@ export class Sweep {
     this.noteSuspension(now);
     const interrupted = this.interrupted.delete(source.id);
     lane.inFlight.delete(source.id);
+    lane.boardFinished(source);
     const name = boardName(source.id);
+    if (verdict.kind === "refused") {
+      this.held.delete(source.id);
+      lane.note(`${name}: ${verdict.reason}`);
+      if (verdict.retryAfterMs > this.tuning.refusalWaitMs) {
+        lane.skipRefused(source, verdict.host, verdict.retryAfterMs);
+      } else {
+        lane.deferred.push({
+          source,
+          attempts,
+          notBefore: Math.max(
+            now + verdict.retryAfterMs,
+            this.startsPausedUntil,
+            this.wakeSettleUntil,
+          ),
+          reason: verdict.reason,
+        });
+        this.event(
+          `${lane.name}: ${name} host refusing, deferred ${minutes(verdict.retryAfterMs)} (${verdict.reason})`,
+        );
+      }
+      this.checkBudget();
+      this.pump();
+      return;
+    }
     if (verdict.kind === "retryable") {
       if (interrupted) {
         this.retryInterrupted(lane, source, attempts, verdict, now, "interrupted by sleep");
@@ -648,7 +710,7 @@ export class Sweep {
                 ? "budget-hold"
                 : now < l.cooldownUntil
                   ? "cooling"
-                  : !l.hasReady(now) && !l.inFlight.size
+                  : !l.inFlight.size && (!l.hasReady(now) || l.readyHeldByRefusal(now))
                     ? "waiting"
                     : "running";
         return [
@@ -660,6 +722,7 @@ export class Sweep {
             pending: l.pending.length,
             failedPermanent: l.failedPermanent,
             stuck: l.stuck,
+            refused: l.refused,
             deferred: l.deferred.length,
             nextRetryAt: next === null ? null : new Date(next).toISOString(),
             inFlight: [...l.inFlight].map(([id, at]) => ({
@@ -801,7 +864,7 @@ export class Sweep {
 
   /** One line per pass that had work, so the app can say how long the last one took and how big it was. */
   private recordPass(): void {
-    const sum = (key: "done" | "failedPermanent" | "stuck") =>
+    const sum = (key: "done" | "failedPermanent" | "stuck" | "refused") =>
       this.lanes.reduce((n, l) => n + l[key], 0);
     const line = {
       startedAt: new Date(this.startedAt).toISOString(),
@@ -811,6 +874,7 @@ export class Sweep {
       done: sum("done"),
       failed: sum("failedPermanent"),
       stuck: sum("stuck"),
+      refused: sum("refused"),
       rowsWritten: Math.round(this.rows),
     };
     // A pass with nothing due says nothing about how long a pass takes.

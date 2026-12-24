@@ -194,12 +194,14 @@ export function createBoardRunner(deps: BoardDeps): RunBoard {
   return async (source, lane) => {
     const usage = { applied: 0, closed: 0, descriptions: 0, rawPacks: 0 };
     const laneFetch: typeof fetch = async (input, init) => {
+      const host = hostOf(input);
+      if (host) lane.noteHost(source, host);
       const response = await deps.net(input, init);
       lane.observe(
         response.status,
         parseRetryAfter(response.headers.get("retry-after")),
         Date.now(),
-        hostOf(input),
+        host,
       );
       return response;
     };

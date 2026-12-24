@@ -1,4 +1,4 @@
-import type { Money, PayInterval, Platform } from "@tallo/contracts";
+import type { Money, PayInterval, Platform, SourceConfig } from "@tallo/contracts";
 import { id, num, obj, str } from "@tallo/contracts";
 import { describe, htmlText, locations, requireKey, rows, workModeOf } from "../kit.ts";
 
@@ -14,6 +14,8 @@ const INTERVALS: Record<string, PayInterval> = {
 /** The ad sections the board states, in page order, each with the header the employer chose. */
 const SECTIONS = ["description", "key_responsibilities", "skills_knowledge_expertise", "benefits"];
 
+export const requestHosts = (source: SourceConfig): string[] => [`${source.key}.pinpointhq.com`];
+
 export const pinpoint: Platform = {
   id: "pinpoint",
   version: 2,
@@ -22,7 +24,7 @@ export const pinpoint: Platform = {
 
   /** One request returns every posting with its full ad. */
   async *list(source, ctx) {
-    const { data } = await ctx.http.getJson(`https://${source.key}.pinpointhq.com/postings.json`);
+    const { data } = await ctx.http.getJson(`https://${requestHosts(source)[0]}/postings.json`);
     for (const job of rows(obj(data).data, "data")) yield { id: id(job.id) ?? "", listing: job };
     // An unknown tenant answers 404 (an error), so an empty answer means no openings.
     return { complete: true, emptyIsAuthoritative: true };

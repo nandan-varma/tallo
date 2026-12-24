@@ -1,4 +1,11 @@
-import type { Json, JsonObject, Money, PayInterval, Platform } from "@tallo/contracts";
+import type {
+  Json,
+  JsonObject,
+  Money,
+  PayInterval,
+  Platform,
+  SourceConfig,
+} from "@tallo/contracts";
 import { arr, id, num, obj, str } from "@tallo/contracts";
 import { parse } from "node-html-parser";
 import {
@@ -21,7 +28,9 @@ const INTERVALS: Record<string, PayInterval> = {
   HOUR: "hour",
 };
 
-const host = (key: string) => `https://${key}.breezy.hr`;
+const HOST_SUFFIX = "breezy.hr";
+export const requestHosts = (source: SourceConfig): string[] => [`${source.key}.${HOST_SUFFIX}`];
+const host = (key: string) => `https://${key}.${HOST_SUFFIX}`;
 
 /** The schema.org JobPosting a Breezy job page publishes for search engines (not every portal does). */
 function jobPostingOf(html: string): Json {

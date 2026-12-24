@@ -1,8 +1,10 @@
-import type { Platform } from "@tallo/contracts";
+import type { Platform, SourceConfig } from "@tallo/contracts";
 import { id, num, obj, str } from "@tallo/contracts";
 import { describe, locations, lookup, PostingGone, requireKey, rows, SchemaError } from "../kit.ts";
 
-const base = (key: string) => `https://${key}.bamboohr.com/careers`;
+const HOST_SUFFIX = "bamboohr.com";
+export const requestHosts = (source: SourceConfig): string[] => [`${source.key}.${HOST_SUFFIX}`];
+const base = (key: string) => `https://${key}.${HOST_SUFFIX}/careers`;
 
 /** The tenant is a subdomain, so the key may not contain dots or underscores. */
 const KEY = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
