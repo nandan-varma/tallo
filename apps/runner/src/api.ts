@@ -24,7 +24,7 @@ export const API_REQUESTS_PER_SECOND = 10;
  * only the owner feeds the API. The D1 guard in the sweep controller (503s and latency halve the boards in flight)
  * then sets the pace; this cap only stops a runaway loop.
  */
-export const KEYED_REQUESTS_PER_SECOND = 100;
+const KEYED_REQUESTS_PER_SECOND = 100;
 
 /** `base`, with every request (ky's retries included) paced to `perSecond`. */
 export function pacedFetch(base: typeof fetch, perSecond = API_REQUESTS_PER_SECOND): typeof fetch {

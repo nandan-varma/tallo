@@ -14,7 +14,7 @@ type Row = [
   req?: string,
 ];
 
-export const FIXTURE_ROWS: Row[] = [
+const FIXTURE_ROWS: Row[] = [
   ["Acme", "Backend Engineer", "Remote - United States", "remote"],
   ["Acme", "Engineering Manager, Backend", "Remote - United States", "remote"],
   ["Globex", "Backend Engineer, Payments", "San Francisco, CA", "onsite"],
@@ -109,7 +109,7 @@ const BULK_CITIES = [
 const BULK_COUNT = 2100;
 
 /** The rows as they are stored: one company per row, so nothing collapses in the bulk block. */
-export function fixtureRows(): Row[] {
+function fixtureRows(): Row[] {
   const bulk: Row[] = Array.from({ length: BULK_COUNT }, (_, i) => [
     `Bulk ${i}`,
     "Software Engineer",

@@ -1,0 +1,38 @@
+name: mac
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/mac/**"
+      - ".github/workflows/mac.yml"
+  pull_request:
+    paths:
+      - "apps/mac/**"
+      - ".github/workflows/mac.yml"
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  swift:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: swift test
+        working-directory: apps/mac
+        run: swift test
+  app:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Generate Xcode project
+        working-directory: apps/mac
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+      - name: xcodebuild test
+        working-directory: apps/mac
+        run: xcodebuild test -project TalloSweep.xcodeproj -scheme TalloSweep -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO

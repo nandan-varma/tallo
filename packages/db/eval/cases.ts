@@ -9,7 +9,7 @@ import type { SearchSpec } from "@tallo/contracts";
  * `must.place`, whichever are set), its company matches `must.company`, and it has none of `mustNot.title`.
  * Keep the truth lists broad enough that a correct posting in another spelling still counts.
  */
-export interface Must {
+interface Must {
   /** Title phrases, ORed. A title matches a phrase when it has all of the phrase's words. */
   title: string[];
   /** Remote work (work mode `remote`) counts as a place match. */

@@ -31,7 +31,7 @@ export const SCRATCH_PAGES_PER_RUN = 8;
  */
 export const MAX_REGROUP_PAGES = 4;
 
-export interface HousekeepingBlobGc {
+interface HousekeepingBlobGc {
   selected: number;
   deleted: number;
   referenced: number;
@@ -41,7 +41,7 @@ export interface HousekeepingBlobGc {
   bytes: number;
 }
 
-export interface HousekeepingScratch {
+interface HousekeepingScratch {
   seen: number;
   eligible: number;
   deleted: number;

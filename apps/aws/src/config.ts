@@ -26,10 +26,6 @@ export function readParameter(ssm: SSMClient, name: string): Promise<string> {
   return promise;
 }
 
-export function clearParameterCache(): void {
-  parameterCache.clear();
-}
-
 export async function loadR2Credentials(
   ssm: SSMClient,
   env: {
