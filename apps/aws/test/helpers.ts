@@ -238,7 +238,7 @@ export const greenhouseSource = {
   params: {},
 };
 
-export const greenhousePayload = {
+const greenhousePayload = {
   jobs: [
     {
       id: 101,

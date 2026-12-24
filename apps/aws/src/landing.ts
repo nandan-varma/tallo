@@ -10,7 +10,7 @@ export interface LandingLocation {
 
 const DATASETS: Dataset[] = ["postings", "observations", "runs"];
 
-export function landingKey(
+function landingKey(
   prefix: string,
   date: string,
   platform: string,
@@ -33,7 +33,7 @@ export function parseLandingKey(key: string): LandingLocation | null {
   return { date: match[1], platform: match[2], dataset: match[3] as Dataset };
 }
 
-export function encodeNdjson(dataset: Dataset, rows: Row[]): Uint8Array {
+function encodeNdjson(dataset: Dataset, rows: Row[]): Uint8Array {
   const lines = rows.map((row) => JSON.stringify(normalizeRow(dataset, row)));
   return new Uint8Array(gzipSync(Buffer.from(`${lines.join("\n")}\n`, "utf8")));
 }

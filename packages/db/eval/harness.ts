@@ -8,11 +8,11 @@ const { jobs } = schema;
 import type { EvalCase, MustNot } from "./cases.ts";
 
 /** Hits asked for in one request: the whole result list the site shows. */
-export const EVAL_LIMIT = 300;
+const EVAL_LIMIT = 300;
 /** Precision is measured on the first page the person sees. */
-export const PRECISION_AT = 20;
+const PRECISION_AT = 20;
 /** Recall is measured against what a full list can hold: at most this many postings. */
-export const RECALL_CAP = EVAL_LIMIT;
+const RECALL_CAP = EVAL_LIMIT;
 
 /** Cumulative D1 rows read, when the database reports it (production only). */
 export interface Meter {
@@ -45,7 +45,7 @@ function hasAllWords(text: string, phrase: string): boolean {
 const anyPhrase = (text: string, phrases: string[]) => phrases.some((p) => hasAllWords(text, p));
 
 /** Whether a row is one the request should return. */
-export function isRelevant(row: Row, c: EvalCase): boolean {
+function isRelevant(row: Row, c: EvalCase): boolean {
   const { must } = c;
   const titleOk = anyPhrase(row.title, must.title);
   const remoteOk = must.remote === true && row.workMode === "remote";
@@ -70,7 +70,7 @@ function wrongTitle(title: string, mustNot: MustNot | undefined): boolean {
  * How many distinct postings (grouped as the search groups them) the truth asks for, counted in SQL over the same
  * index and visibility the site uses, but with no candidate cut. Capped at RECALL_CAP + 1: that is all recall needs.
  */
-export async function truthCount(db: Db, c: EvalCase, now: number): Promise<number> {
+async function truthCount(db: Db, c: EvalCase, now: number): Promise<number> {
   const conditions: SQL[] = [
     ...visibleJobs(now),
     sql`${jobs.id} IN (SELECT rowid FROM jobs_fts WHERE jobs_fts MATCH ${ftsScope("title", c.must.title)})`,
@@ -102,7 +102,7 @@ export async function truthCount(db: Db, c: EvalCase, now: number): Promise<numb
   return Number(row?.n ?? 0);
 }
 
-export interface CaseResult {
+interface CaseResult {
   id: string;
   /** Share of the first PRECISION_AT rows that are relevant. Null when nothing was returned (nothing to judge). */
   precision: number | null;

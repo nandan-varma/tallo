@@ -21,14 +21,28 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
-      - run: pnpm -r typecheck
+      - run: pnpm typecheck
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
-      - run: pnpm test
+      - run: pnpm test:unit
+  test-d1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - run: pnpm test:d1
+  knip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - run: pnpm knip
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -55,7 +69,7 @@ jobs:
           else
             changed="$(git diff --name-only "$base" HEAD)"
           fi
-          if printf '%s\n' "$changed" | grep -Eq '^(transform/|apps/aws/|infra/aws/|\.github/workflows/ci\.yml)'; then
+          if grep -Eq '^(transform/|apps/aws/|infra/aws/|\.github/workflows/ci\.yml)' <<< "$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -73,7 +87,8 @@ jobs:
   # One stable name to require in branch protection.
   check:
     if: always()
-    needs: [lint, typecheck, test, build, dbt-fixture]
+    needs: [lint, typecheck, test, test-d1, knip, build, dbt-fixture]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - run: test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = false

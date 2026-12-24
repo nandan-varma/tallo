@@ -12,7 +12,20 @@ export default defineConfig({
     ],
   },
   test: {
-    include: ["packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.{ts,tsx}"],
     testTimeout: 20000,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "unit",
+          include: ["packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.{ts,tsx}"],
+          exclude: ["apps/api/test/d1.test.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: { name: "d1", include: ["apps/api/test/d1.test.ts"] },
+      },
+    ],
   },
 });

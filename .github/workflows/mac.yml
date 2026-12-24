@@ -1,0 +1,27 @@
+name: mac
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/mac/**"
+      - ".github/workflows/mac.yml"
+  pull_request:
+    paths:
+      - "apps/mac/**"
+      - ".github/workflows/mac.yml"
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # The app target needs macOS 27; GitHub-hosted runners are on macOS 26, so the app tests run locally
+  # (`helpers xcode test apps/mac`) until runner images catch up. The Swift package tests run here.
+  swift:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: swift test
+        working-directory: apps/mac
+        run: swift test

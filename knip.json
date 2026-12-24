@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "ignoreBinaries": ["caffeinate"],
+  "ignoreDependencies": ["pino-pretty"],
+  "ignoreIssues": {
+    "apps/runner/src/sweep/**": ["exports", "types"]
+  },
+  "workspaces": {
+    "apps/aws": {
+      "entry": ["src/dispatcher.ts", "src/worker.ts", "src/compactor.ts"]
+    },
+    "apps/web": {
+      "entry": ["src/components/ui/*.tsx"]
+    }
+  }
+}
