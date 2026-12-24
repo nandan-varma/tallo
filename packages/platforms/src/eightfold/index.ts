@@ -72,6 +72,24 @@ export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
   ...COMMON_WORK_MODES,
 };
 
+/**
+ * Source fields intentionally ignored: duplicate posting/relative links (`id`, `positionUrl`),
+ * popularity/relevance counters (`stars`, `isHot`, `solrScore`), marketing widgets and duplicated
+ * description highlights (`positionExtraDetails*`, `jdHighlight*`), and UI-only save/apply state
+ * (`positionUserActions.isSaved`, `positionUserActions.applyAction.status`).
+ */
+export const IGNORED_FIELDS = [
+  "id",
+  "positionUrl",
+  "stars",
+  "isHot",
+  "solrScore",
+  "jdHighlight*",
+  "positionExtraDetails*",
+  "positionUserActions.isSaved",
+  "positionUserActions.applyAction.status",
+] as const;
+
 /** Search-row fields that are stable enough to decide whether a posting's detail must be fetched again. */
 const STABLE_ROW_FIELDS = [
   "id",
@@ -135,7 +153,7 @@ export function eightfold(site: EightfoldSite): Platform {
 
   return {
     id: site.id,
-    version: 4,
+    version: 5,
     hosts: [site.host],
     validate(source) {
       if (source.key !== site.domain)
@@ -270,6 +288,12 @@ export function eightfold(site: EightfoldSite): Platform {
     map({ id: postingId, listing, detail }) {
       const j = lookup(detail, listing);
       const url = pageUrlOf(j("publicUrl")) ?? `${origin}/careers/job/${postingId}`;
+      const applyAction = obj(obj(j("positionUserActions")).applyAction);
+      const directApplyUrl = str(applyAction.applyUrl);
+      const employmentType = first(j("efcustomTextEmploymentType"));
+      const timeType = first(j("efcustomTextTextTimeType"));
+      const jobFunctionLevel1 = first(j("efcustomTextJobFunctionLevel1"));
+      const advancedJobFunction = first(j("efcustomTextJobfuntionAdvancefilterpcs"));
       const extras: JsonObject = {};
       const put = (key: string, value: Json | undefined) => {
         if (value !== undefined) extras[key] = value;
@@ -279,10 +303,13 @@ export function eightfold(site: EightfoldSite): Platform {
       put("requiredTravel", first(j("efcustomTextRequiredTravel")));
       put("profession", first(j("efcustomTextCurrentProfession")));
       put("discipline", first(j("efcustomTextTaDisciplineName")));
-      put("jobFunction", first(j("efcustomTextJobFunctionLevel1")));
+      put("jobFunction", jobFunctionLevel1 ?? advancedJobFunction);
       put("jobSubFunction", first(j("efcustomTextJobFunctionLevel2")));
       put("hiringBand", first(j("efcustomTextPositionHiringBand")));
+      put("jobLevel", first(j("efcustomTextPcsPostingJobLevel")));
       put("bonus", first(j("efcustomTextPositionBonus")));
+      put("brand", text(j("efcustomTextPositionBrand")));
+      put("positionRemote", text(j("efcustomTextPositionRemote")));
       for (const [key, field] of PAY_FIELDS) put(key, text(j(field)));
       put("locationFlexibility", str(j("locationFlexibility")));
       put("workLocationOption", str(j("workLocationOption")));
@@ -290,16 +317,24 @@ export function eightfold(site: EightfoldSite): Platform {
       put("displayJobId", str(j("displayJobId")));
       const standardized = arr(j("standardizedLocations"));
       if (standardized.length > 0) put("standardizedLocations", standardized);
+      const locationValues = arr(j("locations"));
+      const singleLocation = str(j("location"));
+      const places =
+        locationValues.length > 0
+          ? locationValues
+          : singleLocation === undefined
+            ? []
+            : [singleLocation];
       return {
         postingId,
         title: str(j("name")) ?? "",
         url,
-        applyUrl: url,
+        applyUrl: directApplyUrl ?? url,
         description: describe(j("jobDescription")),
-        locations: locations(arr(j("locations")).map((value) => ({ text: value }))),
+        locations: locations(places.map((value) => ({ text: value }))),
         workMode: workModeOf(j("workLocationOption"), WORK_MODES),
         department: str(j("department")),
-        employmentType: first(j("efcustomTextEmploymentType")),
+        employmentType: employmentType ?? timeType,
         requisitionId: str(j("atsJobId")),
         postedAt: isoFromSeconds(j("postedTs")),
         expiresAt: isoFromSeconds(arr(j("efcustomIntExtPostExpDate"))[0]),

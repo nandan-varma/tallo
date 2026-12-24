@@ -7,6 +7,7 @@ import { IGNORED_FIELDS as ASHBY_IGNORED, ashby } from "../src/ashby/index.ts";
 import { IGNORED_FIELDS as BAMBOOHR_IGNORED, bamboohr } from "../src/bamboohr/index.ts";
 import { IGNORED_FIELDS as BESTBUY_IGNORED, bestbuy } from "../src/bestbuy/index.ts";
 import { IGNORED_FIELDS as BREEZY_IGNORED, breezy } from "../src/breezy/index.ts";
+import { IGNORED_FIELDS as ERICSSON_IGNORED, ericsson } from "../src/ericsson/index.ts";
 import { IGNORED_FIELDS as FEDEX_IGNORED, fedex } from "../src/fedex/index.ts";
 import { IGNORED_FIELDS as GEM_IGNORED, gem } from "../src/gem/index.ts";
 import { IGNORED_FIELDS as GOLDMAN_IGNORED, goldman } from "../src/goldman/index.ts";
@@ -17,10 +18,17 @@ import { IGNORED_FIELDS as ICIMS_IGNORED, icims } from "../src/icims/index.ts";
 import { IGNORED_FIELDS as JOBVITE_IGNORED, jobvite } from "../src/jobvite/index.ts";
 import { IGNORED_FIELDS as LEVER_IGNORED, lever } from "../src/lever/index.ts";
 import { IGNORED_FIELDS as META_IGNORED, meta } from "../src/meta/index.ts";
+import { IGNORED_FIELDS as MICROSOFT_IGNORED, microsoft } from "../src/microsoft/index.ts";
+import {
+  IGNORED_FIELDS as MORGANSTANLEY_IGNORED,
+  morganstanley,
+} from "../src/morganstanley/index.ts";
+import { IGNORED_FIELDS as NETFLIX_IGNORED, netflix } from "../src/netflix/index.ts";
 import { IGNORED_FIELDS as ORACLE_IGNORED, oraclecloud } from "../src/oraclecloud/index.ts";
 import { IGNORED_FIELDS as PERSONIO_IGNORED, personio } from "../src/personio/index.ts";
 import { IGNORED_FIELDS as PHENOM_IGNORED, phenom } from "../src/phenom/index.ts";
 import { IGNORED_FIELDS as PINPOINT_IGNORED, pinpoint } from "../src/pinpoint/index.ts";
+import { IGNORED_FIELDS as QUALCOMM_IGNORED, qualcomm } from "../src/qualcomm/index.ts";
 import { IGNORED_FIELDS as RADANCY_IGNORED, radancy } from "../src/radancy/index.ts";
 import { IGNORED_FIELDS as RECRUITEE_IGNORED, recruitee } from "../src/recruitee/index.ts";
 import { IGNORED_FIELDS as RIPPLING_IGNORED, rippling } from "../src/rippling/index.ts";
@@ -28,6 +36,7 @@ import {
   IGNORED_FIELDS as SMARTRECRUITERS_IGNORED,
   smartrecruiters,
 } from "../src/smartrecruiters/index.ts";
+import { IGNORED_FIELDS as STARBUCKS_IGNORED, starbucks } from "../src/starbucks/index.ts";
 import {
   IGNORED_FIELDS as SUCCESSFACTORS_IGNORED,
   successfactors,
@@ -77,6 +86,12 @@ const ignoredByPlatform: Record<string, readonly string[]> = {
   walmart: WALMART_IGNORED,
   workable: WORKABLE_IGNORED,
   workday: WORKDAY_IGNORED,
+  ericsson: ERICSSON_IGNORED,
+  microsoft: MICROSOFT_IGNORED,
+  morganstanley: MORGANSTANLEY_IGNORED,
+  netflix: NETFLIX_IGNORED,
+  qualcomm: QUALCOMM_IGNORED,
+  starbucks: STARBUCKS_IGNORED,
 };
 
 const platformsById = {
@@ -110,6 +125,12 @@ const platformsById = {
   walmart,
   workable,
   workday,
+  ericsson,
+  microsoft,
+  morganstanley,
+  netflix,
+  qualcomm,
+  starbucks,
 };
 
 const casesPromise = fixtureCases();
@@ -447,6 +468,20 @@ async function extraCases(id: string, source: SourceConfig): Promise<FixturePost
           },
           source,
         },
+      ];
+    }
+    case "netflix": {
+      const rows = arr(obj(fixture("netflix-list")).positions);
+      return [
+        {
+          posting: {
+            id: "790319610169",
+            listing: rows[1]!,
+            detail: fixture("netflix-detail-remote"),
+          },
+          source,
+        },
+        { posting: { id: "790319610169", listing: rows[1]! }, source },
       ];
     }
     default:

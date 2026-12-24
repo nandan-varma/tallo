@@ -7,3 +7,6 @@ export const microsoft = eightfold({
   host: "apply.careers.microsoft.com",
   domain: "microsoft.com",
 });
+
+/** Source fields intentionally ignored; see the shared Eightfold list. */
+export { IGNORED_FIELDS } from "../eightfold/index.ts";

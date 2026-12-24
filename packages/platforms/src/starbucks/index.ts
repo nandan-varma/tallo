@@ -7,3 +7,6 @@ export const starbucks = eightfold({
   host: "apply.starbucks.com",
   domain: "starbucks.com",
 });
+
+/** Source fields intentionally ignored; see the shared Eightfold list. */
+export { IGNORED_FIELDS } from "../eightfold/index.ts";

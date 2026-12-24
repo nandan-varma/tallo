@@ -1,4 +1,4 @@
-import type { JsonObject, Platform, SourceConfig, WorkMode } from "@tallo/contracts";
+import type { Json, JsonObject, Platform, SourceConfig, WorkMode } from "@tallo/contracts";
 import { arr, id, num, obj, str } from "@tallo/contracts";
 import { describe, locations, lookup, PostingGone, requireKey, rows, SchemaError } from "../kit.ts";
 
@@ -56,26 +56,28 @@ const firstString = (value: unknown): string | undefined =>
     .map((item) => str(item))
     .find((item): item is string => item !== undefined);
 
-/** Read the structured custom fields Netflix states in its detail response, without empty values. */
-function customFields(value: unknown): JsonObject {
-  return Object.fromEntries(
-    Object.entries(obj(value))
-      .map(([key, field]) => {
-        if (Array.isArray(field)) {
-          const values = field.filter((item) => item !== null && item !== "");
-          return [key, values] as const;
-        }
-        return [key, field] as const;
-      })
-      .filter(([, field]) =>
-        Array.isArray(field) ? field.length > 0 : field !== null && field !== "",
-      ),
-  ) as JsonObject;
-}
+/**
+ * Source fields intentionally ignored: duplicate posting/locale ids (`id`, `id_locale`), popularity
+ * counters (`hot`, `stars`), visibility/UI flags (`isPrivate`, `hideUploadResumeOption`), custom-field
+ * display metadata (`custom_JD.display*`, `custom_JD.enable`) and marketing/notice blocks (`urls*`,
+ * `preApplyInfoBanner*`).
+ */
+export const IGNORED_FIELDS = [
+  "id",
+  "hot",
+  "stars",
+  "id_locale",
+  "isPrivate",
+  "hideUploadResumeOption",
+  "custom_JD.display*",
+  "custom_JD.enable",
+  "urls*",
+  "preApplyInfoBanner*",
+] as const;
 
 export const netflix: Platform = {
   id: "netflix",
-  version: 2,
+  version: 3,
   hosts: ["explore.jobs.netflix.net"],
   validate(source) {
     requireKey(source);
@@ -172,31 +174,59 @@ export const netflix: Platform = {
   map({ id: postingId, listing, detail }) {
     const j = lookup(detail, listing);
     const fields = obj(obj(j("custom_JD")).data_fields);
-    const custom = customFields(fields);
-    const canonical = str(j("canonicalPositionUrl"));
+    const jobReqId = firstString(fields.job_req_id);
+    const postingDateText = firstString(fields.posting_date);
     const team = firstString(fields.team);
-    const extras: JsonObject = {
-      ...(str(j("business_unit")) ? { businessUnit: str(j("business_unit")) } : {}),
-      ...(str(j("type")) ? { sourceType: str(j("type")) } : {}),
-      ...(str(j("locale")) ? { locale: str(j("locale")) } : {}),
-      ...(str(j("location_flexibility"))
-        ? { locationFlexibility: str(j("location_flexibility")) }
-        : {}),
-      ...(Object.keys(custom).length ? { customFields: custom } : {}),
+    const workType = firstString(fields.work_type);
+    const requisitionType = firstString(fields.requisition_type);
+    const custom: JsonObject = {};
+    const putField = (key: string, value: string | undefined) => {
+      if (value !== undefined) custom[key] = [value];
     };
+    putField("job_req_id", jobReqId);
+    putField("posting_date", postingDateText);
+    putField("team", team);
+    putField("work_type", workType);
+    putField("requisition_type", requisitionType);
+    const canonical = str(j("canonicalPositionUrl"));
+    const postingName = str(j("posting_name"));
+    const name = str(j("name"));
+    const atsJobId = str(j("ats_job_id"));
+    const displayJobId = str(j("display_job_id"));
+    const posted = postingDate(postingDateText);
+    const created = isoFromSeconds(j("t_create"));
+    const updated = isoFromSeconds(j("t_update"));
+    const locationValues = arr(j("locations"));
+    const singleLocation = str(j("location"));
+    const places =
+      locationValues.length > 0
+        ? locationValues
+        : singleLocation === undefined
+          ? []
+          : [singleLocation];
+    const extras: JsonObject = {};
+    const put = (key: string, value: Json | undefined) => {
+      if (value !== undefined) extras[key] = value;
+    };
+    put("businessUnit", str(j("business_unit")));
+    put("sourceType", str(j("type")));
+    put("locale", str(j("locale")));
+    put("locationFlexibility", str(j("location_flexibility")));
+    put("medallionProgram", str(j("medallionProgram")));
+    if (Object.keys(custom).length) extras.customFields = custom;
     return {
       postingId,
-      title: str(j("posting_name")) ?? str(j("name")) ?? "",
+      title: postingName ?? name ?? "",
       url: canonical,
       // Eightfold's canonical job page is the employer's application page (with the apply form).
       applyUrl: canonical,
       description: describe(j("job_description")),
-      locations: locations(arr(j("locations")).map((text) => ({ text }))),
-      workMode: workModeOf(j("work_location_option")) ?? workModeOf(firstString(fields.work_type)),
+      locations: locations(places.map((text) => ({ text }))),
+      workMode: workModeOf(j("work_location_option")) ?? workModeOf(workType),
       department: str(j("department")) ?? team,
-      requisitionId: str(j("ats_job_id")),
-      postedAt: postingDate(firstString(fields.posting_date)) ?? isoFromSeconds(j("t_create")),
-      updatedAt: isoFromSeconds(j("t_update")),
+      requisitionId: atsJobId ?? displayJobId ?? jobReqId,
+      postedAt: posted ?? created,
+      updatedAt: updated,
       // Netflix states pay in the description text, not in a structured field.
       compensation: [],
       experience: [],
