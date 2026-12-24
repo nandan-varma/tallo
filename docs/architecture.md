@@ -2,10 +2,11 @@
 
 ## Goals and non-goals (v1)
 
-Public, read-only job search over ~9k company boards (the database stores what they state; the reader judges fit),
-collected manually on the Mac today, with a shared cloud queue runner ready for migration (automated cloud collection is off). The web offers search on the home page;
-each result links to the employer's application. Not planned: accounts, any per-person data, AI in the product, SEO
-work, vector search, closed-job history. See `decisions.md` D15.
+Public, read-only job search over ~11k company boards (the database stores what they state; the reader judges fit),
+collected on the Mac by the runner and menu-bar app today; an AWS canary runs a small daily sample and may become
+the primary path later. The Cloudflare cloud collector is abandoned and its code is pending removal. The web offers
+search on the home page; each result links to the employer's application. Not planned: accounts, any per-person data,
+AI in the product, SEO work, vector search, closed-job history. See `decisions.md` D15.
 
 ## Boundaries
 
@@ -41,20 +42,25 @@ redirect re-checks, response size caps, retries with `Retry-After`, per-host con
 
 ## Where collection runs
 
-Collection runs in the `tallo-api` Worker, from a queue. The Mac runner can still collect by hand (`tallo sync`)
-with the same code (`packages/collect`), and it writes through the same HTTP ingest protocol below.
+Collection runs on the Mac (`tallo sync`, and `tallo sweep` from the menu-bar app) with `packages/collect`,
+writing through the HTTP ingest protocol below; the Mac collects everything. The
+[AWS sample pipeline](../infra/aws/README.md) is a supported canary that runs a small daily sample (EventBridge
+08:00 UTC dispatch, ~13 runs/day measured in D1 as runner `aws-lambda`), sized within AWS free usage so we know it
+keeps working. It is not the primary path and may become it later; `schedules_enabled` switches it off
+(`infra/aws/README.md`). The Cloudflare cloud collector in `apps/api/src/collect.ts` is abandoned (#264); its
+code is pending removal.
 - **Schedule (D1)**: `sources.next_due_at` (epoch seconds) and `sources.tier` (`hot`, `normal`, `rare`). Every board is
   collected once a week (`normal`, `rare`). Boards in `sources/hot.json` are `hot` and collected daily. A seen-dead board
   waits 30 days. A failed or partial run backs off 1h, 3h, 6h, then 24h for each further failure in a row
   (`sources.failure_count`; a complete run resets it), so a transient failure does not cost a week and a board that
   always fails costs one request a day. A board that has never listed anything waits 30 days after ten failures, and
   stays active. The policy is one pure function (`packages/contracts/src/schedule.ts`).
-- **Claim (cron, every 5 minutes; trigger deployed but gated off by COLLECT_ENABLED)**: one statement moves up to `COLLECT_BATCH` (default 40) due boards' `next_due_at`
+- **Claim (Cloudflare collector, abandoned #264; cron every 5 minutes, trigger deployed but gated off by COLLECT_ENABLED)**: one statement moves up to `COLLECT_BATCH` (default 40) due boards' `next_due_at`
   forward by a 30-minute lease and returns them. Each becomes one `start` message on the queue `tallo-collect`. Two
   claimers never get the same board. A crashed collector frees its boards when the lease ends. The cron does nothing
   unless `COLLECT_ENABLED` is `"1"` (the kill switch). Boards with `params.egress: "local"` are never claimed, by the cron
   or by name: they need the Mac's egress (see the runbook, "Boards that need the Mac's egress").
-- **Queue consumer**: one board per invocation (`max_batch_size` 1, `max_concurrency` 4, `max_retries` 2, then the
+- **Queue consumer (Cloudflare collector, abandoned #264)**: one board per invocation (`max_batch_size` 1, `max_concurrency` 8, `max_retries` 2, then the
   dead-letter queue `tallo-collect-dlq`). It calls the same engine as the runner (`begin`, `advance`, `complete` in
   `packages/collect/src/engine.ts`) with the D1 and R2 bindings instead of HTTP.
 - **Slices**: a board's detail work is cut into slices of at most 100 postings and 800 subrequests (wall time 5 minutes).
@@ -65,10 +71,12 @@ with the same code (`packages/collect`), and it writes through the same HTTP ing
   same postings. A run that is never finished stays `running` until the hourly reaper marks it partial. A reaped run counts as a failed run for its board
   (`failure_count` grows, `next_due_at` backs off; a dead board keeps its dead interval), but only when it is the
   board's latest run.
-- **Per-host politeness**: `packages/collect/src/policy.ts` sets a concurrency and a start gap per platform. Public JSON
-  boards (Greenhouse, Lever, Ashby, SmartRecruiters) use 8 in flight per host and no gap. Workday and Oracle Cloud use 2
-  in flight and a 250 ms gap. The gap is enforced across invocations by a `HostGate` Durable Object per host (SQLite
-  storage, one number: the next free time). Every gated request waits for a slot first; retries do not.
+- **Per-host politeness**: `packages/collect/src/policy.ts` sets a concurrency and a start gap per platform
+  (the exact values live there). For example, public JSON boards (Greenhouse, Lever, Ashby, SmartRecruiters,
+  Recruitee, Teamtailor) use 4 in flight per host and no gap, while Workday, Oracle Cloud and most tenant
+  platforms use 2 in flight and a 250 ms gap. The gap is enforced across invocations by a `HostGate` Durable Object
+  per host (SQLite storage, one number: the next free time). Every gated request waits for a slot first; retries
+  do not.
 - **Failure kinds**: a 404 on a board's first request is `not_found` and counts toward dead (three in a row). A redirect
   off the host allowlist is `blocked` (issue code `blocked`): a failed run that never counts toward dead, because the
   source did not answer rather than saying it is gone. Only a successful listing resets the not-found streak.
@@ -92,8 +100,9 @@ is reaped as partial (nothing closes). Such a board is collected by the Mac runn
 2. List, then `POST /v1/runs/:id/diff` with `{id, sourceHash}` for every listed posting. `sourceHash` =
    sha256(fingerprint + platform version). Server answers which are new/changed.
 3. Detail + map + `prepareJob` for changed postings only (Worker CPU).
-4. `POST /v1/runs/:id/jobs` in batches of ≤100 (upsert; skips and reports jobs whose blob is missing). The
-   runner sends it first, then uploads the reported descriptions and re-sends only those jobs. The Mac runner
+4. `POST /v1/runs/:id/jobs` in batches of ≤200 (`jobsBatchSchema` in `packages/contracts/src/ingest.ts`; the
+   engine sends 100). The runner sends it first, then uploads the reported descriptions and re-sends only those
+   jobs. The Mac runner
    gathers uploads from every board in flight into `POST /v1/blobs/jd` (`{blobs: [{hash, gz: base64}]}`, at most
    50, every hash verified before any is stored), because the zone blocks an IP past 120 requests in 10 s and the
    runner paces itself to 10 a second; a description of 2 MB or more goes alone through `PUT /v1/blobs/jd/:hash`. A description the server already holds costs no check. `POST /v1/blobs/check`
@@ -120,8 +129,9 @@ what ran where and when. Failures finalize the run as `partial`; nothing is infe
 - `updated_at` moves only when the row's duplicate group can change: it is inserted, its `dedupe_key` changes, it closes or
   it reopens. Other edits (location, pay, a first absence) leave it alone, so the hourly regroup window stays small.
 - Closed jobs are purged (rows and orphaned description blobs) 30 days later by the Worker's hourly cron.
-- A source with no complete run for 7 days is flagged stale (`sources.last_complete_run_at`); hiding stale
-  sources' jobs is a read-side policy (planned, see issues).
+- A source that has not listed for 7 days is flagged stale (`freshness` in `queries.ts`); after 14 days
+  (`STALE_HIDE_DAYS`, `packages/contracts/src/ingest.ts`) search and job reads hide its postings
+  (`visibleJobs` / `sourceListed`).
 - No per-job `last_seen` writes: presence is derived from set difference per complete run.
 
 ## Data model (D1, `packages/db/src/schema.ts`)
@@ -164,7 +174,8 @@ it. `GET /v1/search` is the public search. The results list is a ranked search (
 ANDed, the best 2000 candidates by bm25 (title x10, company x2, location x1), collapsed to one row per company and title,
 paged by offset up to 300. A hit's `locations` is the count of open `dup_of` siblings of that canonical row, this one
 included, exactly the group `/v1/jobs/:id` lists as `variants`. Visibility is one predicate (`visibleJobs`): open,
-canonical (`dup_of IS NULL`), from a source that listed within 14 days. There are no other filters; the query narrows by title phrases, companies and places.
+canonical (`dup_of IS NULL`), from a source that listed within 14 days (`STALE_HIDE_DAYS`). The query narrows by
+title phrases, companies and places, plus the structured `country` and `postedWithin` filters below.
 The same search also takes `sort`: `recent` and `posted` order every open location by `sort_at, id` (the stated posted
 date, else first seen), `posted` adds `posted_at IS NOT NULL`, and `added` orders by `id`; all three skip the bm25
 candidate cut and the duplicate collapse. Two structured filters, `country` and `postedWithin`, apply to every sort and
@@ -179,7 +190,9 @@ Workers Paid $5 + domain; D1 and R2 stay inside included allowances. No AI runs 
 
 ### D1 rows read and written: duplicate groups (estimates)
 
-Open rows about 487k (production read-only count, Oct 26, 2026; the count moves with syncs). Estimates. The method was recorded with the removed assistant design and is not kept in this repo.
+Open rows about 487k (production read-only count, Oct 26, 2026; the count moves with syncs). Estimates. The method is
+the standing eval harness in `packages/db/eval` (`pnpm --filter @tallo/db eval`; `--prod` runs the same cases against
+production D1 read-only).
 
 | Work                                                                                               | Rows read                                                                     | Rows written                                     |
 | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------ |

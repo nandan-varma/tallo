@@ -1,28 +1,30 @@
 # Status
 
-Full collection runs by hand (`tallo sweep` / `tallo sync`). The Cloudflare collector is off
-(`COLLECT_ENABLED` `"0"`); the [AWS pipeline](../infra/aws/README.md) samples up to 20 boards a day.
-Postings hide after 14 days without a fresh listing. Design reasons:
-`docs/decisions.md`; operating: `docs/runbook.md`; platforms: `docs/platforms.md`. Mac/cloud parity check:
-`pnpm parity` (verified on `lever:15five`).
+Collection runs on the Mac (`tallo sync` by hand, or `tallo sweep` from the runner or menu-bar app), which collects
+everything. The [AWS pipeline](../infra/aws/README.md) is a supported canary that runs a small daily sample (EventBridge
+08:00 UTC dispatch, ~13 runs/day measured in D1 as runner `aws-lambda`), sized within AWS free usage so we know it keeps
+working; it is not the primary path and may become it later. The Cloudflare cloud collector is abandoned (#264) and its
+code is pending removal. Postings hide after 14 days without a fresh listing. Design reasons:
+`docs/decisions.md`; operating: `docs/runbook.md`; platforms: `docs/platforms.md`. Collector parity check (legacy
+cloud collector): `pnpm parity` (verified on `lever:15five`).
 
-## Catalog (2026-11-22 recount)
+## Catalog (2026-12-24 `tallo sources`)
 
-9,528 boards on 26 platforms at this recount (727,726 open postings, 9,303 employers). Since then: +392 boards
-(Rippling, Gem, Pinpoint, Breezy), the `radancy`, `phenom` and `bestbuy` platforms and Starbucks, FedEx and Dell.
+10,962 boards on 32 platforms (`pnpm --filter @tallo/runner tallo sources`). The last full catalog recount
+(2026-11-22) had 9,528 boards on 26 platforms, 727,726 open postings and 9,303 employers.
 
 ## Next
 
 Work and decisions live in GitHub issues; this is only the map.
 
-- **Credits-gated (hold until the monthly Cloudflare credits renew):** #264 cloud collector rollout, #265 D1 backup
+- **Credits-gated (hold until the monthly Cloudflare credits renew):** #265 D1 backup
   schedule, #266 reprocess inferred rows, #270 the overdue sweep and first syncs of the new collectors (Starbucks,
   FedEx, Radancy incl. Walgreens' full listing, Dell, UPS `phenom`, Best Buy).
-- **#137 Apple:** a cloud collection trial was started 2026-11-22; read its result there, then decide Mac or cloud.
+- **#137 Apple:** a collection trial was started 2026-11-22; read its result there, then decide.
 - **#271** Oracle boards that can never report complete (documented limit); **#269** TypeScript 7 / cf held back.
 - **Spend caps:** \$1 hard caps on the Workers and Durable Objects families (Cloudflare dashboard). Hitting one blocks
   usage, including the public site, until the next billing period.
-- **Releases:** `apps/api` pins `wrangler` 4.152.0 because `cf` 1.0.0-beta.13 cannot deploy with newer ones.
+- **Releases:** `apps/api/package.json` pins `cf` 1.4.0 and `wrangler` 4.176.0.
   `pnpm test` includes a local-D1 check of the run-start path (`apps/api/test/d1.test.ts`); the unit tests alone cannot
   catch D1-only failures.
 

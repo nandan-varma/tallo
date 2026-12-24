@@ -1,5 +1,11 @@
 # Tallo AWS sample pipeline
 
+Status: supported canary path. It runs a small daily sample (EventBridge 08:00 UTC dispatch,
+~13 runs/day measured in D1 as runner `aws-lambda`), sized within AWS free usage so we know it
+keeps working. The Mac runner and menu-bar app collect everything else; this is not the primary
+path and may become it later. To switch it off, set the Terraform variable `schedules_enabled = false`
+(or apply with `-var=schedules_enabled=false`); nothing then dispatches or compacts.
+
 Tallo's public API, catalog and ingest stay on Cloudflare Workers, D1 and R2. Run full sweeps and
 local-egress boards on the Mac using the existing runner. The AWS stack collects a small daily
 sample of up to 20 due, cloud-eligible Ashby, Greenhouse and Lever boards. These boards include

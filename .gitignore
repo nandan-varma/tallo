@@ -10,6 +10,7 @@ dist
 /data
 coverage
 .cloudflare
+apps/api/worker-configuration.d.ts
 .claude/worktrees/
 .pi/
 

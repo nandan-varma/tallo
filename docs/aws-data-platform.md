@@ -1,8 +1,11 @@
 # Tallo AWS data platform: reference
 
 See the [deployment guide](../infra/aws/README.md) for the current architecture, cost model
-and Mac commands. The AWS pipeline is a small daily sample alongside the existing Tallo
-collector. D1 remains the source of truth for the public API. The lake records only AWS
+and Mac commands. The AWS pipeline is a supported canary that runs a small daily sample
+(EventBridge 08:00 UTC dispatch, ~13 runs/day measured in D1 as runner `aws-lambda`), sized
+within AWS free usage so we know it keeps working. It is not the primary path and may become it
+later; `schedules_enabled = false` switches it off. The Mac runner and menu-bar app collect
+everything. D1 remains the source of truth for the public API. The lake records only AWS
 collection evidence; `raw/postings` includes only postings that changed during those runs,
 so it is not a full copy of the open catalog. dbt stages postings and observations only
 after their terminal run row reaches the lake. Marts stay in R2.
@@ -25,12 +28,15 @@ after their terminal run row reaches the lake. Marts stay in R2.
   ingest API at `TALLO_API_URL` with `TALLO_INGEST_TOKEN`; `apps/runner/src/api.ts` is the HTTP
   `Ingest` client. `.github/workflows/sweep.yml` is a manual sharded sync workflow.
 - Cloud collector already exists in `apps/api/src/collect.ts` (Cloudflare Queues + Durable Object
-  `HostGate` + D1/R2 bindings) but is off: `COLLECT_ENABLED = "0"` in
-  `apps/api/wrangler.json`; nothing is scheduled. `docs/PROGRESS.md` lists the rollout as
-  credits-gated.
+  `HostGate` + D1/R2 bindings) but is abandoned (#264) and its code is pending removal;
+  `COLLECT_ENABLED = "0"` in `apps/api/wrangler.json`, with its cron deployed but gated off. The
+  AWS stack is a supported canary running a daily sample on EventBridge Scheduler (08:00 UTC
+  dispatch, ~13 runs/day as runner `aws-lambda`); `schedules_enabled` switches it off
+  (`infra/aws/README.md`).
 - **The existing load path** is the ingest protocol in `apps/api/src/ingest.ts`:
   `POST /v1/runs` → `POST /v1/runs/:id/diff` or `/diff-or-finish` → `POST /v1/runs/:id/jobs`
-  (batches ≤ 200) + `PUT /v1/blobs/jd/:hash` → `PUT /v1/runs/:id/raw` → `POST /v1/runs/:id/finalize`.
+  (batches ≤ 200; `jobsBatchSchema` in `packages/contracts/src/ingest.ts`; the engine sends 100)
+  + `PUT /v1/blobs/jd/:hash` → `PUT /v1/runs/:id/raw` → `POST /v1/runs/:id/finalize`.
   The server runs `packages/db/src/ingest.ts` (`startRun`, `diff`, `diffOrFinish`, `applyJobs`,
   `finalize`) against D1, keeps descriptions in R2 `jd/<sha256>` and raw packs in
   `raw/<source>/<run>.ndjson.gz`. Closure only from complete listings and after 2 consecutive

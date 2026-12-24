@@ -4,10 +4,10 @@ import Testing
 @testable import TalloSweepKit
 
 struct EventLogTests {
-  private func log(_ lines: [String]) throws -> EventLog {
+  private func log(_ lines: [String]) throws -> (EventLog, URL) {
     let url = FileManager.default.temporaryDirectory.appending(path: "events-\(UUID().uuidString).jsonl")
     try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: url)
-    return EventLog(url: url)
+    return (EventLog(url: url), url)
   }
 
   private func line(_ n: Int, level: String = "info") -> String {
@@ -15,14 +15,19 @@ struct EventLogTests {
   }
 
   @Test func returnsTheLastEventsOldestFirst() throws {
-    let events = try log((0..<20).map { line($0) }).recent(limit: 5)
-    #expect(events.map(\.message) == ["event 15", "event 16", "event 17", "event 18", "event 19"])
+    let (events, url) = try log((0..<20).map { line($0) })
+    defer { try? FileManager.default.removeItem(at: url) }
+    let recent = events.recent(limit: 5)
+    #expect(recent.map(\.message) == ["event 15", "event 16", "event 17", "event 18", "event 19"])
   }
 
   @Test func skipsLinesThatDoNotParse() throws {
-    let events = try log([line(1), "not json", line(2, level: "warn"), #"{"t":"bad","message":"x"}"#]).recent()
-    #expect(events.map(\.message) == ["event 1", "event 2"])
-    #expect(events.last?.level == .warn)
+    let (events, url) = try log(
+      [line(1), "not json", line(2, level: "warn"), #"{"t":"bad","message":"x"}"#])
+    defer { try? FileManager.default.removeItem(at: url) }
+    let recent = events.recent()
+    #expect(recent.map(\.message) == ["event 1", "event 2"])
+    #expect(recent.last?.level == .warn)
   }
 
   @Test func aMissingFileIsEmpty() {
@@ -31,9 +36,11 @@ struct EventLogTests {
 
   @Test func readsOnlyTheEndOfALargeFile() throws {
     let filler = (0..<6000).map { _ in line(1) }
-    let events = try log(filler + [line(42)]).recent(limit: 3, tailBytes: 4096)
-    #expect(events.last?.message == "event 42")
-    #expect(events.count == 3)
+    let (events, url) = try log(filler + [line(42)])
+    defer { try? FileManager.default.removeItem(at: url) }
+    let recent = events.recent(limit: 3, tailBytes: 4096)
+    #expect(recent.last?.message == "event 42")
+    #expect(recent.count == 3)
   }
 }
 
@@ -200,7 +207,9 @@ struct SweepSettingsTests {
   }
 
   @Test func roundTripsThroughTheStore() {
-    let defaults = UserDefaults(suiteName: "tallo-test-\(UUID().uuidString)")!
+    let suite = "tallo-test-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
     let store = SettingsStore(defaults: defaults)
     #expect(store.load() == SweepSettings())
     var settings = SweepSettings()

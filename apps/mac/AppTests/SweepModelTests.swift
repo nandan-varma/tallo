@@ -7,11 +7,24 @@ import TalloSweepKit
 /// The model against files in a temporary folder standing in for a running sweep.
 @MainActor
 struct SweepModelTests {
-  private struct Rig {
+  private final class Rig {
     let model: SweepModel
     let paths: SweepPaths
     let defaults: UserDefaults
+    private let defaultsSuite: String
     var control: ControlFile { ControlFile(url: paths.control) }
+
+    init(model: SweepModel, paths: SweepPaths, defaults: UserDefaults, defaultsSuite: String) {
+      self.model = model
+      self.paths = paths
+      self.defaults = defaults
+      self.defaultsSuite = defaultsSuite
+    }
+
+    deinit {
+      UserDefaults.standard.removePersistentDomain(forName: defaultsSuite)
+      try? FileManager.default.removeItem(at: paths.directory)
+    }
   }
 
   private func rig(rules: PauseRules = PauseRules(), pid: Int = Int(getpid())) throws -> Rig {
@@ -19,13 +32,18 @@ struct SweepModelTests {
       path: "sweep-\(UUID().uuidString)", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let paths = SweepPaths(directory: directory)
-    let defaults = UserDefaults(suiteName: "tallo-model-\(UUID().uuidString)")!
+    let suite = "tallo-model-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
     var settings = SweepSettings()
     settings.keepAwake = false
     settings.rules = rules
     let store = SettingsStore(defaults: defaults)
     store.save(settings)
-    let rig = Rig(model: SweepModel(paths: paths, store: store), paths: paths, defaults: defaults)
+    let rig = Rig(
+      model: SweepModel(paths: paths, store: store),
+      paths: paths,
+      defaults: defaults,
+      defaultsSuite: suite)
     // A dead pid stands for a pass that ended long ago; one that died just now earns a cooldown (tested below).
     try writeStatus(rig, pid: pid, age: pid == Int(getpid()) ? 1 : 2 * 3600)
     return rig

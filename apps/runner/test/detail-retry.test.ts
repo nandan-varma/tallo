@@ -3,6 +3,7 @@ import { createApp } from "@tallo/api/app";
 import type { SourceConfig } from "@tallo/contracts";
 import { memoryBlobs, schema } from "@tallo/db";
 import { testDb } from "@tallo/db/testing";
+import { createHostLimiter } from "@tallo/http";
 import { pino } from "pino";
 import { describe, expect, it } from "vitest";
 import { createApi } from "../src/api.ts";
@@ -140,22 +141,29 @@ function stack() {
   const db = testDb();
   const blobs = memoryBlobs();
   const app = createApp({ db, blobs, ingestToken: "i" });
-  const api = createApi("https://api.test", "i", async (req) =>
-    app.fetch(req instanceof Request ? req : new Request(req)),
+  // Skip the 10/s unkeyed API pacing (the default here for a single sync would trip it) and the
+  // per-host start gaps: these tests are about detail retry, not pacing.
+  const api = createApi(
+    "https://api.test",
+    "i",
+    async (req) => app.fetch(req instanceof Request ? req : new Request(req)),
+    "test-runner-key",
   );
-  return { db, api };
+  const limiter = createHostLimiter({ perHostConcurrency: 8, minHostIntervalMs: 0 });
+  return { db, api, limiter };
 }
 
 describe.each(boards)(
   "$name: a failed detail is fetched again by the next sync (#140)",
   (board) => {
     it("keeps the failed posting out of the catalog and fetches only it on the next sync", async () => {
-      const { db, api } = stack();
+      const { db, api, limiter } = stack();
       const [failId, ...others] = board.postings as [string, ...string[]];
       const state = { failing: new Set([failId]), renamed: false, detailCalls: [] as string[] };
       const run = () =>
         syncSource(board.source, {
           api,
+          limiter,
           log,
           runnerId: "test",
           version: "t",
@@ -183,12 +191,13 @@ describe.each(boards)(
     });
 
     it("a failed detail on a changed posting keeps the stored hash, leaves it open, and is re-fetched", async () => {
-      const { db, api } = stack();
+      const { db, api, limiter } = stack();
       const [changedId] = board.postings as [string, ...string[]];
       const state = { failing: new Set<string>(), renamed: false, detailCalls: [] as string[] };
       const run = () =>
         syncSource(board.source, {
           api,
+          limiter,
           log,
           runnerId: "test",
           version: "t",
