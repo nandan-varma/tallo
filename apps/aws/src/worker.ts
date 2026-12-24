@@ -218,6 +218,12 @@ function observeIngest(
       if (result.finalized) context.setFinalizeResult(result.finalized);
       return result;
     },
+    syncRun: async (runId, input) => {
+      if (input.postings) observe(runId, input.postings);
+      const result = await base.syncRun(runId, input);
+      if (result.finalized) context.setFinalizeResult(result.finalized);
+      return result;
+    },
     missingBlobs: (hashes) => base.missingBlobs(hashes),
     putJd: (hash, gz) => base.putJd(hash, gz),
     applyJobs: (runId, jobs, uploaded) => base.applyJobs(runId, jobs, uploaded),

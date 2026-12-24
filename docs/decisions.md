@@ -2,6 +2,50 @@
 
 Short ADR-style log. Newest first. Add an entry when a choice would otherwise be re-litigated.
 
+**D24. Every board is collected daily; ingest does less D1 work per board (2026-12-24).** Two bottlenecks kept the
+catalog behind the boards' rate limits. **Schedule:** `normal` was a 7-day interval, so with closure requiring 2 complete
+absences a closed posting took ~14 days to close and a new posting could wait a week. Every tier now has the one-day
+interval (`SCHEDULE.interval` in `packages/contracts/src/schedule.ts`); `hot` remains the label from `sources/hot.json`
+(status grouping; a newly hot board is made due now on registration), and the legacy stored `rare` value stays in the
+schema (avoiding a table-rebuild migration) but is also daily. **D1 pressure:** `wrangler d1 insights tallo` for the
+menu-bar sweep day showed the top app queries by total time were the finalize/sync duplicate regroup (12,488 runs, 51.8s,
+6.8M rows read; 545 rows/call from a per-row `sources` join and an `ORDER BY jobs.id` temp sort), per-posting job upserts
+(204,134 runs, 48.1s, 1.63M rows written — mostly the #354 mapper version re-map), `diff` scanning every source row
+including closed rows (9,543 runs, 42.1s, 1.42M rows read), and finalize's whole-source open scan (10,973 runs, 9.5s,
+2.0M rows read). At 80 boards in flight those bursts tripped D1's 10-second resource guard, which the API maps to 503
+`Database busy` with `Retry-After: 10`; the runner's ky retry already waits that header exactly, and the sweep guard
+pauses starts. **Second-call sync:** `startRun` still creates the running run row before listing (busy 409, lease and
+reaper intact) and returns the server's current `listing_validator`, used for the conditional listing request; it also
+records `last_run_at` at start and only updates that column when the source config is unchanged. The new
+`POST /v1/runs/:id/sync` (`{finish, postings?}`) takes the already-started run, diffs the listing and, when nothing
+changed (or with no postings: a 304 or a failed listing), finalizes in the same second call. A changed board answers
+its changed ids for `applyJobs` and a later `finalize`. A no-change board is therefore 2 Worker requests, 9 D1
+statements for a full unchanged listing (7 for a 304) and 10 D1 rows written including index entries (start: source
+update 1 + running run insert 5; finish: source update 3 + run update 1), the same 10 rows and 2 requests as
+`origin/main` today but 13→9 (full) and 10→7 (304) statements; a 100-posting new board's first apply pass drops from 5
+to 2 statements; a board with 5 changed postings drops from 29 to 23 statements. **Less D1 work per query:** `startRun`
+answers replay/retiring/busy in one probe; `applyJobs` joins the run+source read, checks `blob_gc` and live references
+in one union statement, delays the stored-row read until a description is ready and skips the no-op source update;
+`diff` and `sync` look up only the listed posting ids through the unique index in one batched statement (closed rows
+are no longer read); `finalize` reads the run and source together and derives the regroup keys from its own open scan
+on complete listings; `regroup` drops the per-row `sources` join and `ORDER BY` in favour of one freshness lookup per
+distinct source (599 → 402 rows read for 100 keys on local D1); title tokens insert in one `json_each` statement.
+Closure transitions are guarded by the row state they read (`absent_runs`, `closed_at`) and the run's `stillRunning`
+guard, so concurrent complete runs cannot count one absence twice (rule 2 intact). `finishCore` carries the same
+`applied` and `progressed`/`continueWindow` semantics as the old finalize: the running row exists from start, so
+`min(runs.startedAt)` anchors first-run progressing partials naturally, and a reaped run still returns `applied: false`
+to the engine's `lapsedOutcome`. **Cost at paid overage rates** (verified in Cloudflare docs: D1 rows read
+$0.001/M, rows written $1/M, storage $0.75/GB-mo; Workers requests $0.30/M, CPU $0.02/M ms; R2 Class A $4.50/M, Class B
+$0.36/M), modelling 11.5k boards/day (345k board-runs/month), 3 changed/new postings per board/day (80% changed at 7
+rows, 20% new at 9 rows) and 207k new descriptions/month: D1 rows written 11.11M → 11.11M ($11.11; fixed run overhead
+3.45M unchanged, plus the skipped no-op source updates in multi-batch applies); D1 rows read ~450M → ~210M ($0.45 →
+$0.21); Workers requests 866k unchanged ($0.26); Workers CPU at 5 ms/request unchanged ($0.09); R2 Class A ~$0.93
+(unchanged); R2 Class B ~$0.08 (unchanged); D1 storage 2.697 GB measured in production = $2.02 (unchanged). Nominal
+steady-state collection total ≈ $14.9 → $14.7/month at overage rates, ~$0.2/month less, and well inside the included
+allowances in practice; the main gain is lower D1 burst time (503 headroom). Production `wrangler d1 info` showed
+3.66M rows written in the observed day ($110/month if sustained): that day included the #354 version re-map and
+purge/GC catch-up, not steady state. Supersedes the weekly part of D20.
+
 **D23. The `jobs` table keeps only the six indexes a query actually uses (2026-12-24).** Every `jobs` insert writes
 all of them and D1 bills index entries in `rows_written`, so the seven-index set was write amplification. Dropped
 `jobs_sort_at_idx (sort_at, id)` via migration `0029_complete_mandroid.sql`: `EXPLAIN QUERY PLAN` showed the date sorts (`recent`, `posted`) already seek the

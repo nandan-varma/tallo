@@ -135,6 +135,16 @@ export const diffOrFinishSchema = diffSchema.extend({
   finish: finalizeSchema.omit({ seenIds: true }),
 });
 
+/**
+ * Second call for a started run: diff its listing and, when nothing changed (or when there is no listing
+ * to diff: a 304 or a failed listing), finalize it. A changed board answers its changed ids for
+ * `applyJobs` and a later `finalize`.
+ */
+export const syncRunSchema = z.object({
+  finish: finalizeSchema.omit({ seenIds: true }),
+  postings: diffSchema.shape.postings.optional(),
+});
+
 export interface FinalizeResult {
   status: "complete" | "partial";
   closureApplied: boolean;

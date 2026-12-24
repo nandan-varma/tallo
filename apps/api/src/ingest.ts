@@ -8,6 +8,7 @@ import {
   finalizeSchema,
   jdBatchSchema,
   jobsBatchSchema,
+  syncRunSchema,
 } from "@tallo/contracts";
 import {
   applyJobs,
@@ -22,6 +23,7 @@ import {
   rebuildDuplicates,
   runsSearchSchema,
   startRun,
+  syncRun,
 } from "@tallo/db";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
@@ -114,6 +116,11 @@ export function ingestRoutes({
     const { validator } = await startRun(db, c.req.valid("json"));
     return c.json({ runId: c.req.valid("json").runId, validator }, 201);
   });
+
+  /** Diff a started run (+ finalize when nothing changed, or for a 304 / failed listing). */
+  routes.post("/v1/runs/:id/sync", write, zValidator("json", syncRunSchema), async (c) =>
+    c.json(await syncRun(db, c.req.param("id"), c.req.valid("json"))),
+  );
 
   routes.post("/v1/runs/:id/diff", write, zValidator("json", diffSchema), async (c) =>
     c.json({ changed: await diff(db, c.req.param("id"), c.req.valid("json").postings) }),

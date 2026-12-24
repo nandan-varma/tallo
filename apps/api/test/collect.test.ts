@@ -166,7 +166,7 @@ describe("handleCollect", () => {
     await registerSources(db, [stripe], new Set());
     await handleCollect({ kind: "start", sourceId: stripe.id, runId: "run-cloud-0001" }, env);
     expect(messages).toHaveLength(0);
-    expect(await dueOf(db, stripe.id)).toBe(T + 7 * DAY);
+    expect(await dueOf(db, stripe.id)).toBe(T + DAY);
     expect(await db.select().from(schema.jobs)).toHaveLength(2);
     expect(logs).toEqual([
       expect.objectContaining({
@@ -316,20 +316,21 @@ describe("handleCollect", () => {
     const { env, db, logs } = harness();
     await registerSources(db, [stripe], new Set());
     await handleCollect({ kind: "start", sourceId: stripe.id, runId: "run-first-0001" }, env);
-    const base = env.fetch!;
-    let marked = false;
-    env.fetch = async (input, init) => {
-      if (!marked) {
-        marked = true;
-        await db
-          .update(schema.runs)
-          .set({ status: "partial" })
-          .where(eq(schema.runs.id, "run-reaped-0001"));
-      }
-      return base(input, init);
-    };
+    // A run id that is already finished/reaped before this attempt (startRun replays it and its
+    // sync/finalize is a no-op reporting applied:false).
+    await db.insert(schema.runs).values({
+      id: "run-reaped-0001",
+      sourceId: stripe.id,
+      runnerId: "worker",
+      collectorVersion: "t",
+      startedAt: T,
+      finishedAt: T + 1,
+      status: "partial",
+      closed: null,
+      reopened: null,
+      issues: [],
+    });
     await handleCollect({ kind: "start", sourceId: stripe.id, runId: "run-reaped-0001" }, env);
-    expect(marked).toBe(true);
     expect(logs.at(-1)).toMatchObject({ outcome: "partial" });
   });
 

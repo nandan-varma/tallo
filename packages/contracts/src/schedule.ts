@@ -3,7 +3,10 @@
  * page all read the same numbers from here.
  */
 
-/** `hot`: large employers, collected daily. `normal` and `rare`: weekly. */
+/**
+ * Every active board is collected daily. `hot` (sources/hot.json) is a priority label (a newly hot board is due
+ * immediately); `rare` is a legacy stored value kept so the schema needs no migration. All tiers use the same day.
+ */
 export const TIERS = ["hot", "normal", "rare"] as const;
 export type Tier = (typeof TIERS)[number];
 
@@ -11,7 +14,7 @@ const HOUR = 3600;
 const DAY = 86400;
 
 export const SCHEDULE = {
-  interval: { hot: DAY, normal: 7 * DAY, rare: 7 * DAY },
+  interval: { hot: DAY, normal: DAY, rare: DAY },
   /** A board seen dead (repeated 404s) is checked rarely: it may come back. */
   deadInterval: 30 * DAY,
   /**

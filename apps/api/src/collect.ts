@@ -31,6 +31,7 @@ import {
   jdKey,
   sourceConfig,
   startRun,
+  syncRun,
 } from "@tallo/db";
 import { createHostLimiter, type HostLimiter, podKey } from "@tallo/http";
 
@@ -82,6 +83,7 @@ function directIngest(db: Db, blobs: BlobStore): Ingest {
     startRun: (run) => startRun(db, run),
     diff: (runId, postings) => diff(db, runId, postings),
     diffOrFinish: (runId, postings, finish) => diffOrFinish(db, runId, postings, finish),
+    syncRun: (runId, input) => syncRun(db, runId, input),
     missingBlobs: async (hashes) => {
       const absent = await Promise.all(
         hashes.map(async (h) => ((await blobs.has(jdKey(h))) ? null : h)),
@@ -164,6 +166,7 @@ export async function handleCollect(msg: CollectMessage, env: CollectEnv): Promi
       startRun: metered(meter, direct.startRun),
       diff: metered(meter, direct.diff),
       diffOrFinish: metered(meter, direct.diffOrFinish),
+      syncRun: metered(meter, direct.syncRun),
       missingBlobs: metered(meter, direct.missingBlobs),
       putJd: metered(meter, direct.putJd),
       applyJobs: metered(meter, direct.applyJobs),

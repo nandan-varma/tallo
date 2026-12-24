@@ -88,6 +88,12 @@ export function meterIngest(ingest: Ingest, m: TimingMeter): Ingest {
   const metered: Ingest = {
     startRun: wrap("diffMs", (run) => ingest.startRun(run)),
     diffOrFinish: wrap("diffMs", (r, p, f) => ingest.diffOrFinish(r, p, f)),
+    syncRun: (create, input) => {
+      m.ingestCalls++;
+      return timed(m, input.postings ? "diffMs" : "finalizeMs", () =>
+        ingest.syncRun(create, input),
+      );
+    },
     diff: wrap("diffMs", (r, p) => ingest.diff(r, p)),
     missingBlobs: wrap("uploadMs", (h) => ingest.missingBlobs(h)),
     putJd: wrap("uploadMs", (h, gz) => ingest.putJd(h, gz)),

@@ -49,6 +49,15 @@ new clients cannot finalize against the old API because old `finalizeSchema` req
 migration `0029` first, then update the Mac runner and redeploy the AWS Lambdas in the same window, and only then run
 `tallo maintenance raw-packs` to delete the legacy `raw/` objects.
 
+**Sync endpoint rollout order.** `POST /v1/runs/:id/sync` (D24) is additive: the API still serves `/v1/runs` start,
+`/diff-or-finish`, `/diff` and `/finalize` with the same closure rules, so deploy the API first and then the Mac
+runner and AWS Lambdas (a new runner talking to an old API gets 404 on `/v1/runs/:id/sync` and cannot collect).
+Old runners against the new API keep working: start still creates the running row and returns the stored validator,
+and the second call may use the older endpoints or the new sync call. `FinalizeResult.applied` and `progressed` are
+optional additions: old APIs omit them and the engine treats absence as applied, while old runners ignore them.
+Listing budget stops and `progressed`/`continueWindow` behavior need the new API; keep the release window short so
+budget partials are accepted once the new runners start.
+
 Schema changes: edit `packages/db/src/schema.ts`, run `pnpm --filter @tallo/db exec drizzle-kit generate`, never edit
 generated SQL (FTS is a custom migration). Migrations are forward-only and applied before the API is deployed, so write
 them additive (new column or index) and make the old code tolerate them. **A release never drops a column (or index it
@@ -209,8 +218,8 @@ curl -H "authorization: Bearer $TALLO_INGEST_TOKEN" https://tallo-api.nandan.fyi
 ```
 
 To hand scheduled collection to the cloud, set `COLLECT_ENABLED` to `"1"` in `apps/api/wrangler.json`
-and run `pnpm release`: the same switch adds the `*/5` cron trigger on deploy (`cloudflare.config.ts`), and the tick claims `COLLECT_BATCH` (40) due boards, weekly per
-board (`hot.json` daily), backing off 1 h, 3 h, 6 h, 24 h after a failure; consumer `max_concurrency` is 8. Set it back
+and run `pnpm release`: the same switch adds the `*/5` cron trigger on deploy (`cloudflare.config.ts`), and the tick claims `COLLECT_BATCH` (40) due boards, daily per
+board (`hot.json` is a priority label; every tier is daily), backing off 1 h, 3 h, 6 h, 24 h after a failure; consumer `max_concurrency` is 8. Set it back
 to `"0"` and release to stop and remove the trigger. The trigger list is derived from `wrangler.json` at deploy time, so
 changing the var only in the dashboard will not add or remove it. Update the config test that intentionally asserts the
 current off state.
@@ -309,10 +318,20 @@ the page and is not part of the `/v1` public API.
    scratch cursor and regroup age. If the purge backlog is large, pace `tallo maintenance purge` to the write budget.
    Run `tallo maintenance orphans --dry-run --pages 1` and `tallo maintenance scratch --dry-run --pages 1` to see
    R2 leftovers; real runs are operator-only after the preview.
-3. `wrangler d1 info tallo --json`: `rows_written_24h`. The Workers Paid plan includes 50M writes a month (about 1.6M a
-   day); steady-state weekly collection writes roughly 0.2M to 0.8M a day. A sustained day above 1.6M means a bulk
-   re-fetch (a platform `version` bump), a large purge/gc catch-up, or a stuck retry loop: look at `runs` for repeated
-   partials and `tallo maintenance status` for the step counts.
+3. `wrangler d1 info tallo --json`: `rows_written_24h` and `database_size`. The Workers Paid plan includes 50M writes
+   a month (about 1.6M a day) and 25B reads. With **every board collected daily** (D24), a no-change board costs 2
+   Worker requests and 10 D1 rows written including index entries (start: source update 1 + running run insert 5;
+   finish: source update 3 + run update 1); changed runs add changed-postings writes (~7 rows per changed posting,
+   ~9 per new posting). Against `origin/main` today that is the same 2 requests and 10 rows written, with 9 instead of
+   13 D1 statements for a full unchanged listing (7 instead of 10 for a 304). At paid overage rates (D1 rows written
+   $1/M, reads $0.001/M, storage $0.75/GB-mo; Workers requests $0.30/M, CPU $0.02/M ms; R2 Class A $4.50/M, Class B
+   $0.36/M) the modelled daily-schedule collection is about **$14.9/month before and $14.7/month after these cuts**
+   (11.5k boards/day, 3 changed/new postings per board/day, 2.7GB D1; D1 writes $11.11 unchanged, requests $0.26
+   unchanged, reads $0.45 → $0.21, storage $2.02 unchanged), far inside the included allowances. A sustained day above
+   1.6M writes means a bulk re-fetch (a platform `version` bump, as #354 caused), a large purge/gc catch-up, or a
+   stuck retry loop: look at `runs` for repeated partials and `tallo maintenance status` for the step counts. If 503s
+   return, ingest now makes fewer, smaller reads per board (D24); check
+   `wrangler d1 insights tallo --timePeriod 1d --sort-by time` and `wrangler tail tallo-api` first.
 4. `tallo sources --dead`: boards confirmed gone (a 404 on the board's own API) are removed from `sources/*.json` and
    retired with `tallo retire <platform:key>`; retired sources' run history is pruned 30 days later.
 

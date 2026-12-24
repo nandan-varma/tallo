@@ -114,6 +114,54 @@ describe("api", () => {
     expect(done).toEqual({ applied: 1, invalid: [], bounded: [], missingBlobs: [] });
   });
 
+  it("syncs an unchanged board in one call and records the finished run row once", async () => {
+    const { call, db } = setup();
+    const runId = "run-sync-api-01";
+    const finish = {
+      listingComplete: true,
+      detailsComplete: true,
+      emptyIsAuthoritative: true,
+      requests: 1,
+      finishedAt: now(),
+      issues: [],
+      boardNotFound: false,
+      notModified: false,
+      validator: "1.1|etag",
+    };
+    const started = await call("/v1/runs", INGEST, {
+      method: "POST",
+      json: { runId, source, runnerId: "mac", collectorVersion: "t", startedAt: now() },
+    });
+    expect(started.status).toBe(201);
+    const response = await call(`/v1/runs/${runId}/sync`, INGEST, {
+      method: "POST",
+      json: { postings: [], finish },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      changed: [],
+      finalized: { status: "complete", closureApplied: true, closed: 0, reopened: 0 },
+    });
+    const [run] = await db.select().from(schema.runs).where(eq(schema.runs.id, runId));
+    expect(run).toMatchObject({ status: "complete", seen: 0, closed: 0, reopened: 0 });
+    // Replaying the same request returns the same result without a second run row or write.
+    const replay = await call(`/v1/runs/${runId}/sync`, INGEST, {
+      method: "POST",
+      json: { postings: [], finish },
+    });
+    expect(await replay.json()).toMatchObject({
+      changed: [],
+      finalized: {
+        status: "complete",
+        closureApplied: true,
+        closed: 0,
+        reopened: 0,
+        applied: false,
+      },
+    });
+    expect(await db.select().from(schema.runs)).toHaveLength(1);
+  });
+
   it("disallows crawlers on the API host", async () => {
     const { call } = setup();
     const response = await call("/robots.txt", null);

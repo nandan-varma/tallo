@@ -44,6 +44,14 @@ export interface Ingest {
     postings: { id: string; hash: string }[],
     finish: Omit<Finalize, "seenIds">,
   ): Promise<{ changed: string[]; finalized?: FinalizeResult }>;
+  /**
+   * Diff a started run and, when nothing changed (or with no postings to diff: a 304 or failed listing),
+   * finalize it. A changed board answers its changed ids; finish it with `finalize`.
+   */
+  syncRun(
+    runId: string,
+    input: { finish: Omit<Finalize, "seenIds">; postings?: { id: string; hash: string }[] },
+  ): Promise<{ changed: string[]; finalized?: FinalizeResult }>;
   missingBlobs(hashes: string[]): Promise<string[]>;
   putJd(hash: string, gz: Uint8Array): Promise<unknown>;
   applyJobs(runId: string, jobs: JobFacts[], uploaded?: string[]): Promise<ApplyResult>;
@@ -258,6 +266,14 @@ async function finishRun(
   return lapsedOutcome(body, result, changed);
 }
 
+/** Close an already-started run with no listing to diff (304, failed listing, listing budget stop). */
+async function finishOneShot(ingest: Ingest, runId: string, body: Finalize): Promise<Outcome> {
+  const { seenIds: _seen, ...finish } = body;
+  const result = await ingest.syncRun(runId, { finish });
+  if (!result.finalized) throw new Error("syncRun did not finalize a run with no postings");
+  return lapsedOutcome(body, result.finalized, 0);
+}
+
 /**
  * Start the run and list the board. Returns the plan (listing and diff) with fresh progress, or,
  * when the listing failed, the finished outcome: a failed run never closes anything.
@@ -282,13 +298,16 @@ export async function begin(
   const counter = { requests: 0 };
   const issues: Issue[] = [];
   const http = httpFor(source, options, counter);
-  const started = await ingest.startRun({
+  const create: CreateRun = {
     runId,
     source,
     runnerId: meta.runnerId,
     collectorVersion: meta.version,
     startedAt: meta.startedAt,
-  });
+  };
+  // Always create the running run (lease, busy 409, reaper) before listing; its stored validator is the
+  // one used for the conditional listing request.
+  const started = await ingest.startRun(create);
   const validator = rawValidator(started?.validator ?? null, platform);
   const ctx: CollectContext = {
     http,
@@ -339,7 +358,7 @@ export async function begin(
     // was the very first request.
     const boardNotFound =
       error instanceof HttpError && counter.requests === 1 && error.status === 404;
-    const finished = await finishRun(ingest, runId, {
+    const finished = await finishOneShot(ingest, runId, {
       seenIds: [],
       listingComplete: false,
       detailsComplete: false,
@@ -349,6 +368,7 @@ export async function begin(
       issues: issues.slice(0, ISSUE_CAP),
       boardNotFound,
       notModified: false,
+      validator: null,
     });
     return { finished };
   }
@@ -358,7 +378,7 @@ export async function begin(
       code: "pagination",
       message: `Listing stopped at the board time budget after ${listed.length} postings`,
     });
-    const finished = await finishRun(ingest, runId, {
+    const finished = await finishOneShot(ingest, runId, {
       seenIds: [],
       listingComplete: false,
       detailsComplete: false,
@@ -368,6 +388,7 @@ export async function begin(
       issues: issues.slice(0, ISSUE_CAP),
       boardNotFound: false,
       notModified: false,
+      validator: null,
     });
     return { finished };
   }
@@ -381,24 +402,19 @@ export async function begin(
         message: "Listing answered 304 to a validator that was not sent",
       });
     } else {
-      return {
-        plan: {
-          runId,
-          source,
-          runnerId: meta.runnerId,
-          version: meta.version,
-          startedAt: meta.startedAt,
-          listed: 0,
-          seenIds: [],
-          listing,
-          changed: [],
-        },
-        progress: {
-          ...emptyProgress(),
-          requests: counter.requests,
-          issues: issues.slice(0, ISSUE_CAP),
-        },
-      };
+      const finished = await finishOneShot(ingest, runId, {
+        seenIds: [],
+        listingComplete: listing.complete,
+        detailsComplete: true,
+        emptyIsAuthoritative: listing.emptyIsAuthoritative,
+        requests: counter.requests,
+        finishedAt: clock(options),
+        issues: issues.slice(0, ISSUE_CAP),
+        boardNotFound: false,
+        notModified: true,
+        validator: listing.validator ? `${validatorTag(platform)}${listing.validator}` : null,
+      });
+      return { finished };
     }
   }
 
@@ -433,7 +449,7 @@ export async function begin(
   };
   let changedIds: Set<string>;
   if (postings.length <= DIFF_MAX) {
-    const result = await ingest.diffOrFinish(runId, postings, finish);
+    const result = await ingest.syncRun(runId, { postings, finish });
     changedIds = new Set(result.changed);
     if (result.finalized) {
       log.info(

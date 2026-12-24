@@ -98,8 +98,9 @@ describe("re-applying what is stored", () => {
     const runId = await start(T + DAY);
     const before = writeCost(db);
     await ingest(runId, jobs, T + DAY);
-    // The run row and the source's listing time. No job row, no index, no FTS row.
-    expect(writeCost(db).rows - before.rows).toBe(2);
+    // The run's counters only: the source listing time is already set and the validator already clear, so
+    // the no-op source update is skipped. No job row, no index, no FTS row.
+    expect(writeCost(db).rows - before.rows).toBe(1);
   });
 
   it("does not check the blob store for a description the row already stores", async () => {

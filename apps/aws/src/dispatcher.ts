@@ -16,7 +16,6 @@ export interface SourceRow {
   nextDueAt?: number;
   lastCompleteRunAt?: number | null;
   lastListedAt?: number | null;
-  tier?: string;
 }
 
 export interface DispatchClaim {

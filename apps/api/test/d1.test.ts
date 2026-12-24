@@ -7,6 +7,7 @@ import {
   applyJobs,
   drainBlobGc,
   enqueueBlobGc,
+  finalize,
   jdKey,
   measure,
   memoryBlobs,
@@ -14,6 +15,7 @@ import {
   pruneRuns,
   retireSources,
   schema,
+  startRun,
   sweepJdOrphans,
   sweepRawPacks,
   sweepScratch,
@@ -297,6 +299,131 @@ it("drains blob GC on real D1, deleting orphans and repairing missing referenced
   expect(await db.select().from(schema.blobGc)).toEqual([{ hash: missing, queuedAt: now }]);
 });
 
+it("does not finalize a run reaped between its read and batch on real D1", async () => {
+  const { db, blobs } = metered();
+  const now = Math.floor(Date.now() / 1000);
+  const board = { ...source, id: "greenhouse:race-reap", key: "race-reap" };
+  const job = await prepareJob(
+    {
+      postingId: "gone",
+      title: "Software Engineer",
+      description: "Description.",
+      locations: [{ text: "Austin, TX", countryCode: "US", primary: true }],
+      compensation: [],
+      experience: [],
+      extras: {},
+    },
+    board,
+    hash("a"),
+  );
+  await blobs.put(jdKey(job.facts.jdHash), job.jd);
+  await startRun(
+    db,
+    {
+      runId: "run-race-reap-1",
+      source: board,
+      runnerId: "mac",
+      collectorVersion: "t",
+      startedAt: now,
+    },
+    now,
+  );
+  await applyJobs(db, blobs, "run-race-reap-1", [job.facts], now, {
+    uploaded: [job.facts.jdHash],
+  });
+  const first = await finalize(
+    db,
+    "run-race-reap-1",
+    {
+      seenIds: ["gone"],
+      listingComplete: true,
+      detailsComplete: true,
+      emptyIsAuthoritative: false,
+      requests: 1,
+      finishedAt: now + 1,
+      issues: [],
+    },
+    now + 1,
+  );
+  expect(first).toMatchObject({ status: "complete", applied: true });
+  // Seed a second run and mark it absent once; then a complete listing without it would close it.
+  await startRun(
+    db,
+    {
+      runId: "run-race-reap-2",
+      source: board,
+      runnerId: "mac",
+      collectorVersion: "t",
+      startedAt: now + 2,
+    },
+    now + 2,
+  );
+  await finalize(
+    db,
+    "run-race-reap-2",
+    {
+      seenIds: [],
+      listingComplete: true,
+      detailsComplete: true,
+      emptyIsAuthoritative: true,
+      requests: 1,
+      finishedAt: now + 3,
+      issues: [],
+    },
+    now + 3,
+  );
+  expect(await db.select().from(schema.jobs)).toHaveLength(1);
+
+  await startRun(
+    db,
+    {
+      runId: "run-race-reap-3",
+      source: board,
+      runnerId: "mac",
+      collectorVersion: "t",
+      startedAt: now + 4,
+    },
+    now + 4,
+  );
+  // The hourly reaper marks the run partial after finalize's read, before its batch executes.
+  const base = db;
+  const racing = new Proxy(db, {
+    get(target, prop) {
+      if (prop === "batch") {
+        return async (statements: never) => {
+          await base
+            .update(schema.runs)
+            .set({ status: "partial", finishedAt: now + 5 })
+            .where(eq(schema.runs.id, "run-race-reap-3"));
+          return target.batch(statements);
+        };
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  }) as typeof db;
+  const result = await finalize(
+    racing,
+    "run-race-reap-3",
+    {
+      seenIds: [],
+      listingComplete: true,
+      detailsComplete: true,
+      emptyIsAuthoritative: true,
+      requests: 1,
+      finishedAt: now + 6,
+      issues: [],
+    },
+    now + 6,
+  );
+  expect(result).toMatchObject({ status: "partial", applied: false });
+  const [run] = await db.select().from(schema.runs).where(eq(schema.runs.id, "run-race-reap-3"));
+  expect(run).toMatchObject({ status: "partial", finishedAt: now + 5 });
+  // The guarded closure update did not run: the first absence was not counted again and nothing closed.
+  const jobs = await db.select().from(schema.jobs);
+  expect(jobs[0]).toMatchObject({ absentRuns: 1, closedAt: null });
+});
+
 it("retires a large board in pages on real D1 and removes history on the final page", async () => {
   const { db } = metered();
   const now = Math.floor(Date.now() / 1000);
@@ -531,6 +658,108 @@ it("applyJobs looks up blob_gc and valid references with json_each on real D1", 
   });
   expect(second).toMatchObject({ applied: 1, missingBlobs: [] });
   expect(checked).toEqual([jdKey(prepared.facts.jdHash), jdKey(prepared.facts.jdHash)]);
+});
+
+it("updates a changed posting and regroups it on real D1 within the reduced statement budget", async () => {
+  const { db, blobs } = metered();
+  const now = Math.floor(Date.now() / 1000);
+  const board = {
+    id: "greenhouse:changed",
+    platform: "greenhouse",
+    key: "changed",
+    company: "Acme",
+    params: {},
+  };
+  const make = (postingId: string, description: string) =>
+    prepareJob(
+      {
+        postingId,
+        title: "Software Engineer",
+        description,
+        locations: [{ text: "Austin, TX", countryCode: "US", primary: true }],
+        compensation: [],
+        experience: [],
+        extras: {},
+      },
+      board,
+      hash("a"),
+    );
+  const a = await make("p1", "Shared description.");
+  const b = await make("p2", "Shared description.");
+  for (const job of [a, b]) await blobs.put(jdKey(job.facts.jdHash), job.jd);
+  const body = (seenIds: string[]) => ({
+    seenIds,
+    listingComplete: true,
+    detailsComplete: true,
+    emptyIsAuthoritative: false,
+    requests: 1,
+    finishedAt: now,
+    issues: [],
+    boardNotFound: false,
+    notModified: false,
+    validator: null,
+  });
+  await startRun(
+    db,
+    {
+      runId: "run-changed-01",
+      source: board,
+      runnerId: "mac",
+      collectorVersion: "t",
+      startedAt: now,
+    },
+    now,
+  );
+  await applyJobs(db, blobs, "run-changed-01", [a.facts, b.facts], now, {
+    uploaded: [a.facts.jdHash],
+  });
+  await finalize(db, "run-changed-01", body(["p1", "p2"]), now);
+
+  // p2 changes description (new dedupe key) and is re-applied without leaving its old group.
+  const moved = await prepareJob(
+    {
+      postingId: "p2",
+      title: "Software Engineer",
+      description: "Different description.",
+      locations: [{ text: "Austin, TX", countryCode: "US", primary: true }],
+      compensation: [],
+      experience: [],
+      extras: {},
+    },
+    board,
+    hash("a"),
+  );
+  await blobs.put(jdKey(moved.facts.jdHash), moved.jd);
+  await startRun(
+    db,
+    {
+      runId: "run-changed-02",
+      source: board,
+      runnerId: "mac",
+      collectorVersion: "t",
+      startedAt: now + 1,
+    },
+    now + 1,
+  );
+  const applyCost = await measure(async () => {
+    expect(
+      await applyJobs(db, blobs, "run-changed-02", [moved.facts], now + 1, {
+        uploaded: [moved.facts.jdHash],
+      }),
+    ).toMatchObject({ applied: 1, missingBlobs: [] });
+  });
+  expect(applyCost.statements).toBeLessThanOrEqual(8);
+  const finalizeCost = await measure(async () => {
+    expect(await finalize(db, "run-changed-02", body(["p1", "p2"]), now + 1)).toMatchObject({
+      status: "complete",
+      closureApplied: true,
+    });
+  });
+  // 6 statements, plus the dup_of unlink for a row that left its group.
+  expect(finalizeCost.statements).toBeLessThanOrEqual(7);
+  const [p2] = await db.select().from(schema.jobs).where(eq(schema.jobs.postingId, "p2"));
+  expect(p2).toMatchObject({ dupOf: null, updatedAt: now + 1 });
+  expect(p2?.jdHash).toBe(moved.facts.jdHash);
 });
 
 it("prunes expired runs on real D1 through the started_at index", async () => {
