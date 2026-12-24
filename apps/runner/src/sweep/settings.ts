@@ -167,23 +167,14 @@ export const LANES: LaneDef[] = [
     ),
   ),
   multiHost(
-    // Heavy: the other employer-owned sites (TalentBrew, Phenom, SuccessFactors, Best Buy, FedEx) and the Eightfold
+    // Heavy: the other employer-owned sites (TalentBrew, Phenom, SuccessFactors, FedEx) and the Eightfold
     // tenants added in #339. The Eightfold search hosts use fixed floors (1 request/s, Qualcomm 2.5 s because it
     // throttles above ~30 requests a minute); the idle-host picker spreads the small number of boards so each host
     // keeps its own fixed pace.
     heavy(
       lane(
         "employer-sites",
-        [
-          "radancy",
-          "phenom",
-          "successfactors",
-          "bestbuy",
-          "fedex",
-          "qualcomm",
-          "morganstanley",
-          "ericsson",
-        ],
+        ["radancy", "phenom", "successfactors", "fedex", "qualcomm", "morganstanley", "ericsson"],
         6,
         2,
         500,
@@ -191,7 +182,6 @@ export const LANES: LaneDef[] = [
           radancy: { perHost: 1, gapMs: 700 },
           phenom: { perHost: 2, gapMs: 500 },
           successfactors: { perHost: 2, gapMs: 500 },
-          bestbuy: { perHost: 2, gapMs: 500 },
           fedex: { perHost: 2, gapMs: 500 },
           qualcomm: { perHost: 1, gapMs: 2500 },
           morganstanley: { perHost: 1, gapMs: 1000 },
