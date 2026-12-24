@@ -377,10 +377,6 @@ describe("request hosts", () => {
     ]);
     expect(requestHosts(src("personio", "acme"))).toEqual(["acme.jobs.personio.de"]);
     expect(requestHosts(src("teamtailor", "acme"))).toEqual(["acme.teamtailor.com"]);
-    expect(requestHosts(src("bestbuy", "jobs.bestbuy.com"))).toEqual([
-      "jobs.bestbuy.com",
-      "bestbuy.service-now.com",
-    ]);
     expect(requestHosts(src("workday", "a/x", { wd: "wd1" }))).toEqual(["wd1.myworkdayjobs.com"]);
     expect(requestHosts(src("oraclecloud", "jpmc.fa.oraclecloud.com"))).toEqual([
       "fa.oraclecloud.com",

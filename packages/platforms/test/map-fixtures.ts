@@ -1,4 +1,4 @@
-import type { Json, JsonObject, RawPosting, SourceConfig } from "@tallo/contracts";
+import type { Json, RawPosting, SourceConfig } from "@tallo/contracts";
 import { arr, obj } from "@tallo/contracts";
 import {
   fedex,
@@ -125,21 +125,6 @@ export async function fixtureCases(): Promise<FixtureCase[]> {
   );
 
   const radancySource = source("radancy", "www.att.jobs");
-  const bestbuyJob = item<JsonObject>(
-    "bestbuy-paid-page",
-    "result",
-    "containers",
-    0,
-    "rows",
-    0,
-    "columns",
-    0,
-    "widgets",
-    0,
-    "widget",
-    "data",
-    "job",
-  );
 
   return [
     {
@@ -161,19 +146,6 @@ export async function fixtureCases(): Promise<FixtureCase[]> {
       platform: "bamboohr",
       source: source("bamboohr", "cardinal"),
       posting: { id: "48", listing: {}, detail: item("bamboohr-detail", "result") },
-    },
-    {
-      platform: "bestbuy",
-      source: source("bestbuy", "jobs.bestbuy.com"),
-      posting: {
-        id: "1056984BR",
-        listing: {
-          id: "1056984BR",
-          url: "https://jobs.bestbuy.com/bby?id=job_details&req_id=1056984BR",
-          lastmod: "2026-11-22",
-        },
-        detail: { job: bestbuyJob },
-      },
     },
     {
       platform: "breezy",

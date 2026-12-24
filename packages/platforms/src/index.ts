@@ -3,7 +3,6 @@ import { amazon } from "./amazon/index.ts";
 import { apple } from "./apple/index.ts";
 import { ashby } from "./ashby/index.ts";
 import { bamboohr, requestHosts as bamboohrHosts } from "./bamboohr/index.ts";
-import { bestbuy, requestHosts as bestbuyHosts } from "./bestbuy/index.ts";
 import { breezy, requestHosts as breezyHosts } from "./breezy/index.ts";
 import { ericsson } from "./ericsson/index.ts";
 import { fedex } from "./fedex/index.ts";
@@ -70,7 +69,6 @@ export const platforms: Record<string, Platform> = Object.fromEntries(
     successfactors,
     fedex,
     phenom,
-    bestbuy,
     successfactors,
     qualcomm,
     morganstanley,
@@ -117,8 +115,6 @@ export function requestHosts(source: SourceConfig): string[] {
       return radancyHosts(source);
     case "successfactors":
       return successfactorsHosts(source);
-    case "bestbuy":
-      return bestbuyHosts(source);
     case "oraclecloud":
       return oracleHosts(source);
     case "workday":
@@ -146,7 +142,6 @@ export {
   apple,
   ashby,
   bamboohr,
-  bestbuy,
   breezy,
   ericsson,
   fedex,

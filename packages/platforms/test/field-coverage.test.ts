@@ -5,7 +5,6 @@ import { IGNORED_FIELDS as AMAZON_IGNORED, amazon } from "../src/amazon/index.ts
 import { IGNORED_FIELDS as APPLE_IGNORED, apple } from "../src/apple/index.ts";
 import { IGNORED_FIELDS as ASHBY_IGNORED, ashby } from "../src/ashby/index.ts";
 import { IGNORED_FIELDS as BAMBOOHR_IGNORED, bamboohr } from "../src/bamboohr/index.ts";
-import { IGNORED_FIELDS as BESTBUY_IGNORED, bestbuy } from "../src/bestbuy/index.ts";
 import { IGNORED_FIELDS as BREEZY_IGNORED, breezy } from "../src/breezy/index.ts";
 import { IGNORED_FIELDS as ERICSSON_IGNORED, ericsson } from "../src/ericsson/index.ts";
 import { IGNORED_FIELDS as FEDEX_IGNORED, fedex } from "../src/fedex/index.ts";
@@ -60,7 +59,6 @@ const ignoredByPlatform: Record<string, readonly string[]> = {
   apple: APPLE_IGNORED,
   ashby: ASHBY_IGNORED,
   bamboohr: BAMBOOHR_IGNORED,
-  bestbuy: BESTBUY_IGNORED,
   breezy: BREEZY_IGNORED,
   fedex: FEDEX_IGNORED,
   gem: GEM_IGNORED,
@@ -99,7 +97,6 @@ const platformsById = {
   apple,
   ashby,
   bamboohr,
-  bestbuy,
   breezy,
   fedex,
   gem,
@@ -373,33 +370,6 @@ async function extraCases(id: string, source: SourceConfig): Promise<FixturePost
           source,
         },
       ];
-    }
-    case "bestbuy": {
-      const job = (name: string): Json => {
-        const page = fixture(name) as {
-          result: {
-            containers: {
-              rows: { columns: { widgets: { widget: { data: { job: Json } } }[] }[] }[];
-            }[];
-          };
-        };
-        return page.result.containers[0]!.rows[0]!.columns[0]!.widgets[0]!.widget.data.job;
-      };
-      return [
-        { id: "1056996BR", page: "bestbuy-store-page" },
-        { id: "1056984BR", page: "bestbuy-paid-page" },
-      ].map(({ id, page }) => ({
-        posting: {
-          id,
-          listing: {
-            id,
-            url: `https://jobs.bestbuy.com/bby?id=job_details&req_id=${id}`,
-            lastmod: "2026-11-22",
-          },
-          detail: { job: job(page) },
-        },
-        source,
-      }));
     }
     case "fedex": {
       const cases: FixturePosting[] = [];
