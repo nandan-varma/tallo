@@ -3,10 +3,10 @@
 Collection runs on the Mac (`tallo sync` by hand, or `tallo sweep` from the runner or menu-bar app), which collects
 everything. The [AWS pipeline](../infra/aws/README.md) is a supported canary that runs a small daily sample (EventBridge
 08:00 UTC dispatch, ~13 runs/day measured in D1 as runner `aws-lambda`), sized within AWS free usage so we know it keeps
-working; it is not the primary path and may become it later. The Cloudflare cloud collector is abandoned (#264) and its
-code is pending removal. Postings hide after 14 days without a fresh listing. Design reasons:
-`docs/decisions.md`; operating: `docs/runbook.md`; platforms: `docs/platforms.md`. Collector parity check (legacy
-cloud collector): `pnpm parity` (verified on `lever:15five`).
+working; it is not the primary path and may become it later. The Cloudflare cloud collector is supported and tested
+but switched off (`COLLECT_ENABLED=0`; no five-minute trigger while off). Postings hide after 14 days without a fresh
+listing. Design reasons: `docs/decisions.md`; operating: `docs/runbook.md`; platforms: `docs/platforms.md`.
+Collector parity check: `pnpm parity` (verified on `lever:15five`).
 
 ## Catalog (2026-12-24 `tallo sources`)
 
@@ -19,7 +19,8 @@ Work and decisions live in GitHub issues; this is only the map.
 
 - **Credits-gated (hold until the monthly Cloudflare credits renew):** #265 D1 backup
   schedule, #270 the overdue sweep and first syncs of the new collectors (Starbucks,
-  FedEx, Radancy incl. Walgreens' full listing, Dell, UPS `phenom`, Best Buy).
+  FedEx, Radancy incl. Walgreens' full listing, Dell, UPS `phenom`, Best Buy). #264 cloud collector stays supported
+  and off until wanted.
 - **#137 Apple:** a collection trial was started 2026-11-22; read its result there, then decide.
 - **#269** TypeScript 7 / cf held back.
 - **Spend caps:** \$1 hard caps on the Workers and Durable Objects families (Cloudflare dashboard). Hitting one blocks

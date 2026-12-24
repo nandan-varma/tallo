@@ -64,6 +64,56 @@ describe("api", () => {
     }
   });
 
+  it("ingest jobs accept the uploaded protocol: missing first, then trusted without an R2 HEAD", async () => {
+    const { call } = setup();
+    const runId = "run-uploaded-01";
+    expect(
+      (
+        await call("/v1/runs", INGEST, {
+          method: "POST",
+          json: { runId, source, runnerId: "mac", collectorVersion: "t", startedAt: now() },
+        })
+      ).status,
+    ).toBe(201);
+    const job = await prepareJob(
+      {
+        postingId: "u1",
+        title: "Software Engineer",
+        description: "Uploaded description.",
+        locations: [{ text: "Austin, TX", countryCode: "US", primary: true }],
+        compensation: [],
+        experience: [],
+        extras: {},
+      },
+      source,
+      "a".repeat(64),
+    );
+    const route = `/v1/runs/${runId}/jobs`;
+    const early = await (
+      await call(route, INGEST, {
+        method: "POST",
+        json: { jobs: [job.facts], uploaded: [] },
+      })
+    ).json();
+    expect(early).toEqual({
+      applied: 0,
+      invalid: [],
+      bounded: [],
+      missingBlobs: [job.facts.jdHash],
+    });
+    expect(
+      (await call(`/v1/blobs/jd/${job.facts.jdHash}`, INGEST, { method: "PUT", body: job.jd }))
+        .status,
+    ).toBe(204);
+    const done = await (
+      await call(route, INGEST, {
+        method: "POST",
+        json: { jobs: [job.facts], uploaded: [job.facts.jdHash] },
+      })
+    ).json();
+    expect(done).toEqual({ applied: 1, invalid: [], bounded: [], missingBlobs: [] });
+  });
+
   it("disallows crawlers on the API host", async () => {
     const { call } = setup();
     const response = await call("/robots.txt", null);

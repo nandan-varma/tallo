@@ -3,10 +3,11 @@
 ## Goals and non-goals (v1)
 
 Public, read-only job search over ~11k company boards (the database stores what they state; the reader judges fit),
-collected on the Mac by the runner and menu-bar app today; an AWS canary runs a small daily sample and may become
-the primary path later. The Cloudflare cloud collector is abandoned and its code is pending removal. The web offers
-search on the home page; each result links to the employer's application. Not planned: accounts, any per-person data,
-AI in the product, SEO work, vector search, closed-job history. See `decisions.md` D15.
+collected by the Mac runner and menu-bar app today, with GitHub Actions sweeps, an AWS canary and a supported
+Cloudflare cloud collector sharing the same engine and ingest protocol; the cloud collector is currently switched off
+(`COLLECT_ENABLED=0`). The web offers search on the home page; each result links to the employer's application.
+Not planned: accounts, any per-person data, AI in the product, SEO work, vector search, closed-job history. See
+`decisions.md` D15.
 
 ## Boundaries
 
@@ -47,20 +48,21 @@ writing through the HTTP ingest protocol below; the Mac collects everything. The
 [AWS sample pipeline](../infra/aws/README.md) is a supported canary that runs a small daily sample (EventBridge
 08:00 UTC dispatch, ~13 runs/day measured in D1 as runner `aws-lambda`), sized within AWS free usage so we know it
 keeps working. It is not the primary path and may become it later; `schedules_enabled` switches it off
-(`infra/aws/README.md`). The Cloudflare cloud collector in `apps/api/src/collect.ts` is abandoned (#264); its
-code is pending removal.
+(`infra/aws/README.md`). The Cloudflare cloud collector in `apps/api/src/collect.ts` is supported and tested but
+switched off by default (`COLLECT_ENABLED=0`); its `*/5` cron is deployed only while the switch is on.
 - **Schedule (D1)**: `sources.next_due_at` (epoch seconds) and `sources.tier` (`hot`, `normal`, `rare`). Every board is
   collected once a week (`normal`, `rare`). Boards in `sources/hot.json` are `hot` and collected daily. A seen-dead board
   waits 30 days. A failed or partial run backs off 1h, 3h, 6h, then 24h for each further failure in a row
   (`sources.failure_count`; a complete run resets it), so a transient failure does not cost a week and a board that
   always fails costs one request a day. A board that has never listed anything waits 30 days after ten failures, and
   stays active. The policy is one pure function (`packages/contracts/src/schedule.ts`).
-- **Claim (Cloudflare collector, abandoned #264; cron every 5 minutes, trigger deployed but gated off by COLLECT_ENABLED)**: one statement moves up to `COLLECT_BATCH` (default 40) due boards' `next_due_at`
+- **Claim (Cloudflare collector, supported and off by default; cron every 5 minutes, deployed only while COLLECT_ENABLED is `"1"`)**: one statement moves up to `COLLECT_BATCH` (default 40) due boards' `next_due_at`
   forward by a 30-minute lease and returns them. Each becomes one `start` message on the queue `tallo-collect`. Two
-  claimers never get the same board. A crashed collector frees its boards when the lease ends. The cron does nothing
-  unless `COLLECT_ENABLED` is `"1"` (the kill switch). Boards with `params.egress: "local"` are never claimed, by the cron
+  claimers never get the same board. A crashed collector frees its boards when the lease ends. While the switch is off
+  the deployment has no five-minute trigger, and even a scheduled tick returns before reading any D1, R2, Queue or
+  Durable Object binding. Boards with `params.egress: "local"` are never claimed, by the cron
   or by name: they need the Mac's egress (see the runbook, "Boards that need the Mac's egress").
-- **Queue consumer (Cloudflare collector, abandoned #264)**: one board per invocation (`max_batch_size` 1, `max_concurrency` 8, `max_retries` 2, then the
+- **Queue consumer (Cloudflare collector, supported and off by default)**: one board per invocation (`max_batch_size` 1, `max_concurrency` 8, `max_retries` 2, then the
   dead-letter queue `tallo-collect-dlq`). It calls the same engine as the runner (`begin`, `advance`, `complete` in
   `packages/collect/src/engine.ts`) with the D1 and R2 bindings instead of HTTP.
 - **Slices**: a board's detail work is cut into slices of at most 100 postings and 800 subrequests (wall time 5 minutes).
@@ -80,8 +82,9 @@ code is pending removal.
 - **Failure kinds**: a 404 on a board's first request is `not_found` and counts toward dead (three in a row). A redirect
   off the host allowlist is `blocked` (issue code `blocked`): a failed run that never counts toward dead, because the
   source did not answer rather than saying it is gone. Only a successful listing resets the not-found streak.
-- **Observability**: one JSON line per invocation (`source`, `platform`, `outcome`: `complete`, `partial`, `not_found`,
-  `blocked`, `continued`, `busy`, `skipped`; `listed`, `changed`, `requests`, `subrequests`, `wall_ms`). Status (ingest token):
+- **Observability**: when the collector runs, one JSON line per cloud invocation (`source`, `platform`, `outcome`:
+  `complete`, `partial`, `not_found`, `blocked`, `continued`, `busy`, `skipped`; `listed`, `changed`, `requests`,
+  `subrequests`, `wall_ms`). Status (ingest token):
   `GET /v1/admin/collect/status` shows due counts by tier and platform, runs in flight, and the last 24 hours.
 - **Admin**: `POST /v1/admin/sources` (registers reviewed configs and the hot list; `tallo register`),
   `POST /v1/admin/collect` with `{sources: [...]}` (collects named boards now, even with the cron off),
@@ -101,11 +104,14 @@ is reaped as partial (nothing closes). Such a board is collected by the Mac runn
    sha256(fingerprint + platform version). Server answers which are new/changed.
 3. Detail + map + `prepareJob` for changed postings only (Worker CPU).
 4. `POST /v1/runs/:id/jobs` in batches of ≤200 (`jobsBatchSchema` in `packages/contracts/src/ingest.ts`; the
-   engine sends 100). The runner sends it first, then uploads the reported descriptions and re-sends only those
-   jobs. The Mac runner
+   engine sends 100) with `uploaded: []` first. The server trusts descriptions referenced by any job row whose
+   `source_hash` is non-empty (GC keeps referenced blobs and repairs missing ones) and always checks hashes queued in
+   `blob_gc`; a hash with empty `source_hash` is unknown. Unreferenced hashes not uploaded are reported missing without
+   an R2 HEAD. The runner uploads them and re-sends only those jobs with `uploaded: [hashes]`. The Mac runner
    gathers uploads from every board in flight into `POST /v1/blobs/jd` (`{blobs: [{hash, gz: base64}]}`, at most
    50, every hash verified before any is stored), because the zone blocks an IP past 120 requests in 10 s and the
-   runner paces itself to 10 a second; a description of 2 MB or more goes alone through `PUT /v1/blobs/jd/:hash`. A description the server already holds costs no check. `POST /v1/blobs/check`
+   runner paces itself to 10 a second; a description of 2 MB or more goes alone through `PUT /v1/blobs/jd/:hash`.
+   Callers that omit `uploaded` keep the older per-hash R2 HEAD check. `POST /v1/blobs/check`
    stays for other callers; the engine no longer uses it.
 5. (Detail, map and prepare of the changed postings run before step 4; see 3.)
 6. `PUT /v1/runs/:id/raw` the run's raw pack of changed postings.
@@ -212,7 +218,7 @@ postings, not with the catalog. The one-off backfill is about 0.94M writes, roug
 | Work                                                                    | Before                                                                                                  | After                                                                                                           |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | Hourly regroup window (`jobs_updated_idx`, canonicals, crossed sources) | 3 hourly passes read each changed row (3-hour look-back)                                                | About 1.5 passes per changed row: the window starts at the last pass (`regroup_state`) less 30 minutes          |
-| Hourly prune, `runs`                                                    | three full scans of `runs` per hour (the superseded ranking, the superseded select, the expired select) | index seeks on `runs_started_idx` and one scan of `runs_pack_idx` (about 2 packs per source, about 18k entries) |
+| Hourly prune, `runs`                                                    | three full scans of `runs` per hour (the superseded ranking, the superseded select, the expired select) | index seeks on `runs_started_idx` and one window pass over `runs_pack_idx` (about 2 packs per source, about 18k entries) |
 
 The prune row is the one that grows: `runs` keeps every run for 30 days (about 9k a day, so about 270k rows at steady state),
 which made the old hourly prune about 3 × 270k reads per hour (estimate; about 78k per hour at the 26k rows measured on

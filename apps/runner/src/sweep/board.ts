@@ -207,8 +207,8 @@ export function createBoardRunner(deps: BoardDeps): RunBoard {
     };
     const api: Api = {
       ...deps.api,
-      applyJobs: async (runId, jobs) => {
-        const result = await withErrorText(() => deps.api.applyJobs(runId, jobs));
+      applyJobs: async (runId, jobs, uploaded) => {
+        const result = await withErrorText(() => deps.api.applyJobs(runId, jobs, uploaded));
         usage.applied += result.applied;
         return result;
       },

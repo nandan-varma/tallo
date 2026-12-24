@@ -25,7 +25,7 @@ pnpm workspace, TypeScript everywhere, no build step (Node runs `.ts`; Wrangler/
 | `apps/mac`           | macOS menu-bar app (SwiftUI, Liquid Glass) that runs `tallo sweep` and shows its state; pauses on sleep, offline, heat. Not a pnpm package: see its README.      |
 | `infra/aws`          | Terraform for the AWS canary pipeline (EventBridge schedules off via `schedules_enabled`; Lambdas, DynamoDB, SQS, R2).                                         |
 | `transform/`         | dbt project and DuckDB fixture checks for the R2 lake marts.                                                                                                    |
-| `scripts/`           | `smoke.ts` release smoke test, `parity.ts` legacy cloud-collector parity check, `backup-d1.sh` D1 export.                                                       |
+| `scripts/`           | `smoke.ts` release smoke test, `parity.ts` cloud-collector parity check, `backup-d1.sh` D1 export.                                                              |
 | `sources/*.json`     | Board configs, one array per platform. Reviewed, trusted configuration.                                                                                         |
 
 ## Rules that must not be broken

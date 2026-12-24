@@ -219,7 +219,7 @@ function observeIngest(
     },
     missingBlobs: (hashes) => base.missingBlobs(hashes),
     putJd: (hash, gz) => base.putJd(hash, gz),
-    applyJobs: (runId, jobs) => base.applyJobs(runId, jobs),
+    applyJobs: (runId, jobs, uploaded) => base.applyJobs(runId, jobs, uploaded),
     putRaw: (runId, gz) => base.putRaw(runId, gz),
     finalize: async (runId, body) => {
       const result = await base.finalize(runId, body);

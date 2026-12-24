@@ -52,7 +52,15 @@ export const diffSchema = z.object({
   postings: z.array(z.object({ id: z.string().min(1).max(512), hash: hex64 })).max(50000),
 });
 
-export const jobsBatchSchema = z.object({ jobs: z.array(jobFactsSchema).min(1).max(200) });
+export const jobsBatchSchema = z.object({
+  jobs: z.array(jobFactsSchema).min(1).max(200),
+  /**
+   * Description hashes the caller has just uploaded for this batch (possibly empty on the first call).
+   * Present: the caller follows the upload-then-resend protocol, so unreferenced hashes not in this
+   * list are reported missing without an R2 HEAD. Omitted by older callers: the server checks R2.
+   */
+  uploaded: z.array(hex64).max(200).optional(),
+});
 
 export const blobCheckSchema = z.object({ hashes: z.array(hex64).max(1000) });
 

@@ -186,9 +186,11 @@ export function createApi(
           .put(`v1/blobs/jd/${hash}`, { body: gz as Uint8Array<ArrayBuffer> })
           .then(() => undefined),
     ),
-    applyJobs: (runId: string, jobs: JobFacts[]) =>
+    applyJobs: (runId: string, jobs: JobFacts[], uploaded?: string[]) =>
       client
-        .post(`v1/runs/${runId}/jobs`, { json: { jobs } })
+        .post(`v1/runs/${runId}/jobs`, {
+          json: { jobs, ...(uploaded === undefined ? {} : { uploaded }) },
+        })
         .json()
         .then((body) => applyResultSchema.parse(body)),
     putRaw: (runId: string, gz: Uint8Array) =>

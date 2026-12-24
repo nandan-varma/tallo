@@ -126,8 +126,15 @@ export function createHttpIngest(options: HttpIngestOptions): Ingest {
       await request("PUT", `v1/blobs/jd/${hash}`, { bytes: gz });
     },
 
-    applyJobs: async (runId: string, jobs: JobFacts[]): Promise<ApplyResult> => {
-      const body = await json<unknown>("POST", `v1/runs/${runId}/jobs`, { jobs });
+    applyJobs: async (
+      runId: string,
+      jobs: JobFacts[],
+      uploaded?: string[],
+    ): Promise<ApplyResult> => {
+      const body = await json<unknown>("POST", `v1/runs/${runId}/jobs`, {
+        jobs,
+        ...(uploaded === undefined ? {} : { uploaded }),
+      });
       return applyResultSchema.parse(body);
     },
 

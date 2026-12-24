@@ -1,4 +1,5 @@
 import { bindings, defineConfig, exports, triggers } from "cf/config";
+import { activeCrons } from "./src/crons.ts";
 import config from "./wrangler.json" with { type: "json" };
 
 // Wrangler is the single configuration source; cf owns this Worker's deployment.
@@ -23,7 +24,11 @@ export default defineConfig({
     limits: { cpuMs: config.limits.cpu_ms },
     domains: config.routes.map((route) => route.pattern),
     triggers: [
-      ...config.triggers.crons.map((schedule) => triggers.scheduled({ schedule })),
+      // The five-minute collection tick exists only while the kill switch is on; the same
+      // COLLECT_ENABLED in wrangler.json adds or removes it on the next deploy.
+      ...activeCrons(config.triggers.crons, config.vars.COLLECT_ENABLED === "1").map((schedule) =>
+        triggers.scheduled({ schedule }),
+      ),
       triggers.queue({
         name: consumer.queue,
         deadLetterQueue: consumer.dead_letter_queue,

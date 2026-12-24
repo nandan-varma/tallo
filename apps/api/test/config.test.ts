@@ -1,6 +1,7 @@
 import { bindings, triggers } from "cf/config";
 import { describe, expect, it } from "vitest";
 import deployment from "../cloudflare.config.ts";
+import { activeCrons, COLLECT_CRON, HOUSEKEEPING_CRON } from "../src/crons.ts";
 import config from "../wrangler.json" with { type: "json" };
 
 describe("API Worker configuration", () => {
@@ -10,7 +11,17 @@ describe("API Worker configuration", () => {
     for (const [key, value] of Object.entries(config.vars)) {
       expect(deployment.worker?.env?.[key]).toEqual(bindings.text(value));
     }
-    for (const schedule of config.triggers.crons) {
+    expect(config.triggers.crons).toEqual([COLLECT_CRON, HOUSEKEEPING_CRON]);
+    expect(activeCrons(config.triggers.crons, false)).toEqual([HOUSEKEEPING_CRON]);
+    expect(activeCrons(config.triggers.crons, true)).toEqual([COLLECT_CRON, HOUSEKEEPING_CRON]);
+    // The five-minute collection trigger is deployed only while COLLECT_ENABLED is "1".
+    const scheduled = (deployment.worker?.triggers ?? [])
+      .filter((trigger) => trigger.type === "scheduled")
+      .map((trigger) => trigger.schedule);
+    const expected =
+      config.vars.COLLECT_ENABLED === "1" ? [COLLECT_CRON, HOUSEKEEPING_CRON] : [HOUSEKEEPING_CRON];
+    expect(scheduled).toEqual(expected);
+    for (const schedule of expected) {
       expect(deployment.worker?.triggers).toContainEqual(triggers.scheduled({ schedule }));
     }
   });

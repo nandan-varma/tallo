@@ -34,6 +34,7 @@ const board =
  */
 function server(opts: { conditional: boolean }) {
   const calls: string[] = [];
+  const uploadedCalls: (string[] | undefined)[] = [];
   const hashes = new Map<string, string>();
   const blobs = new Set<string>();
   let validator: string | null = null;
@@ -54,9 +55,12 @@ function server(opts: { conditional: boolean }) {
     diff: note("diff", async (_id, postings) => diffNow(postings)),
     missingBlobs: note("blobs", async (h) => h.filter((x) => !blobs.has(x))),
     putJd: note("putJd", async (hash) => void blobs.add(hash)),
-    applyJobs: note("jobs", async (_id, jobs) => {
-      const missingBlobs = [...new Set(jobs.map((j) => j.jdHash).filter((h) => !blobs.has(h)))];
-      const ready = jobs.filter((j) => blobs.has(j.jdHash));
+    applyJobs: note("jobs", async (_id, jobs, uploaded) => {
+      uploadedCalls.push(uploaded);
+      const declared = new Set(uploaded ?? []);
+      const present = (hash: string) => blobs.has(hash) || declared.has(hash);
+      const missingBlobs = [...new Set(jobs.map((j) => j.jdHash).filter((h) => !present(h)))];
+      const ready = jobs.filter((j) => present(j.jdHash));
       for (const j of ready) hashes.set(j.postingId, j.sourceHash);
       return { applied: ready.length, missingBlobs, invalid: [], bounded: [] };
     }),
@@ -87,7 +91,7 @@ function server(opts: { conditional: boolean }) {
     const outcome = await collectSource(source, meta(id), options);
     return { calls: [...calls], outcome };
   };
-  return { run, hashes, blobs };
+  return { run, hashes, blobs, uploadedCalls };
 }
 
 describe("ingest round trips per board", () => {
@@ -106,6 +110,10 @@ describe("ingest round trips per board", () => {
       "finalize",
     ]);
     expect(outcome.changed).toBeGreaterThan(0);
+    // The engine declares an empty upload set first, then the hashes it just uploaded.
+    expect(s.uploadedCalls).toHaveLength(2);
+    expect(s.uploadedCalls[0]).toEqual([]);
+    expect(new Set(s.uploadedCalls[1])).toEqual(s.blobs);
   });
 
   it("changed postings whose descriptions are stored: start, diff, jobs, raw, finalize", async () => {
