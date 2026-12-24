@@ -36,19 +36,6 @@ what this commit generates (the web Worker prerenders it, so a web deploy is wha
 (`engineer`, `manager`, `analyst`, a company, a remote search, a date sort) is not a 200 in 8 seconds, or when the
 API host answers public reads. A short run of 503 "Database busy" right after a deploy is retried; a lasting one fails the release.
 
-**Raw-pack rollout order.** The API no longer has `PUT /v1/runs/:id/raw`: a legacy runner or AWS Lambda that still
-uploads a raw pack gets Hono's plain `404 Not Found`, stores nothing, and this release never reads or writes
-`runs.raw_key`/`runs.raw_uploaded`/`runs_pack_idx`. Those legacy columns and index stay in the schema for the currently
-deployed API while migration `0029` (which only drops `jobs_sort_at_idx`) runs before the deploy; the column drop is a
-separate follow-up branch (`perf/drop-raw-columns`) that merges only after this release is live. An old Mac runner
-catches the failed upload in `complete()`, applies the run's jobs, then finalizes it `partial` with an "Upload failed"
-issue (no closure; the board backs off). A deployed old AWS Lambda throws before finalize on that SQS delivery; SQS
-retries it (3 receives, then the dead-letter queue) and a run left `running` is marked `partial` by the hourly reaper
-after its 2 h lease. Old finalize bodies carrying `rawKey: null` are still accepted (Zod strips the unknown field), but
-new clients cannot finalize against the old API because old `finalizeSchema` requires `rawKey`. Deploy the API +
-migration `0029` first, then update the Mac runner and redeploy the AWS Lambdas in the same window, and only then run
-`tallo maintenance raw-packs` to delete the legacy `raw/` objects.
-
 **Sync endpoint rollout order.** `POST /v1/runs/:id/sync` (D24) is additive: the API still serves `/v1/runs` start,
 `/diff-or-finish`, `/diff` and `/finalize` with the same closure rules, so deploy the API first and then the Mac
 runner and AWS Lambdas (a new runner talking to an old API gets 404 on `/v1/runs/:id/sync` and cannot collect).
@@ -272,9 +259,6 @@ tallo maintenance purge --dry-run --pages 1          # preview closed >30d catch
 tallo maintenance purge --pages 10 --limit 5000      # same code as hourly purge
 tallo maintenance orphans --dry-run --pages 1        # jd/ unreferenced (queued to blob_gc)
 tallo maintenance orphans --pages 100                # jd/ orphans -> blob_gc
-tallo maintenance raw-packs --dry-run --pages 1      # preview legacy raw/ packs (no deletes)
-tallo maintenance raw-packs --dry-run --pages 30     # full preview of legacy raw/ packs
-tallo maintenance raw-packs --pages 30               # one-off: delete every legacy raw/ pack
 tallo maintenance gc --dry-run --pages 1             # blob_gc hashes queued >1 h
 tallo maintenance gc --pages 100                     # delete unreferenced descriptions
 tallo maintenance scratch --dry-run --pages 1        # work/ older than 24 h, run not running
@@ -282,12 +266,9 @@ tallo maintenance scratch --pages 10
 ```
 
 `orphans` lists `jd/` (1000-key pages) and queues unreferenced hashes to `blob_gc` (they wait the 1 h delay, then
-`gc` or the hourly step deletes them). `raw-packs` is a one-off legacy cleanup, run only after the no-more-raw-packs
-code is deployed: it lists the `raw/` prefix in pages of up to 1,000 objects (R2 list is Class A,
-deletes are free) and deletes every object in each page; it writes no D1 rows. `--pages` defaults to 1, so pass enough
-pages for the backlog (about 22 for 21k packs) and re-run until a dry run reports `seen: 0` / `nextCursor: null`.
-`tallo maintenance status` shows the persisted last hourly steps, `blob_gc` backlog (ready/total), closed >30d
-backlog, scratch cursor, and regroup `checked_at` age/cursor.
+`gc` or the hourly step deletes them). `--pages` defaults to 1, so pass enough pages for the backlog and re-run until
+a dry run reports `seen: 0` / `nextCursor: null`. `tallo maintenance status` shows the persisted last hourly steps,
+`blob_gc` backlog (ready/total), closed >30d backlog, scratch cursor, and regroup `checked_at` age/cursor.
 
 ## Status page
 

@@ -432,40 +432,6 @@ export async function sweepJdOrphans(
   };
 }
 
-/**
- * One-off cleanup of legacy `raw/` run packs (no code reads them). Enumerates the `raw/` prefix in
- * R2 list pages of at most 1,000 and deletes every object in the page when not dry-run; writes
- * nothing to D1 (legacy raw_key/raw_uploaded columns stay for the deployed API and drop in a follow-up release). R2 lists are
- * Class A and deletes are free. Paged by `cursor`; `dryRun` reports counts/bytes/samples only.
- */
-export async function sweepRawPacks(
-  blobs: BlobStore,
-  {
-    dryRun = false,
-    cursor = null,
-    limit = LIST_PAGE,
-  }: { dryRun?: boolean; cursor?: string | null; limit?: number } = {},
-): Promise<MaintenancePage> {
-  const page = await blobs.list({
-    prefix: "raw/",
-    ...(cursor ? { cursor } : {}),
-    limit: Math.min(Math.max(1, limit), LIST_PAGE),
-  });
-  if (!dryRun && page.objects.length > 0)
-    await blobs.deleteMany(page.objects.map((object) => object.key));
-  if (page.truncated && !page.cursor) throw new Error("R2 list was truncated without a cursor");
-  return {
-    dryRun,
-    counts: {
-      seen: page.objects.length,
-      deleted: dryRun ? 0 : page.objects.length,
-    },
-    bytes: page.objects.reduce((sum, object) => sum + object.size, 0),
-    sampleKeys: page.objects.slice(0, SAMPLE_CAP).map((object) => object.key),
-    nextCursor: page.truncated ? (page.cursor ?? null) : null,
-  };
-}
-
 /** One upsert per hourly pass (`id` 1), with every step's outcome in the JSON summary. */
 export async function saveHousekeepingRun(
   db: Db,

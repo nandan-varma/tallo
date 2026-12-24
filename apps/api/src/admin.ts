@@ -14,7 +14,6 @@ import {
   retireSources,
   reviveSources,
   sweepJdOrphans,
-  sweepRawPacks,
   sweepScratch,
 } from "@tallo/db";
 import { platformFor } from "@tallo/platforms";
@@ -194,23 +193,6 @@ export function adminRoutes({
       const { dryRun, limit, cursor } = c.req.valid("json");
       return c.json(
         await sweepJdOrphans(db, blobs, undefined, {
-          dryRun,
-          limit: limit ?? 1000,
-          cursor: cursor ?? null,
-        }),
-      );
-    },
-  );
-
-  /** One-off: delete legacy `raw/` run packs (paged R2 list; no D1 writes). Dry-run first. */
-  routes.post(
-    "/v1/admin/maintenance/raw-packs",
-    write,
-    zValidator("json", maintenancePageSchema),
-    async (c) => {
-      const { dryRun, limit, cursor } = c.req.valid("json");
-      return c.json(
-        await sweepRawPacks(blobs, {
           dryRun,
           limit: limit ?? 1000,
           cursor: cursor ?? null,

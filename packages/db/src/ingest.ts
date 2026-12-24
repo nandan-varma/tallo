@@ -29,7 +29,6 @@ import { batch, CHUNK, changedRows, chunks, jsonIds, nowSeconds } from "./db.ts"
 import { DEDUPE_WINDOW, regroup, regroupSource } from "./dedupe.ts";
 import { IngestError } from "./ingest-error.ts";
 import { enqueueBlobGcStatements } from "./maintenance.ts";
-import { runsInsert } from "./runs-columns.ts";
 import { companies, jobs, runs, sources, titleTokens } from "./schema.ts";
 
 const RUN_LEASE_SECONDS = 2 * 60 * 60;
@@ -139,10 +138,8 @@ async function createRunningRun(
     // Config is unchanged: record the start without rewriting every config column.
     statements.push(db.update(sources).set({ lastRunAt: now }).where(eq(sources.id, source.id)));
   }
-  // Insert-only view omits the legacy raw_key/raw_uploaded columns, relying on DB defaults while the
-  // deployed API still reads them.
   statements.push(
-    db.insert(runsInsert).values({
+    db.insert(runs).values({
       id: input.runId,
       sourceId: source.id,
       runnerId: input.runnerId,

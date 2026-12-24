@@ -353,19 +353,6 @@ maintenancePageOptions(
   );
 });
 
-maintenancePageOptions(
-  maintenance
-    .command("raw-packs")
-    .description("One-off: delete all legacy raw/ run packs (paged R2 list; dry-run first)"),
-).action(async (opts) => {
-  const api = maintenanceApi();
-  const dryRun = Boolean(opts.dryRun);
-  const limit = (opts.limit as number | undefined) ?? 1000;
-  await maintenancePages("raw-packs", opts.pages as number, (cursor) =>
-    api.maintenanceRawPacks({ dryRun, limit, cursor }),
-  );
-});
-
 program
   .command("sources")
   .description("List configured sources, or the boards the server has marked dead")
