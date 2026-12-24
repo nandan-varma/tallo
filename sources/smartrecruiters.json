@@ -672,10 +672,6 @@
   "company": "Valeo Foods"
  },
  {
-  "key": "VeoliaEnvironnementSA",
-  "company": "Veolia"
- },
- {
   "key": "Videotron",
   "company": "Videotron"
  },
@@ -718,10 +714,6 @@
  {
   "key": "Wise",
   "company": "Wise"
- },
- {
-  "key": "Wiser",
-  "company": "Wiser"
  },
  {
   "key": "WorldwideTechServices",
@@ -1108,10 +1100,6 @@
   "company": "Experthiring"
  },
  {
-  "key": "exponentiaai",
-  "company": "Exponentiaai"
- },
- {
   "key": "FannieMae1SB",
   "company": "Fannie Mae"
  },
@@ -1160,24 +1148,12 @@
   "company": "Futuremug"
  },
  {
-  "key": "FuturumTechnologyLtd",
-  "company": "Futurum Technology Ltd"
- },
- {
   "key": "galaxesolutions",
   "company": "Galaxesolutions"
  },
  {
   "key": "Game5Mobile",
   "company": "Game5 Mobile"
- },
- {
-  "key": "gamecloudtechnologiespvtltd",
-  "company": "Gamecloudtechnologiespvtltd"
- },
- {
-  "key": "Gameloft",
-  "company": "Gameloft"
  },
  {
   "key": "GamesForLove",
@@ -1234,10 +1210,6 @@
  {
   "key": "hardballgames",
   "company": "Hardballgames"
- },
- {
-  "key": "HardinDesign",
-  "company": "Hardin Design"
  },
  {
   "key": "HarvardUniversity",
@@ -1358,10 +1330,6 @@
  {
   "key": "letsgetchecked",
   "company": "Letsgetchecked"
- },
- {
-  "key": "levelall",
-  "company": "Levelall"
  },
  {
   "key": "lincolndigitalgroup",
@@ -1664,10 +1632,6 @@
   "company": "Smartrecruiters"
  },
  {
-  "key": "softsuavetechnologies",
-  "company": "Softsuavetechnologies"
- },
- {
   "key": "SopraSteria1",
   "company": "Sopra Steria"
  },
@@ -1696,20 +1660,12 @@
   "company": "Software Quality Experts"
  },
  {
-  "key": "starkflow",
-  "company": "Starkflow"
- },
- {
   "key": "starmarketing",
   "company": "Starmarketing"
  },
  {
   "key": "SteelEye",
   "company": "SteelEye"
- },
- {
-  "key": "StoneSearch",
-  "company": "Stone Search"
  },
  {
   "key": "Stratacent",
@@ -1758,10 +1714,6 @@
  {
   "key": "tatsuworks",
   "company": "Tatsuworks"
- },
- {
-  "key": "TBD20261012CrownInnovationsInc",
-  "company": "Crown Innovations"
  },
  {
   "key": "teampumpkin",
@@ -1850,10 +1802,6 @@
  {
   "key": "veremark",
   "company": "Veremark"
- },
- {
-  "key": "Versant3",
-  "company": "Versant"
  },
  {
   "key": "Version1",
@@ -2058,5 +2006,13 @@
  {
   "key": "umdaschgroup",
   "company": "Umdasch Group"
+ },
+ {
+  "key": "Veolia",
+  "company": "Veolia"
+ },
+ {
+  "key": "WiserSolutions",
+  "company": "Wiser Solutions"
  }
 ]
