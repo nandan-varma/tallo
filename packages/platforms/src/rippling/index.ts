@@ -1,25 +1,17 @@
-import type { Money, PayInterval, Platform, WorkMode } from "@tallo/contracts";
+import type { Money, PayInterval, Platform } from "@tallo/contracts";
 import { arr, id, num, obj, str } from "@tallo/contracts";
 import {
-  COMMON_WORK_MODES,
   describe,
   locations,
   lookup,
+  PostingGone,
   requireKey,
   rows,
   SchemaError,
-  workModeOf,
+  strings,
 } from "../kit.ts";
 
-const API = "https://ats.rippling.com/api";
-const PAGE = 500;
-/** A board is far below this; the cap only stops a runaway pagination loop. */
-const MAX_PAGES = 200;
-
-/** Rippling's per-location `workplaceType` values. */
-export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
-  ...COMMON_WORK_MODES,
-};
+const API = "https://api.rippling.com/platform/api/ats/v1";
 
 const INTERVALS: Record<string, PayInterval> = {
   YEAR: "year",
@@ -31,75 +23,49 @@ const INTERVALS: Record<string, PayInterval> = {
 
 export const rippling: Platform = {
   id: "rippling",
-  version: 2,
-  hosts: ["ats.rippling.com"],
+  version: 3,
+  hosts: ["api.rippling.com"],
   validate: (source) => requireKey(source),
 
+  /**
+   * The public board endpoint returns one array with every row. A posting open in several places repeats
+   * its uuid once per place; yield it once (the detail endpoint lists every place).
+   */
   async *list(source, ctx) {
+    const { data } = await ctx.http.getJson(`${API}/board/${source.key}/jobs`);
     const seen = new Set<string>();
-    let received = 0;
-    let total = 0;
-    for (let page = 0, pages = 1; page < pages; page++) {
-      if (page >= MAX_PAGES)
-        throw new SchemaError(`Rippling ${source.key} paged past ${MAX_PAGES}`);
-      const { data } = await ctx.http.getJson(
-        `${API}/v2/board/${source.key}/jobs?page=${page}&pageSize=${PAGE}`,
-      );
-      const body = obj(data);
-      const totalPages = num(body.totalPages);
-      const totalItems = num(body.totalItems);
-      if (totalPages === undefined || totalItems === undefined)
-        throw new SchemaError("Rippling listing without totalPages/totalItems");
-      pages = totalPages;
-      total = totalItems;
-      for (const job of rows(body.items, "items")) {
-        received++;
-        const jobId = id(job.id);
-        if (!jobId) throw new SchemaError("Rippling posting without id");
-        if (seen.has(jobId)) continue;
-        seen.add(jobId);
-        yield { id: jobId, listing: job };
-      }
+    for (const job of rows(data, "jobs")) {
+      const jobId = id(job.uuid);
+      if (!jobId) throw new SchemaError("Rippling posting without uuid");
+      if (seen.has(jobId)) continue;
+      seen.add(jobId);
+      yield { id: jobId, listing: job };
     }
-    // `totalItems` counts rows, and a posting open in several places comes back once per place with the same id, so
-    // the rows received (not the distinct ids) are what must reach the total. Postings opened or closed while paging
-    // can shift rows between pages; then the listing is not whole.
-    // An unknown board answers 404 (an error), so an empty board is really empty.
-    return { complete: received >= total, emptyIsAuthoritative: true };
+    // An unknown board answers 404 (an error), so an empty answer means no openings.
+    return { complete: true, emptyIsAuthoritative: true };
   },
 
-  /** The listing has no description; the posting endpoint does (and the pay bands). */
+  /** The listing row is thin; the posting endpoint has the description, pay bands, dates and all places. */
   async detail(source, posting, ctx) {
-    return (
-      await ctx.http.getJson(`${API}/v1/board/${source.key}/jobs/${encodeURIComponent(posting.id)}`)
-    ).data;
+    try {
+      return (
+        await ctx.http.getJson(`${API}/board/${source.key}/jobs/${encodeURIComponent(posting.id)}`)
+      ).data;
+    } catch (error) {
+      // A posting withdrawn after the listing was read answers 404.
+      if ((error as { status?: unknown } | null)?.status === 404)
+        throw new PostingGone(`Rippling posting ${posting.id} is gone (404)`);
+      throw error;
+    }
   },
 
   map({ id: postingId, listing, detail }) {
     const j = lookup(detail, listing);
     const description = obj(j("description"));
-    const places = arr(obj(listing).locations).map((l) => {
-      const loc = obj(l);
-      return {
-        text: loc.name,
-        hints: {
-          city: str(loc.city),
-          region: str(loc.state),
-          country: str(loc.country),
-          countryCode: str(loc.countryCode),
-        },
-      };
-    });
-    const modes = new Set(
-      arr(obj(listing).locations).map(
-        (l) => workModeOf(obj(l).workplaceType, WORK_MODES) ?? "none",
-      ),
-    );
-    const mode = modes.size === 1 ? [...modes][0] : undefined;
-    const workplaceTypes = arr(obj(listing).locations).flatMap((l) => {
-      const value = str(obj(l).workplaceType);
-      return value === undefined ? [] : [value];
-    });
+    const detailPlaces = strings(j("workLocations"));
+    const listingPlace = str(obj(obj(listing).workLocation).label);
+    const places = detailPlaces.length > 0 ? detailPlaces : listingPlace ? [listingPlace] : [];
+    // The API has no dedicated structured work-mode field; place labels stay location text.
     const compensation: Money[] = arr(j("payRangeDetails")).flatMap((band) => {
       const b = obj(band);
       const min = num(b.rangeStart);
@@ -124,17 +90,14 @@ export const rippling: Platform = {
       title: str(j("name")) ?? "",
       url: str(j("url")),
       description: describe(description.role, description.company),
-      locations: locations(places),
-      workMode: mode === "none" ? undefined : mode,
-      department: str(obj(obj(listing).department).name) ?? str(department.name),
+      locations: locations(places.map((text) => ({ text }))),
+      department: str(department.name) ?? str(obj(obj(listing).department).label),
       employmentType: str(employment.id) ?? str(employment.label),
       postedAt: str(j("createdOn")),
       compensation,
       experience: [],
       extras: {
         ...(tree.length > 1 ? { departmentTree: tree } : {}),
-        ...(str(obj(listing).language) ? { language: str(obj(listing).language) } : {}),
-        ...(workplaceTypes.length > 0 ? { workplaceTypes } : {}),
       },
     };
   },

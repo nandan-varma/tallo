@@ -52,7 +52,7 @@ const outcome = (over: Partial<Outcome> = {}): Outcome =>
     ...over,
   }) as Outcome;
 const ok = { outcome: outcome(), cost: { rows: 10, r2Puts: 1 } };
-const refusedOutcome = (wait: number, host = "ats.rippling.com") => ({
+const refusedOutcome = (wait: number, host = "api.rippling.com") => ({
   outcome: outcome({
     listingComplete: false,
     issues: [
@@ -418,7 +418,7 @@ describe("refused hosts", () => {
     const breaker = breakerFor(l.limiterFor("rippling"));
     const now = Date.now();
     breaker.restore(
-      { "ats.rippling.com": { trips: 1, openUntil: now - 1, lastRefusalAt: now } },
+      { "api.rippling.com": { trips: 1, openUntil: now - 1, lastRefusalAt: now } },
       now,
     );
     return { l, breaker, now };
@@ -430,8 +430,8 @@ describe("refused hosts", () => {
     expect(probe.source.key).toBe("a");
     l.inFlight.set(probe.source.id, now);
     expect(l.take(now)).toBeUndefined();
-    breaker.admit("ats.rippling.com", "https://ats.rippling.com/x");
-    breaker.report("ats.rippling.com", 200);
+    breaker.admit("api.rippling.com", "https://api.rippling.com/x");
+    breaker.report("api.rippling.com", 200);
     expect(l.take(now)!.source.key).toBe("b");
   });
 
@@ -439,9 +439,9 @@ describe("refused hosts", () => {
     const { l, breaker, now } = probeLane();
     const probe = l.take(now)!;
     l.inFlight.set(probe.source.id, now);
-    breaker.admit("ats.rippling.com", "https://ats.rippling.com/x");
-    breaker.report("ats.rippling.com", 0);
-    expect(breaker.state("ats.rippling.com")).toMatchObject({ probing: false, tripped: true });
+    breaker.admit("api.rippling.com", "https://api.rippling.com/x");
+    breaker.report("api.rippling.com", 0);
+    expect(breaker.state("api.rippling.com")).toMatchObject({ probing: false, tripped: true });
     expect(l.take(now)).toBeUndefined();
     l.boardFinished(probe.source);
     l.inFlight.delete(probe.source.id);
@@ -1086,7 +1086,7 @@ describe("sweep", () => {
     expect(t.sweep.status().lanes.rippling!.refused).toBe(1);
     expect(formatStatus(t.sweep.status(), [])).toMatch(/refd/);
     expect(readFileSync(t.paths.events, "utf8")).toMatch(
-      /rippling: x skipped this pass: ats\.rippling\.com refusing for 30 min/,
+      /rippling: x skipped this pass: api\.rippling\.com refusing for 30 min/,
     );
     const pass = JSON.parse(readFileSync(t.paths.passes, "utf8").trim().split("\n").at(-1)!);
     expect(pass).toMatchObject({ due: 1, refused: 1 });
@@ -1133,7 +1133,7 @@ describe("sweep", () => {
             },
           },
           rippling: {
-            "ats.rippling.com": { trips: 1, openUntil: now + 200, lastRefusalAt: now },
+            "api.rippling.com": { trips: 1, openUntil: now + 200, lastRefusalAt: now },
           },
         },
       }),
@@ -1161,7 +1161,7 @@ describe("sweep", () => {
         lanes: {},
         breakers: {
           rippling: {
-            "ats.rippling.com": {
+            "api.rippling.com": {
               trips: 1,
               openUntil: now + 30 * 60_000,
               lastRefusalAt: now,
@@ -1175,20 +1175,20 @@ describe("sweep", () => {
     expect(t.lane("rippling").refused).toBe(1);
     expect(t.lane("rippling").due).toBe(1);
     expect(readFileSync(t.paths.events, "utf8")).toMatch(
-      /rippling: x skipped this pass: ats\.rippling\.com refusing for 30 min/,
+      /rippling: x skipped this pass: api\.rippling\.com refusing for 30 min/,
     );
   });
 
   it("saves breaker snapshots in learned.json", async () => {
     const t = setup([def("rippling", 1)], { rippling: ["x"] }, async (_source, lane) => {
-      breakerFor(lane.limiterFor("rippling")).report("ats.rippling.com", 403, {
+      breakerFor(lane.limiterFor("rippling")).report("api.rippling.com", 403, {
         cfMitigated: true,
       });
       return refusedOutcome(30 * 60_000);
     });
     await t.sweep.run();
     const saved = JSON.parse(readFileSync(t.paths.learned, "utf8"));
-    expect(saved.breakers.rippling["ats.rippling.com"]).toMatchObject({ trips: 1 });
+    expect(saved.breakers.rippling["api.rippling.com"]).toMatchObject({ trips: 1 });
   });
 
   it("ignores learned breakers that are absent or invalid", async () => {
@@ -1489,17 +1489,17 @@ describe("settings and classification", () => {
       classifyError(
         new HttpError(
           "blocked",
-          "ats.rippling.com refused 3 requests in a row (403 or 429); not asking again for 600 s",
-          "https://ats.rippling.com/jobs",
+          "api.rippling.com refused 3 requests in a row (403 or 429); not asking again for 600 s",
+          "https://api.rippling.com/jobs",
           0,
           600_000,
-          "ats.rippling.com",
+          "api.rippling.com",
           true,
         ),
       ),
     ).toMatchObject({
       kind: "refused",
-      host: "ats.rippling.com",
+      host: "api.rippling.com",
       retryAfterMs: 600_000,
     });
     expect(
@@ -1510,9 +1510,9 @@ describe("settings and classification", () => {
             {
               code: "blocked",
               message:
-                "ats.rippling.com refused 3 requests in a row (403 or 429); not asking again for 600 s",
+                "api.rippling.com refused 3 requests in a row (403 or 429); not asking again for 600 s",
               retryAfterMs: 600_000,
-              host: "ats.rippling.com",
+              host: "api.rippling.com",
               breaker: true,
             } as never,
           ],
@@ -1520,7 +1520,7 @@ describe("settings and classification", () => {
       ),
     ).toMatchObject({
       kind: "refused",
-      host: "ats.rippling.com",
+      host: "api.rippling.com",
       retryAfterMs: 600_000,
     });
     // Ordinary 403 responses carrying Retry-After (even a long one or 0) are not breaker refusals.

@@ -1,31 +1,40 @@
 {
-  "version": 2,
+  "version": 3,
   "jobs": [
     {
-      "postingId": "x",
-      "title": "Build Engineer (Sign On Eligible)",
-      "url": "https://ats.rippling.com/boom-supersonic/jobs/9a4d79c0-d602-4cb4-a1d3-629b13faaa74",
-      "description": "A jet engine is a few thousand parts surviving temperatures above the melting point of the metals they're made from, at rotational speeds that push the limits of material science, for thousands of hours. Most engines take a decade and a billion dollars to develop. We are building ours differently.",
+      "postingId": "bfd0490f-784b-4611-8721-c1eee7716ba7",
+      "title": "Associate Customer Success Manager",
+      "url": "https://ats.rippling.com/rippling/jobs/bfd0490f-784b-4611-8721-c1eee7716ba7",
+      "description": "About the role\n\nRippling is looking for a customer-obsessed Customer Success Manager (Internally titled: Technical Account Manager (TAM)) to join our rapidly scaling team. As part of our dedicated Customer Success organization, you will work closely with our rapidly scaling and maturing customers to understand their needs, demonstrate where Rippling can solve their problems, and help drive their adoption of Rippling’s product suite. You will own the key admin relationships and be responsible for turning customers into long-term champions, developing account strategy, and enabling Rippling’s customers, all while providing an impeccable customer experience along the way. If you are a self-starter, find yourself constantly taking on new challenges, working diligently until you find solutions, and pride yourself in providing an excellent customer experience, you're in the right place!\n\nAbout Rippling\n\nRippling is the first way for businesses to manage all of their HR & IT—payroll, benefits, computers, apps, and more—in one unified workforce platform.",
       "locations": [
         {
-          "city": "Centennial",
-          "region": "Colorado",
-          "country": "United States",
-          "countryCode": "US",
           "primary": true,
-          "text": "Centennial, CO"
+          "text": "Remote (United States)"
         }
       ],
-      "workMode": "onsite",
-      "department": "Build Engineering",
+      "department": "Technical Account Management",
       "employmentType": "Salaried, full-time",
-      "postedAt": "2026-05-04T15:16:33.269000-07:00",
-      "compensation": [],
+      "postedAt": "2025-12-08T12:00:01.014000-08:00",
+      "compensation": [
+        {
+          "min": 85000,
+          "max": 105000,
+          "currency": "USD",
+          "interval": "year",
+          "component": "base",
+          "region": "US Tier 2"
+        },
+        {
+          "min": 80000,
+          "max": 100000,
+          "currency": "USD",
+          "interval": "year",
+          "component": "base",
+          "region": "US Tier 3"
+        }
+      ],
       "experience": [],
-      "extras": {
-        "language": "en-US",
-        "workplaceTypes": ["ON_SITE"]
-      }
+      "extras": {}
     }
   ]
 }

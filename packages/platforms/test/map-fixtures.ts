@@ -267,10 +267,10 @@ export async function fixtureCases(): Promise<FixtureCase[]> {
     },
     {
       platform: "rippling",
-      source: source("rippling", "boom-supersonic"),
+      source: source("rippling", "rippling"),
       posting: {
-        id: "x",
-        listing: item("rippling-list", "items", 1),
+        id: "bfd0490f-784b-4611-8721-c1eee7716ba7",
+        listing: item("rippling-list", 1),
         detail: fixture("rippling-detail"),
       },
     },

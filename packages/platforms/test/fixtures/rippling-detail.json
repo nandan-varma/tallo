@@ -1,26 +1,92 @@
 {
-  "uuid": "9a4d79c0-d602-4cb4-a1d3-629b13faaa74",
-  "name": "Build Engineer (Sign On Eligible)",
+  "uuid": "bfd0490f-784b-4611-8721-c1eee7716ba7",
+  "name": "Associate Customer Success Manager",
   "description": {
-    "company": "<div><body><p style='font-family:\"Basel Grotesk\",Arial,sans-serif;font-size:11pt;font-weight:400;line-height:1.6;letter-spacing:0.25px;margin:4px 0px;padding:0px;'><br></p></body></div>",
-    "role": "<div><body><p style='font-family:\"Basel Grotesk\",Arial,sans-serif;font-size:11pt;font-weight:400;line-height:1.38;letter-spacing:0.25px;margin:4px 0px;padding:0px;'><span style=\"color:rgb(0,0,0);font-size:11pt;white-space:pre-wrap;\">A jet engine is a few thousand parts surviving temperatures above the melting point of the metals they're made from, at rotational speeds that push the limits of material science, for thousands of hours. Most engines take a decade and a billion dollars to develop. We are building ours differently.</span></p><p style='font-family:\"Basel Grotesk\",Arial,sans-serif;font-size:11pt;font-weight:400;line-height:1.38;letter-spacing:0.25px;margin:4px 0px;padding:0px;'><br></p><p style='font-family:\"Basel Grotesk\",Arial,sans-serif;font-size:11pt;font-weight:400;line-height:1.38;letter-spacing:0.25px;margin:4px 0px;padding:0px;'><span style=\"color:rgb(0,0,0);font-size:11</p>"
+    "company": "<meta><p style=\"font-family:&quot;Basel Grotesk&quot;,Arial,sans-serif;font-size:17pt;font-weight:400;line-height:1.6;letter-spacing:0.25px;margin:4px 0px;padding:0px;\"><b><strong style=\"font-size:17pt;white-space:pre-wrap;\">About Rippling</strong></b></p><p style=\"font-family:&quot;Basel Grotesk&quot;,Arial,sans-serif;font-size:11pt;font-weight:400;line-height:1.6;letter-spacing:0.25px;margin:4px 0px;padding:0px;\"><br></p><p style=\"font-family:&quot;Basel Grotesk&quot;,Arial,sans-serif;font-size:11pt;font-weight:400;line-height:1.6;letter-spacing:0.25px;margin:4px 0px;padding:0px;\"><span style=\"white-space:pre-wrap;\">Rippling is the first way for businesses to manage all of their HR &amp; IT\u2014payroll, benefits, computers, apps, and more\u2014in one unified workforce platform.</span></p><p style=\"font-family:&quot;Basel Grotesk&quot;,Arial,sans-serif;font-size:11pt;font-weight:400;line-height:1.6;letter-spacing:0.25px;margin:4px 0px;padding:0px;\"><br></p><p style=\"font-family:&quot;Basel Gro</p>",
+    "role": "<meta><p style=\"font-family:&quot;Basel Grotesk&quot;,Arial,sans-serif;font-size:11pt;font-weight:400;line-height:1.6;letter-spacing:0.25px;margin:4px 0px;padding:0px;\"><br></p><p style=\"font-family:&quot;Basel Grotesk&quot;,Arial,sans-serif;font-size:17pt;font-weight:400;line-height:1.6;letter-spacing:0.25px;margin:4px 0px;padding:0px;text-align:start;\"><b><strong style=\"font-size:17pt;white-space:pre-wrap;\">About the role</strong></b></p><p style=\"font-family:&quot;Basel Grotesk&quot;,Arial,sans-serif;font-size:11pt;font-weight:400;line-height:1.6;letter-spacing:0.25px;margin:4px 0px;padding:0px;text-align:left;\"><span style=\"font-size:11pt;white-space:pre-wrap;\">Rippling is looking for a customer-obsessed Customer Success Manager (Internally titled: Technical Account Manager (TAM)) to join our rapidly scaling team. As part of our dedicated Customer Success organization, you will work closely with our rapidly scaling and maturing customers to understand their needs, demonstrate where Rippling can solve their problems, and help drive their adoption of Rippling\u2019s product suite. You will own the key admin relationships and be responsible for turning customers into long-term champions, developing account strategy, and enabling Rippling\u2019s customers, all while providing an impeccable customer experience along the way. If you are a self-starter, find yourself constantly taking on new challenges, working diligently until you find solutions, and pride yourself in providing an excellent customer experience, you're in the right place!</span></p><p style=\"font-family:&quot;Basel Grotesk&quot;,Arial,sans-serif;font-size:11pt;font-weight:400;line-height:1.6;letter-spacing:0.25px;margin:4px 0px;padding:0px;text-align:left;\"><br></p><p style=\"font-family:&quot;Basel Grotesk&quot;,Ari</p>"
   },
   "workLocations": [
-    "Centennial, CO"
+    "Remote (United States)"
   ],
   "department": {
-    "name": "Build Engineering",
-    "base_department": "Build Engineering",
+    "name": "Technical Account Management",
+    "base_department": "Technical Account Management",
     "department_tree": [
-      "Build Engineering"
+      "Technical Account Management"
     ]
   },
   "employmentType": {
     "label": "SALARIED_FT",
     "id": "Salaried, full-time"
   },
-  "createdOn": "2026-05-04T15:16:33.269000-07:00",
+  "createdOn": "2025-12-08T12:00:01.014000-08:00",
   "activeJobApplication": {
+    "additionalQuestions": [
+      {
+        "form": {
+          "questions": [
+            {
+              "uniqueKey": "82bd6f63-58a0-45b5-85c4-ae88e9849fe4",
+              "title": "Where is your current residence?",
+              "description": "",
+              "tags": [],
+              "dataType": "select",
+              "questionType": "KNOCKOUT",
+              "isRequired": true,
+              "allowComments": false,
+              "canEdit": false,
+              "isPrivate": false,
+              "strChoices": [
+                "San Francisco Bay Area",
+                "New York City Metropolitan Area",
+                "In the USA, outside the SF Bay Area and NYC metro areas.",
+                "Not in the USA"
+              ],
+              "intChoices": [],
+              "isMultiSelectEnabled": true,
+              "isOtherEnabled": false
+            }
+          ],
+          "deletedQuestions": [],
+          "sections": [],
+          "deletedSections": [],
+          "skipLogic": []
+        },
+        "name": "No SF/NY or Intl Candidates. (Tier 2 or Tier 3 US only) | Knockout",
+        "id": "6a592064ae139bc4173e6c97"
+      },
+      {
+        "form": {
+          "questions": [
+            {
+              "uniqueKey": "b244b298-5d87-4334-b6bb-e004d7ca1ffc",
+              "title": "Do you now or in the future require sponsorship to work in the US?",
+              "description": "",
+              "tags": [],
+              "dataType": "select",
+              "questionType": "KNOCKOUT",
+              "isRequired": true,
+              "allowComments": false,
+              "canEdit": false,
+              "isPrivate": false,
+              "strChoices": [
+                "Yes",
+                "No"
+              ],
+              "intChoices": [],
+              "isMultiSelectEnabled": true,
+              "isOtherEnabled": false
+            }
+          ],
+          "deletedQuestions": [],
+          "sections": [],
+          "deletedSections": [],
+          "skipLogic": []
+        },
+        "name": "Requires Sponsorship (Yes = Knockout)",
+        "id": "6a592064ae139bc4173e6c98"
+      }
+    ],
     "basicQuestions": [
       {
         "oid": "first_name",
@@ -33,45 +99,95 @@
         "fieldType": "SHORT_ANSWER",
         "title": "Last name",
         "required": true
+      },
+      {
+        "oid": "email",
+        "fieldType": "SHORT_ANSWER",
+        "title": "Email",
+        "required": true
+      },
+      {
+        "oid": "pronouns",
+        "fieldType": "PRONOUN",
+        "title": "Pronouns",
+        "required": false
+      },
+      {
+        "oid": "current_company",
+        "fieldType": "SHORT_ANSWER",
+        "title": "Current company",
+        "required": true
+      },
+      {
+        "oid": "phone_number",
+        "fieldType": "PHONE_NUMBER",
+        "title": "Phone number",
+        "required": true
+      },
+      {
+        "oid": "location",
+        "fieldType": "SHORT_ANSWER",
+        "title": "Location (city only)",
+        "required": true
+      },
+      {
+        "oid": "linkedin_link",
+        "fieldType": "SHORT_ANSWER",
+        "title": "LinkedIn link",
+        "required": true
+      },
+      {
+        "oid": "resume",
+        "fieldType": "FILE",
+        "title": "Resume",
+        "required": true
       }
-    ],
-    "additionalQuestions": null
+    ]
   },
   "eeocQuestionnaireEnabled": true,
   "eeocQuestionnaireEnabledForJobPost": true,
-  "url": "https://ats.rippling.com/boom-supersonic/jobs/9a4d79c0-d602-4cb4-a1d3-629b13faaa74",
+  "url": "https://ats.rippling.com/rippling/jobs/bfd0490f-784b-4611-8721-c1eee7716ba7",
   "board": {
-    "boardType": "RIPPLING",
-    "slug": "boom-supersonic",
-    "logo": {
-      "name": "Screenshot 2025-08-16 at 6.43.57 PM.png",
-      "url": "https://secured-assets.ripplingcdn.com/us1/ats/683754b7dd76ae4b666f6749/ats_public/e0eb25f5be5248f5b8f4e7673bb2f92b-sensitive.png?Expires=1795394845&Signature=cVHKpYD6wpGkk1ui2WZ7zWC7LGAG6qKfdJ~tGQL5HQkkdAqqavmAHh2ImRv9qbLC1EZbJ0imV5Pd3oT54K~z9xFU4l54M6ajFVBQmtR7DLb0~QSzCGRlwwYZAYORUbj8Ilrqfovp2KLdPGe3sBam57pcxTG9xfSfvPU4~wWIaTWKkPT0mo2GQIG~tBEg3GMhE7sQYKzKbbL~NXUwIfjBhtBQTQQ5XzhwshdaWVLs1yxS1Uq~qGqb485QTJLdpiFp8JxqqwsQD4JLkxzfQD~8BxxBoIHzUudBOSpQU0RZalfrZXAXVf7VAER9D3H6SMflzm1-3Yxl85za2a-vXdbfww__&Key-Pair-Id=K2SM3GXN9F9XGM",
-      "type": "image/png"
-    },
-    "banner": {
-      "name": "",
-      "url": null,
-      "type": ""
-    },
-    "title": "Boom Supersonic",
-    "subtitle": "Boom Supersonic is transforming air travel with Overture, the world’s fastest airliner — optimized for speed, safety, and sustainability.",
-    "boardURL": "https://ats.rippling.com/boom-supersonic/jobs",
+    "boardType": "CUSTOM",
+    "slug": "rippling",
+    "logo": null,
+    "banner": null,
+    "title": "Current Openings",
+    "subtitle": null,
+    "boardURL": "http://www.rippling.com/careers/open-roles",
     "fontType": null,
     "linkColor": null,
     "buttonColor": null,
     "buttonTextColor": null,
-    "legalNotice": null,
+    "legalNotice": "<meta name=\"rteConfig\" content=\"{&quot;version&quot;:&quot;0.432.136&quot;,&quot;producedBy&quot;:&quot;block&quot;,&quot;themeName&quot;:&quot;berry&quot;}\"><p style=\"font-family:&quot;Basel Grotesk&",
     "noOpeningsMessage": null,
     "groupJobsByLocation": false,
-    "showBoardLogoOnJobPost": true,
+    "showBoardLogoOnJobPost": false,
     "showCompanyInfoUnderJobPost": false,
-    "companyName": "Boom Technology, Inc.",
+    "companyName": "Rippling",
     "isTest": false
   },
-  "payRangeDetails": [],
-  "applicationConfirmationTemplate": "689e4c1b9c6497916f158f3d",
-  "hasAIEvaluationsEnabled": false,
-  "companyName": "Boom Technology, Inc.",
+  "payRangeDetails": [
+    {
+      "location": "US Tier 2",
+      "currency": "USD",
+      "frequency": "YEAR",
+      "rangeStart": 85000.0,
+      "rangeEnd": 105000.0,
+      "isRemote": false
+    },
+    {
+      "location": "US Tier 3",
+      "currency": "USD",
+      "frequency": "YEAR",
+      "rangeStart": 80000.0,
+      "rangeEnd": 100000.0,
+      "isRemote": false
+    }
+  ],
+  "applicationConfirmationTemplate": "6348729c5a9a6e6df0bb6f64",
+  "hasAIEvaluationsEnabled": true,
+  "companyName": "Rippling",
   "unlistedFromSearch": false,
   "jsonLd": null
 }

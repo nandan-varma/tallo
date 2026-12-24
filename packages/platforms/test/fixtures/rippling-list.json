@@ -1,50 +1,28 @@
-{
-  "items": [
-    {
-      "id": "28627ef1-d23d-43c6-8407-05d3e2bece1f",
-      "name": "Your Dream Job",
-      "url": "https://ats.rippling.com/boom-supersonic/jobs/28627ef1-d23d-43c6-8407-05d3e2bece1f",
-      "department": {
-        "name": "-",
-        "displayName": "-"
-      },
-      "locations": [
-        {
-          "name": "Centennial, CO",
-          "country": "United States",
-          "countryCode": "US",
-          "state": "Colorado",
-          "stateCode": "CO",
-          "city": "Centennial",
-          "workplaceType": "ON_SITE"
-        }
-      ],
-      "language": "en-US"
+[
+  {
+    "uuid": "46b4af52-824b-4803-be84-e8ed57bd33a1",
+    "name": "Account Executive, Private Equity",
+    "department": {
+      "id": "Sales",
+      "label": "Sales"
     },
-    {
-      "id": "9a4d79c0-d602-4cb4-a1d3-629b13faaa74",
-      "name": "Build Engineer (Sign On Eligible)",
-      "url": "https://ats.rippling.com/boom-supersonic/jobs/9a4d79c0-d602-4cb4-a1d3-629b13faaa74",
-      "department": {
-        "name": "Build Engineering",
-        "displayName": "Build Engineering"
-      },
-      "locations": [
-        {
-          "name": "Centennial, CO",
-          "country": "United States",
-          "countryCode": "US",
-          "state": "Colorado",
-          "stateCode": "CO",
-          "city": "Centennial",
-          "workplaceType": "ON_SITE"
-        }
-      ],
-      "language": "en-US"
+    "url": "https://ats.rippling.com/rippling/jobs/46b4af52-824b-4803-be84-e8ed57bd33a1",
+    "workLocation": {
+      "label": "New York, NY",
+      "id": "New York, NY"
     }
-  ],
-  "page": 0,
-  "pageSize": 2,
-  "totalItems": 28,
-  "totalPages": 14
-}
+  },
+  {
+    "uuid": "bfd0490f-784b-4611-8721-c1eee7716ba7",
+    "name": "Associate Customer Success Manager",
+    "department": {
+      "id": "Technical Account Management",
+      "label": "Technical Account Management"
+    },
+    "url": "https://ats.rippling.com/rippling/jobs/bfd0490f-784b-4611-8721-c1eee7716ba7",
+    "workLocation": {
+      "label": "Remote (United States)",
+      "id": "Remote (United States)"
+    }
+  }
+]
