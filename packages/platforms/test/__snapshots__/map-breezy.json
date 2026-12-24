@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "jobs": [
     {
       "postingId": "36028fb8ea4f",
@@ -23,8 +23,17 @@
       "compensation": [],
       "experience": [],
       "extras": {
+        "employmentTypeCode": "fullTime",
         "remoteType": "remote",
-        "remoteDetails": "Fully remote, no location restrictions"
+        "remoteDetails": "Fully remote, no location restrictions",
+        "companyName": "Urrly",
+        "salaryText": "$120,000 – $150,000 / year",
+        "locationDetails": [
+          {
+            "location": "Beverly Hills, CA",
+            "regionCode": "CA"
+          }
+        ]
       }
     }
   ]

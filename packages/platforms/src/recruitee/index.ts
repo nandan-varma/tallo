@@ -43,7 +43,7 @@ export const requestHosts = (source: SourceConfig): string[] => [`${source.key}.
 
 export const recruitee: Platform = {
   id: "recruitee",
-  version: 1,
+  version: 2,
   hosts: ["*.recruitee.com"],
   validate: (source) => requireKey(source, /^[A-Za-z0-9][A-Za-z0-9-]*$/),
 
@@ -69,46 +69,85 @@ export const recruitee: Platform = {
     const salary = obj(get("salary"));
     const min = amount(salary.min);
     const max = amount(salary.max);
+    const currency = str(salary.currency);
+    const salaryPeriod = salary.period;
+    const interval = INTERVALS[str(salaryPeriod) ?? ""] ?? "unknown";
     const compensation: Money[] =
       min !== undefined || max !== undefined
-        ? [
-            {
-              min,
-              max,
-              currency: str(salary.currency),
-              interval: INTERVALS[str(salary.period) ?? ""] ?? "unknown",
-              component: "base",
-            },
-          ]
+        ? [{ min, max, currency, interval, component: "base" }]
         : [];
     const remote = get("remote") === true;
+    const structuredLocationDetails: Json[] = [];
     // Some offers list a place with only state and country; the offer-level fields name the city then.
     const structured = arr(get("locations"));
-    const named = structured.every((l) => str(obj(l).name) ?? str(obj(l).city));
-    const places =
-      structured.length && named
-        ? structured.map((l) => ({
-            text: str(obj(l).name) ?? str(obj(l).city),
+    const structuredPlaces = structured.map((l) => {
+      const loc = obj(l);
+      const name = str(loc.name);
+      const city = str(loc.city);
+      const state = str(loc.state);
+      const country = str(loc.country);
+      const countryCode = str(loc.country_code);
+      const stateCode = str(loc.state_code);
+      const postalCode = str(loc.postal_code);
+      const street = str(loc.street);
+      const label = name ?? city;
+      const text = name ?? city ?? state ?? country;
+      if (stateCode || postalCode || street) {
+        structuredLocationDetails.push({
+          ...(text ? { location: text } : {}),
+          ...(stateCode ? { regionCode: stateCode } : {}),
+          ...(street ? { streetAddress: street } : {}),
+          ...(postalCode ? { postalCode } : {}),
+        });
+      }
+      return {
+        label,
+        place: {
+          text: label,
+          hints: {
+            city,
+            region: state,
+            country,
+            countryCode,
+            ...(remote ? { remote: true } : {}),
+          },
+        },
+      };
+    });
+    // Read the offer-level place fields even when the structured places win.
+    const fallback = {
+      location: str(get("location")),
+      city: str(get("city")),
+      region: str(get("state_name")),
+      country: str(get("country")),
+      countryCode: str(get("country_code")),
+      stateCode: str(get("state_code")),
+      postalCode: str(get("postal_code")),
+    };
+    const useStructured =
+      structuredPlaces.length > 0 && structuredPlaces.every((p) => p.label !== undefined);
+    const locationDetails: Json[] = useStructured ? structuredLocationDetails : [];
+    if (!useStructured && (fallback.stateCode || fallback.postalCode)) {
+      locationDetails.push({
+        ...(fallback.location ? { location: fallback.location } : {}),
+        ...(fallback.stateCode ? { regionCode: fallback.stateCode } : {}),
+        ...(fallback.postalCode ? { postalCode: fallback.postalCode } : {}),
+      });
+    }
+    const places = useStructured
+      ? structuredPlaces.map((p) => p.place)
+      : [
+          {
+            text: fallback.location,
             hints: {
-              city: str(obj(l).city),
-              region: str(obj(l).state),
-              country: str(obj(l).country),
-              countryCode: str(obj(l).country_code),
+              city: fallback.city,
+              region: fallback.region,
+              country: fallback.country,
+              countryCode: fallback.countryCode,
               ...(remote ? { remote: true } : {}),
             },
-          }))
-        : [
-            {
-              text: str(get("location")),
-              hints: {
-                city: str(get("city")),
-                region: str(get("state_name")),
-                country: str(get("country")),
-                countryCode: str(get("country_code")),
-                ...(remote ? { remote: true } : {}),
-              },
-            },
-          ];
+          },
+        ];
     const extras: Record<string, Json> = {};
     for (const key of [
       "experience_code",
@@ -116,11 +155,19 @@ export const recruitee: Platform = {
       "category_code",
       "min_hours_per_week",
       "max_hours_per_week",
+      "min_hours",
+      "max_hours",
       "slug",
     ]) {
       const value = get(key);
       if (value !== undefined) extras[key] = value;
     }
+    const companyName = str(get("company_name"));
+    if (companyName) extras.companyName = companyName;
+    const created = isoOf(get("created_at"));
+    const published = isoOf(get("published_at"));
+    if (created) extras.createdAt = created;
+    if (locationDetails.length) extras.locationDetails = locationDetails;
     const tags = arr(get("tags"));
     if (tags.length) extras.tags = tags;
     return {
@@ -137,7 +184,7 @@ export const recruitee: Platform = {
       }),
       department: str(get("department")),
       employmentType: str(get("employment_type_code")),
-      postedAt: isoOf(get("published_at")) ?? isoOf(get("created_at")),
+      postedAt: published ?? created,
       updatedAt: isoOf(get("updated_at")),
       expiresAt: isoOf(get("close_at")),
       compensation,
@@ -146,3 +193,25 @@ export const recruitee: Platform = {
     };
   },
 };
+
+/** Source fields intentionally ignored: application form config, marketing/teaser and share metadata, localized duplicates and internal ids. */
+export const IGNORED_FIELDS = [
+  "listing.id",
+  "listing.guid",
+  "listing.position",
+  "listing.status",
+  "listing.highlight",
+  "listing.mailbox_email",
+  "listing.options_*",
+  "listing.locations_question*",
+  "listing.location_question_visible",
+  "listing.open_questions*",
+  "listing.translations*",
+  "listing.cover_image*",
+  "listing.sharing_description",
+  "listing.sharing_title",
+  "listing.sharing_image",
+  "listing.locations[].id",
+  "listing.locations[].translations*",
+  "listing.locations[].note",
+];

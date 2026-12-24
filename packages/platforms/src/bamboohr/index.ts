@@ -11,7 +11,7 @@ const KEY = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 
 export const bamboohr: Platform = {
   id: "bamboohr",
-  version: 2,
+  version: 3,
   hosts: ["*.bamboohr.com"],
   validate: (source) => requireKey(source, KEY),
 
@@ -47,12 +47,26 @@ export const bamboohr: Platform = {
 
   map({ id: postingId, listing, detail }) {
     const opening = obj(obj(detail).jobOpening);
-    const j = lookup(opening, listing);
+    const fromDetail = lookup(opening);
+    const fromListing = lookup(listing);
+    // Read both layers explicitly: detail wins, the list row is the fallback.
+    const j = (key: string) => {
+      const detailValue = fromDetail(key);
+      const listingValue = fromListing(key);
+      return detailValue ?? listingValue;
+    };
     const loc = obj(j("location"));
     const ats = obj(j("atsLocation"));
-    const city = str(loc.city) ?? str(ats.city);
-    const region = str(loc.state) ?? str(ats.state) ?? str(ats.province);
-    const country = str(loc.addressCountry) ?? str(ats.country);
+    const locCity = str(loc.city);
+    const atsCity = str(ats.city);
+    const locRegion = str(loc.state);
+    const atsRegion = str(ats.state);
+    const atsProvince = str(ats.province);
+    const locCountry = str(loc.addressCountry);
+    const atsCountry = str(ats.country);
+    const city = locCity ?? atsCity;
+    const region = locRegion ?? atsRegion ?? atsProvince;
+    const country = locCountry ?? atsCountry;
     const place = [city, region, country].filter(Boolean).join(", ");
     const remote = j("isRemote") === true;
     return {
@@ -89,7 +103,23 @@ export const bamboohr: Platform = {
         // A level label ("Experienced"), not a number of years, so not typed experience.
         ...(str(j("minimumExperience")) ? { experienceLevel: str(j("minimumExperience")) } : {}),
         ...(str(j("jobOpeningStatus")) ? { status: str(j("jobOpeningStatus")) } : {}),
+        ...(str(loc.postalCode) ? { postalCode: str(loc.postalCode) } : {}),
       },
     };
   },
 };
+
+/** Source fields intentionally ignored: application form config, internal ids and promotion flags. */
+export const IGNORED_FIELDS = [
+  "listing.id",
+  "listing.departmentId",
+  // The list row mirrors fields mapped from detail.jobOpening; lookup falls back to them when detail is absent.
+  "listing.location*",
+  "listing.atsLocation*",
+  "detail.formFields.*",
+  "detail.jobOpening.jobCategoryId",
+  "detail.jobOpening.departmentId",
+  "detail.jobOpening.atsLocation.countryId",
+  "detail.jobOpening.seekPromoted",
+  "detail.jobOpening.aiProcessingDisclosureEnabled",
+];

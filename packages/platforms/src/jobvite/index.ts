@@ -1,5 +1,5 @@
 import type { Json, JsonObject, Platform, WorkMode } from "@tallo/contracts";
-import { isObject, str } from "@tallo/contracts";
+import { arr, isObject, str } from "@tallo/contracts";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import {
   COMMON_WORK_MODES,
@@ -42,7 +42,7 @@ function feedDate(value: unknown): string | undefined {
 
 export const jobvite: Platform = {
   id: "jobvite",
-  version: 2,
+  version: 3,
   hosts: ["app.jobvite.com"],
   validate: (source) => requireKey(source, /^[A-Za-z0-9]{6,16}$/),
 
@@ -78,12 +78,23 @@ export const jobvite: Platform = {
     const j = lookup(listing);
     const department = str(j("department"));
     const category = str(j("category"));
+    const fullDescription = describe(j("description"));
+    const briefDescription = str(j("briefdescription"));
+    const regionRaw = j("region");
+    const regions = Array.isArray(regionRaw)
+      ? arr(regionRaw).flatMap((value) => str(value) ?? [])
+      : typeof regionRaw === "string" && str(regionRaw)
+        ? [str(regionRaw) as string]
+        : [];
+    const region = regions.length === 1 ? regions[0] : regions.length > 1 ? regions : undefined;
+    const businessUnit = str(j("business_x0020_unit"));
+    const startDate = str(j("start_x0020_date"));
     return {
       postingId: id,
       title: str(j("title")) ?? "",
       url: str(j("detail-url")),
       applyUrl: str(j("apply-url")),
-      description: describe(j("description") ?? j("briefdescription")),
+      description: fullDescription || describe(briefDescription) || "",
       locations: locations([{ text: j("location") }]),
       workMode: workModeOf(j("remote_x0020_type"), WORK_MODES),
       department: department ?? category,
@@ -93,7 +104,7 @@ export const jobvite: Platform = {
       compensation: [],
       experience: [],
       extras: {
-        ...(str(j("region")) ? { region: str(j("region")) } : {}),
+        ...(region ? { region } : {}),
         // Group boards (e.g. Internet Brands) name the brand a posting belongs to.
         ...(str(j("company")) ? { company: str(j("company")) } : {}),
         ...(str(j("remote_x0020_type")) ? { remoteType: str(j("remote_x0020_type")) } : {}),
@@ -102,7 +113,19 @@ export const jobvite: Platform = {
         ...(str(j("externalJobPostingId"))
           ? { externalJobPostingId: str(j("externalJobPostingId")) }
           : {}),
+        ...(businessUnit ? { businessUnit } : {}),
+        ...(startDate ? { startDate } : {}),
       },
     };
   },
 };
+
+/** Source fields intentionally ignored: personal names/internal access notes and the posting id duplicate. */
+export const IGNORED_FIELDS = [
+  "listing.id",
+  "listing.agency_x0020_access",
+  "listing.hiring_x0020_manager",
+  "listing.hiring_x0020_team*",
+  "listing.created_x0020_by",
+  "listing.referral_x0020_bonus",
+];

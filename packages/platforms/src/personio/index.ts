@@ -92,7 +92,7 @@ const englishFeeds = new WeakMap<CollectContext, Map<string, Promise<JsonObject[
 
 export const personio: Platform = {
   id: "personio",
-  version: 2,
+  version: 3,
   hosts: ["*.jobs.personio.de", "*.jobs.personio.com"],
   validate: (source) => requireKey(source, /^[a-z0-9][a-z0-9-]*$/i),
 
@@ -140,6 +140,7 @@ export const personio: Platform = {
     const salary = obj(j("salaryInformation"));
     const min = amount(salary.min);
     const max = amount(salary.max);
+    const currencySymbol = str(salary.currencySymbol);
     const compensation: Money[] =
       min !== undefined || max !== undefined
         ? [
@@ -153,10 +154,11 @@ export const personio: Platform = {
           ]
         : [];
     const extra = (key: string) => (str(j(key)) ? { [key]: str(j(key)) as string } : {});
+    const applyUrl = str(j("applyUrl"));
     return {
       postingId,
       title: str(j("name")) ?? "",
-      url: `https://${source.key}.jobs.personio.de/job/${postingId}`,
+      url: applyUrl ?? `https://${source.key}.jobs.personio.de/job/${postingId}`,
       description: describe(...sections),
       locations: locations(offices(j).map((text) => ({ text }))),
       department: str(j("department")),
@@ -172,7 +174,11 @@ export const personio: Platform = {
         ...extra("occupationCategory"),
         ...extra("keywords"),
         ...extra("subcompany"),
+        ...(currencySymbol ? { currencySymbol } : {}),
       },
     };
   },
 };
+
+/** Source fields intentionally ignored: `id` duplicates postingId, and `jobDescriptionCombined` repeats the sections. */
+export const IGNORED_FIELDS = ["listing.id", "listing.jobDescriptionCombined"];

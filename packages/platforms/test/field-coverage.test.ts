@@ -1,76 +1,86 @@
-import type { Json, Platform, RawPosting, SourceConfig } from "@tallo/contracts";
-import { arr, isObject, obj } from "@tallo/contracts";
+import type { Json, RawPosting, SourceConfig } from "@tallo/contracts";
+import { arr, obj } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
 import { IGNORED_FIELDS as ASHBY_IGNORED, ashby } from "../src/ashby/index.ts";
+import { IGNORED_FIELDS as BAMBOOHR_IGNORED, bamboohr } from "../src/bamboohr/index.ts";
+import { IGNORED_FIELDS as BREEZY_IGNORED, breezy } from "../src/breezy/index.ts";
+import { IGNORED_FIELDS as GEM_IGNORED, gem } from "../src/gem/index.ts";
 import { IGNORED_FIELDS as GREENHOUSE_IGNORED, greenhouse } from "../src/greenhouse/index.ts";
 import { IGNORED_FIELDS as ICIMS_IGNORED, icims } from "../src/icims/index.ts";
+import { IGNORED_FIELDS as JOBVITE_IGNORED, jobvite } from "../src/jobvite/index.ts";
 import { IGNORED_FIELDS as LEVER_IGNORED, lever } from "../src/lever/index.ts";
 import { IGNORED_FIELDS as ORACLE_IGNORED, oraclecloud } from "../src/oraclecloud/index.ts";
+import { IGNORED_FIELDS as PERSONIO_IGNORED, personio } from "../src/personio/index.ts";
+import { IGNORED_FIELDS as PHENOM_IGNORED, phenom } from "../src/phenom/index.ts";
+import { IGNORED_FIELDS as PINPOINT_IGNORED, pinpoint } from "../src/pinpoint/index.ts";
+import { IGNORED_FIELDS as RADANCY_IGNORED, radancy } from "../src/radancy/index.ts";
+import { IGNORED_FIELDS as RECRUITEE_IGNORED, recruitee } from "../src/recruitee/index.ts";
+import { IGNORED_FIELDS as RIPPLING_IGNORED, rippling } from "../src/rippling/index.ts";
 import {
   IGNORED_FIELDS as SMARTRECRUITERS_IGNORED,
   smartrecruiters,
 } from "../src/smartrecruiters/index.ts";
+import {
+  IGNORED_FIELDS as SUCCESSFACTORS_IGNORED,
+  successfactors,
+} from "../src/successfactors/index.ts";
+import { IGNORED_FIELDS as TEAMTAILOR_IGNORED, teamtailor } from "../src/teamtailor/index.ts";
 import { IGNORED_FIELDS as WORKABLE_IGNORED, workable } from "../src/workable/index.ts";
 import { IGNORED_FIELDS as WORKDAY_IGNORED, workday } from "../src/workday/index.ts";
-import { drain, fixture, source, textCtx, textFixture } from "./helpers.ts";
+import { uncoveredFields } from "./field-coverage.ts";
+import { drain, fixture, source as makeSource, textCtx, textFixture } from "./helpers.ts";
 import { fixtureCases } from "./map-fixtures.ts";
 
-function leafPaths(value: Json | undefined, path = "", out = new Set<string>()): Set<string> {
-  if (Array.isArray(value)) for (const entry of value) leafPaths(entry, `${path}[]`, out);
-  else if (isObject(value))
-    for (const [key, entry] of Object.entries(value))
-      leafPaths(entry, path ? `${path}.${key}` : key, out);
-  else if (path) out.add(path);
-  return out;
+interface FixturePosting {
+  posting: RawPosting;
+  source: SourceConfig;
 }
 
-function track(value: Json | undefined, path: string, reads: Set<string>): Json | undefined {
-  if (value === null || typeof value !== "object") return value;
-  return new Proxy(value, {
-    get(target, prop, receiver) {
-      if (typeof prop === "string" && !Array.isArray(target))
-        reads.add(`${path}.${prop}`.replace(/^\./, ""));
-      const next = Reflect.get(target, prop, receiver) as Json | undefined;
-      const segment =
-        Array.isArray(target) && /^\d+$/.test(String(prop)) ? "[]" : `.${String(prop)}`;
-      return typeof prop === "string"
-        ? track(next, `${path}${segment}`.replace(/^\./, ""), reads)
-        : next;
-    },
-  }) as Json;
-}
+const ignoredByPlatform: Record<string, readonly string[]> = {
+  ashby: ASHBY_IGNORED,
+  bamboohr: BAMBOOHR_IGNORED,
+  breezy: BREEZY_IGNORED,
+  gem: GEM_IGNORED,
+  greenhouse: GREENHOUSE_IGNORED,
+  icims: ICIMS_IGNORED,
+  jobvite: JOBVITE_IGNORED,
+  lever: LEVER_IGNORED,
+  oraclecloud: ORACLE_IGNORED,
+  personio: PERSONIO_IGNORED,
+  phenom: PHENOM_IGNORED,
+  pinpoint: PINPOINT_IGNORED,
+  radancy: RADANCY_IGNORED,
+  recruitee: RECRUITEE_IGNORED,
+  rippling: RIPPLING_IGNORED,
+  smartrecruiters: SMARTRECRUITERS_IGNORED,
+  successfactors: SUCCESSFACTORS_IGNORED,
+  teamtailor: TEAMTAILOR_IGNORED,
+  workable: WORKABLE_IGNORED,
+  workday: WORKDAY_IGNORED,
+};
 
-const normalize = (path: string) => path.replace(/^(listing|detail)\.?/, "").replaceAll("[]", "");
-
-/** Leaf paths the payload has that map neither reads nor documents as ignored. */
-function unclassified(
-  platform: Platform,
-  posting: RawPosting,
-  src: SourceConfig,
-  ignored: readonly string[],
-): string[] {
-  const leaves = new Set<string>();
-  for (const path of leafPaths(posting.listing, "listing")) leaves.add(path);
-  if (posting.detail !== undefined)
-    for (const path of leafPaths(posting.detail, "detail")) leaves.add(path);
-  const reads = new Set<string>();
-  platform.map(
-    {
-      ...posting,
-      listing: track(posting.listing, "listing", reads)!,
-      ...(posting.detail === undefined ? {} : { detail: track(posting.detail, "detail", reads) }),
-    },
-    src,
-  );
-  const mapped = new Set([...reads].map(normalize));
-  const ignoredPaths = new Set(ignored.map(normalize));
-  return [...leaves]
-    .filter((path) => {
-      const key = normalize(path);
-      return !mapped.has(key) && !ignoredPaths.has(key);
-    })
-    .sort();
-}
+const platformsById = {
+  ashby,
+  bamboohr,
+  breezy,
+  gem,
+  greenhouse,
+  icims,
+  jobvite,
+  lever,
+  oraclecloud,
+  personio,
+  phenom,
+  pinpoint,
+  radancy,
+  recruitee,
+  rippling,
+  smartrecruiters,
+  successfactors,
+  teamtailor,
+  workable,
+  workday,
+};
 
 const casesPromise = fixtureCases();
 
@@ -78,106 +88,209 @@ async function icimsPortalCards(html: string, src: SourceConfig): Promise<RawPos
   return (await drain(icims.list(src, textCtx(html).ctx))).items;
 }
 
-describe("every fixture leaf path is mapped or documented as ignored", () => {
-  it("greenhouse", async () => {
-    const base = (await casesPromise).find((entry) => entry.platform === "greenhouse")!;
-    const extra = arr(obj(fixture("greenhouse-list")).jobs).map(
-      (job): RawPosting => ({ id: String(obj(job).id), listing: job }),
-    );
-    for (const posting of [base.posting, ...extra])
-      expect(unclassified(greenhouse, posting, base.source, GREENHOUSE_IGNORED)).toEqual([]);
-  });
-
-  it("lever", async () => {
-    const base = (await casesPromise).find((entry) => entry.platform === "lever")!;
-    const extra = arr(fixture("lever-list")).map(
-      (job, index): RawPosting => ({ id: `extra-${index}`, listing: job }),
-    );
-    for (const posting of [base.posting, ...extra])
-      expect(unclassified(lever, posting, base.source, LEVER_IGNORED)).toEqual([]);
-  });
-
-  it("ashby", async () => {
-    const base = (await casesPromise).find((entry) => entry.platform === "ashby")!;
-    const extra = arr(obj(fixture("ashby-list")).jobs).map(
-      (job, index): RawPosting => ({ id: `extra-${index}`, listing: job }),
-    );
-    for (const posting of [base.posting, ...extra])
-      expect(unclassified(ashby, posting, base.source, ASHBY_IGNORED)).toEqual([]);
-  });
-
-  it("smartrecruiters", async () => {
-    const base = (await casesPromise).find((entry) => entry.platform === "smartrecruiters")!;
-    const extra = arr(obj(fixture("smartrecruiters-list")).content).map(
-      (row, index): RawPosting => ({ id: `extra-${index}`, listing: row }),
-    );
-    for (const posting of [base.posting, ...extra])
-      expect(unclassified(smartrecruiters, posting, base.source, SMARTRECRUITERS_IGNORED)).toEqual(
-        [],
-      );
-  });
-
-  it("workable", async () => {
-    const base = (await casesPromise).find((entry) => entry.platform === "workable")!;
-    const extra = arr(obj(fixture("workable-list")).jobs).map(
-      (job, index): RawPosting => ({ id: `extra-${index}`, listing: job }),
-    );
-    for (const posting of [base.posting, ...extra])
-      expect(unclassified(workable, posting, base.source, WORKABLE_IGNORED)).toEqual([]);
-  });
-
-  it("workday", async () => {
-    const base = (await casesPromise).find((entry) => entry.platform === "workday")!;
-    const listRows = [
-      ...arr(obj(fixture("workday-list")).jobPostings),
-      ...arr(obj(fixture("workday-accenture-list")).jobPostings),
-    ];
-    const extra = listRows
-      .filter((row) => typeof obj(row).externalPath === "string")
-      .map((row): RawPosting => ({ id: String(obj(row).externalPath), listing: row }));
-    for (const posting of [base.posting, ...extra])
-      expect(unclassified(workday, posting, base.source, WORKDAY_IGNORED)).toEqual([]);
-  });
-
-  it("oraclecloud", async () => {
-    const base = (await casesPromise).find((entry) => entry.platform === "oraclecloud")!;
-    const rows = arr(obj(arr(obj(fixture("oraclecloud-list")).items)[0]).requisitionList);
-    const extra = rows.map((row, index): RawPosting => ({ id: `extra-${index}`, listing: row }));
-    for (const posting of [base.posting, ...extra])
-      expect(unclassified(oraclecloud, posting, base.source, ORACLE_IGNORED)).toEqual([]);
-  });
-
-  it("icims", async () => {
-    const base = (await casesPromise).find((entry) => entry.platform === "icims")!;
-    const src = source("icims", "careers-patternenergy");
-    const jibeSrc = source("icims", "careers-githubinc", { jibeHost: "www.github.careers" });
-    const cards = await icimsPortalCards(
-      textFixture("icims-list.html").replace(/<link rel="next"[^>]*\/>/, ""),
-      src,
-    );
-    const facility = await icimsPortalCards(textFixture("icims-list-facility.html"), src);
-    const sectionsDetail = await icims.detail?.(
-      src,
-      cards[0]!,
-      textCtx(textFixture("icims-job-sections.html")).ctx,
-    );
-    const sectionsPosting: RawPosting = { ...cards[0]!, detail: sectionsDetail };
-    const jibe = fixture("icims-jibe-list") as { jobs: Json[] };
-    const jibePostings = jibe.jobs.map((row, index): RawPosting => {
-      const data = obj(row).data;
-      return { id: `jibe-${String(obj(data).req_id ?? index)}`, listing: row };
-    });
-    for (const entry of [
-      { posting: base.posting, src: base.source },
-      ...cards.map((posting) => ({ posting, src })),
-      ...facility.map((posting) => ({ posting, src })),
-      { posting: sectionsPosting, src },
-      ...jibePostings.map((posting) => ({ posting, src: jibeSrc })),
-    ]) {
-      expect(
-        unclassified(icims, entry.posting, entry.src, ICIMS_IGNORED),
-        entry.posting.id,
-      ).toEqual([]);
+/** Other recorded fixture payloads beyond the one case in map-fixtures. */
+async function extraCases(id: string, source: SourceConfig): Promise<FixturePosting[]> {
+  switch (id) {
+    case "greenhouse":
+      return arr(obj(fixture("greenhouse-list")).jobs).map((job) => ({
+        posting: { id: String(obj(job).id), listing: job },
+        source,
+      }));
+    case "lever":
+      return arr(fixture("lever-list")).map((job, index) => ({
+        posting: { id: `extra-${index}`, listing: job },
+        source,
+      }));
+    case "ashby":
+      return arr(obj(fixture("ashby-list")).jobs).map((job, index) => ({
+        posting: { id: `extra-${index}`, listing: job },
+        source,
+      }));
+    case "smartrecruiters":
+      return arr(obj(fixture("smartrecruiters-list")).content).map((row, index) => ({
+        posting: { id: `extra-${index}`, listing: row },
+        source,
+      }));
+    case "workable":
+      return arr(obj(fixture("workable-list")).jobs).map((job, index) => ({
+        posting: { id: `extra-${index}`, listing: job },
+        source,
+      }));
+    case "workday": {
+      const rows = [
+        ...arr(obj(fixture("workday-list")).jobPostings),
+        ...arr(obj(fixture("workday-accenture-list")).jobPostings),
+      ];
+      return rows
+        .filter((row) => typeof obj(row).externalPath === "string")
+        .map((row) => ({
+          posting: { id: String(obj(row).externalPath), listing: row },
+          source,
+        }));
     }
+    case "oraclecloud": {
+      const rows = arr(obj(arr(obj(fixture("oraclecloud-list")).items)[0]).requisitionList);
+      return rows.map((row, index) => ({
+        posting: { id: `extra-${index}`, listing: row },
+        source,
+      }));
+    }
+    case "icims": {
+      const jibeSrc = makeSource("icims", "careers-githubinc", { jibeHost: "www.github.careers" });
+      const cards = await icimsPortalCards(
+        textFixture("icims-list.html").replace(/<link rel="next"[^>]*\/>/, ""),
+        source,
+      );
+      const facility = await icimsPortalCards(textFixture("icims-list-facility.html"), source);
+      const sectionsDetail = await icims.detail?.(
+        source,
+        cards[0]!,
+        textCtx(textFixture("icims-job-sections.html")).ctx,
+      );
+      const sectionsPosting: RawPosting = { ...cards[0]!, detail: sectionsDetail };
+      const jibe = fixture("icims-jibe-list") as { jobs: Json[] };
+      const jibePostings = jibe.jobs.map((row, index): RawPosting => {
+        const data = obj(row).data;
+        return { id: `jibe-${String(obj(data).req_id ?? index)}`, listing: row };
+      });
+      return [
+        ...cards.map((posting) => ({ posting, source })),
+        ...facility.map((posting) => ({ posting, source })),
+        { posting: sectionsPosting, source },
+        ...jibePostings.map((posting) => ({ posting, source: jibeSrc })),
+      ];
+    }
+    case "bamboohr": {
+      const list = obj(fixture("bamboohr-list"));
+      const detail = obj(fixture("bamboohr-detail")).result;
+      return arr(list.result).map((listing, index) => ({
+        posting: {
+          id: String(obj(listing).id),
+          listing,
+          ...(index === 0 ? { detail } : {}),
+        },
+        source,
+      }));
+    }
+    case "personio": {
+      const names = [
+        "personio-list.xml",
+        "personio-detail-en.xml",
+        "personio-offices.xml",
+        "personio-salary.xml",
+      ];
+      const cases: FixturePosting[] = [];
+      for (const name of names) {
+        const { items } = await drain(personio.list(source, textCtx(textFixture(name)).ctx));
+        cases.push(...items.map((posting) => ({ posting, source })));
+      }
+      return cases;
+    }
+    case "recruitee":
+      return arr(obj(fixture("recruitee-list")).offers).map((listing) => ({
+        posting: { id: String(obj(listing).id), listing },
+        source,
+      }));
+    case "teamtailor": {
+      const { items } = await drain(
+        teamtailor.list(source, textCtx(textFixture("teamtailor-list.rss")).ctx),
+      );
+      return items.map((posting) => ({ posting, source }));
+    }
+    case "breezy": {
+      const rows = arr(fixture("breezy-list"));
+      const first = rows[0]!;
+      const detail = await breezy.detail?.(
+        source,
+        { id: String(obj(first).id), listing: first },
+        textCtx(textFixture("breezy-detail.html")).ctx,
+      );
+      return rows.map((listing, index) => ({
+        posting: {
+          id: String(obj(listing).id),
+          listing,
+          ...(index === 0 ? { detail } : {}),
+        },
+        source,
+      }));
+    }
+    case "pinpoint":
+      return arr(obj(fixture("pinpoint-list")).data).map((listing, index) => ({
+        posting: { id: index === 0 ? "565960" : "565961", listing },
+        source,
+      }));
+    case "rippling":
+      return arr(fixture("rippling-list")).map((listing, index) => ({
+        posting: {
+          id: String(obj(listing).uuid),
+          listing,
+          ...(index === 1 ? { detail: fixture("rippling-detail") } : {}),
+        },
+        source,
+      }));
+    case "jobvite": {
+      const { items } = await drain(
+        jobvite.list(source, textCtx(textFixture("jobvite-feed.xml")).ctx),
+      );
+      return items.map((posting) => ({ posting, source }));
+    }
+    case "gem":
+      return arr(fixture("gem-list")).map((listing) => ({
+        posting: { id: String(obj(listing).id), listing },
+        source,
+      }));
+    case "phenom": {
+      const rows = arr(obj(obj(obj(fixture("phenom-list")).refineSearch).data).jobs);
+      const driver = await phenom.detail?.(
+        source,
+        { id: String(obj(rows[0]).jobId), listing: rows[0]! },
+        textCtx(textFixture("phenom-driver-page.html")).ctx,
+      );
+      const corp = await phenom.detail?.(
+        source,
+        { id: String(obj(rows[1]).jobId), listing: rows[1]! },
+        textCtx(textFixture("phenom-corp-page.html")).ctx,
+      );
+      return [
+        { posting: { id: String(obj(rows[0]).jobId), listing: rows[0]!, detail: driver }, source },
+        { posting: { id: String(obj(rows[1]).jobId), listing: rows[1]!, detail: corp }, source },
+      ];
+    }
+    case "radancy":
+      return [
+        {
+          posting: { id: "103623609872", listing: {}, detail: fixture("radancy-att-detail") },
+          source,
+        },
+        {
+          posting: {
+            id: "103627694736",
+            listing: {},
+            detail: fixture("radancy-walgreens-detail"),
+          },
+          source,
+        },
+      ];
+    default:
+      return [];
+  }
+}
+
+describe("every fixture leaf path is mapped or documented as ignored", () => {
+  it.each(Object.keys(platformsById))("%s", async (id) => {
+    const entry = (await casesPromise).find((c) => c.platform === id);
+    expect(entry, id).toBeDefined();
+    const platform = platformsById[id as keyof typeof platformsById];
+    const ignored = ignoredByPlatform[id]!;
+    const postings: FixturePosting[] = [
+      { posting: entry!.posting, source: entry!.source },
+      ...(await extraCases(id, entry!.source)),
+    ];
+    const uncovered = new Set<string>();
+    for (const { posting, source: caseSource } of postings) {
+      for (const field of uncoveredFields(platform, caseSource, posting, ignored))
+        uncovered.add(field);
+    }
+    expect([...uncovered].sort(), id).toEqual([]);
   });
 });

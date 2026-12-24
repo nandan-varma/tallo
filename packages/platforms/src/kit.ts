@@ -6,11 +6,13 @@ import type {
   Json,
   JsonObject,
   Listing,
+  Money,
+  PayInterval,
   RawPosting,
   SourceConfig,
   WorkMode,
 } from "@tallo/contracts";
-import { arr, isObject, obj, str } from "@tallo/contracts";
+import { arr, isObject, num, obj, str } from "@tallo/contracts";
 import type { HTMLElement } from "node-html-parser";
 
 /**
@@ -240,6 +242,52 @@ function escapeControlCharsInStrings(text: string): string {
     out += inString && ch < " " ? `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}` : ch;
   }
   return out;
+}
+
+const JSON_LD_INTERVALS: Record<string, PayInterval> = {
+  YEAR: "year",
+  MONTH: "month",
+  WEEK: "week",
+  DAY: "day",
+  HOUR: "hour",
+};
+
+/** schema.org MonetaryAmount/QuantitativeValue pay entries from a JobPosting's `baseSalary`. */
+export function jsonLdMoney(raw: Json | undefined): Money[] {
+  const entries = Array.isArray(raw) ? arr(raw) : raw ? [raw] : [];
+  return entries.flatMap((entry) => {
+    const salary = obj(entry);
+    const currency = str(salary.currency);
+    const rawValue = salary.value;
+    const scalarValue =
+      rawValue === null || typeof rawValue === "object" ? undefined : num(rawValue);
+    const value = obj(rawValue);
+    const min = num(value.minValue) ?? scalarValue;
+    const max = num(value.maxValue) ?? scalarValue;
+    const exact = num(value.value);
+    const interval = JSON_LD_INTERVALS[str(value.unitText)?.toUpperCase() ?? ""] ?? "unknown";
+    if (min === undefined && max === undefined && exact === undefined) return [];
+    return [
+      {
+        min: min ?? exact,
+        max: max ?? exact,
+        currency,
+        interval,
+        component: "base" as const,
+      },
+    ];
+  });
+}
+
+/** One HTML fragment or an array of them, as strings, in source order. */
+export function htmlFragments(raw: Json | undefined): string[] {
+  return (Array.isArray(raw) ? arr(raw) : raw ? [raw] : []).flatMap((value) => str(value) ?? []);
+}
+
+/** schema.org applicant location requirement names (country/state objects). */
+export function applicantRegions(raw: Json | undefined): string[] {
+  const entries = Array.isArray(raw) ? arr(raw) : raw ? [raw] : [];
+  return entries.flatMap((entry) => str(obj(entry).name) ?? []);
 }
 
 /** The page's schema.org `JobPosting` JSON-LD, or undefined when it publishes none. */

@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "jobs": [
     {
       "postingId": "bfd0490f-784b-4611-8721-c1eee7716ba7",
@@ -34,7 +34,20 @@
         }
       ],
       "experience": [],
-      "extras": {}
+      "extras": {
+        "companyName": "Rippling",
+        "employmentTypeLabel": "SALARIED_FT",
+        "payRangeDetails": [
+          {
+            "location": "US Tier 2",
+            "isRemote": false
+          },
+          {
+            "location": "US Tier 3",
+            "isRemote": false
+          }
+        ]
+      }
     }
   ]
 }

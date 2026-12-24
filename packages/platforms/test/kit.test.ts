@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   captureGroups,
   jobPostingLd,
+  jsonLdMoney,
   jsonScripts,
   parseJsonLoosely,
   uniqueWithinBudget,
@@ -73,6 +74,20 @@ describe("workModeOf", () => {
     ["No remote", undefined],
   ])("leaves a value outside the vocabulary unknown (%s)", (value, expected) => {
     expect(workModeOf(value, vocabulary)).toBe(expected);
+  });
+});
+
+describe("jsonLdMoney", () => {
+  it("reads a range and a scalar baseSalary value", () => {
+    expect(
+      jsonLdMoney({
+        currency: "USD",
+        value: { minValue: 100000, maxValue: 120000, unitText: "YEAR" },
+      }),
+    ).toEqual([{ min: 100000, max: 120000, currency: "USD", interval: "year", component: "base" }]);
+    expect(jsonLdMoney({ currency: "USD", value: 50000 })).toEqual([
+      { min: 50000, max: 50000, currency: "USD", interval: "unknown", component: "base" },
+    ]);
   });
 });
 

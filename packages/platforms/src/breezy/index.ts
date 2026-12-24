@@ -46,7 +46,7 @@ function jobPostingOf(html: string): Json {
 
 export const breezy: Platform = {
   id: "breezy",
-  version: 3,
+  version: 4,
   hosts: ["*.breezy.hr"],
   validate: (source) => requireKey(source, /^[a-z0-9][a-z0-9-]*$/),
 
@@ -84,13 +84,75 @@ export const breezy: Platform = {
     const l = obj(listing);
     const page = lookup(detail);
     const posting = obj(page("jobPosting"));
-    const places = arr(l.locations).length ? arr(l.locations) : [l.location];
-    const primary = obj(l.location);
-    const modeText = obj(primary.remote_details).value;
+    const company = obj(l.company);
+    const type = obj(l.type);
+    const parsePlace = (value: Json | undefined) => {
+      const loc = obj(value);
+      const country = obj(loc.country);
+      const state = obj(loc.state);
+      const remoteDetails = obj(loc.remote_details);
+      const city = str(loc.city);
+      const region = str(state.name);
+      const regionCode = str(state.id);
+      const countryName = str(country.name);
+      const countryCode = str(country.id);
+      const name = str(loc.name);
+      const isRemote = loc.is_remote === true;
+      const remoteType = str(remoteDetails.value);
+      const remoteDetailsLabel = str(remoteDetails.label);
+      const address = obj(loc.streetAddress);
+      const street = str(address.location);
+      const latitude = num(address.lat);
+      const longitude = num(address.lng);
+      let postalCode: string | undefined;
+      for (const entry of arr(address.components)) {
+        const component = obj(entry);
+        const types = arr(component.types).map((t) => str(t));
+        const shortName = str(component.short_name);
+        const longName = str(component.long_name);
+        if (types.includes("postal_code") && (shortName ?? longName))
+          postalCode = shortName ?? longName;
+      }
+      return {
+        text: name,
+        hints: {
+          city,
+          region,
+          country: countryName,
+          countryCode,
+          remote: isRemote || undefined,
+        },
+        regionCode,
+        street,
+        latitude,
+        longitude,
+        postalCode,
+        remoteType,
+        remoteDetailsLabel,
+        isRemote,
+        countryName,
+        countryCode,
+      };
+    };
+    const structuredPlaces = arr(l.locations).map(parsePlace);
+    const primaryPlace = parsePlace(l.location);
+    // Read all detail fields explicitly so verify can see them; only salary postings fetch the page.
+    const postingTitle = str(posting.title);
+    const postingDescription = posting.description;
+    const postingEmploymentType = str(posting.employmentType);
+    const datePosted = str(posting.datePosted);
+    const jobLocationType = str(posting.jobLocationType);
+    const hiring = obj(posting.hiringOrganization);
+    const hiringName = str(hiring.name);
+    const req = posting.applicantLocationRequirements;
+    const applicantRequirements = (Array.isArray(req) ? arr(req) : req ? [req] : [])
+      .map((entry) => str(obj(entry).name))
+      .filter((entry): entry is string => entry !== undefined);
     const salary = obj(posting.baseSalary);
     const amount = obj(salary.value);
     const min = num(amount.minValue);
     const max = num(amount.maxValue);
+    const salaryText = str(l.salary);
     const compensation: Money[] =
       min !== undefined || max !== undefined
         ? [
@@ -100,47 +162,87 @@ export const breezy: Platform = {
               currency: str(salary.currency),
               interval: INTERVALS[str(amount.unitText)?.toUpperCase() ?? ""] ?? "unknown",
               component: "base",
-              text: str(l.salary),
+              text: salaryText,
             },
           ]
         : [];
+    const places = structuredPlaces.length ? structuredPlaces : [primaryPlace];
+    const locationDetails = places.flatMap((p) => {
+      if (!p.regionCode && !p.street && !p.postalCode && p.latitude === undefined) return [];
+      return [
+        {
+          ...(p.text ? { location: p.text } : {}),
+          ...(p.regionCode ? { regionCode: p.regionCode } : {}),
+          ...(p.street ? { streetAddress: p.street } : {}),
+          ...(p.postalCode ? { postalCode: p.postalCode } : {}),
+          ...(p.latitude !== undefined ? { latitude: p.latitude } : {}),
+          ...(p.longitude !== undefined ? { longitude: p.longitude } : {}),
+        },
+      ];
+    });
+    const remoteType = primaryPlace.remoteType;
+    const remoteDetailsLabel = primaryPlace.remoteDetailsLabel;
+    const companyName = str(company.name) ?? hiringName;
+    const employmentType = str(type.name);
+    const description = listingDescription(l.description, postingDescription);
+    const extras: JsonObject = {
+      ...(postingEmploymentType ? { schemaEmploymentType: postingEmploymentType } : {}),
+      ...(str(type.id) ? { employmentTypeCode: str(type.id) } : {}),
+      ...(remoteType ? { remoteType } : {}),
+      ...(remoteDetailsLabel ? { remoteDetails: remoteDetailsLabel } : {}),
+      ...(companyName ? { companyName } : {}),
+      ...(!compensation.length && salaryText ? { salaryText } : {}),
+      ...(locationDetails.length ? { locationDetails } : {}),
+      ...(jobLocationType ? { jobLocationType } : {}),
+      ...(applicantRequirements.length
+        ? { applicantLocationRequirements: applicantRequirements }
+        : {}),
+      ...(datePosted ? { datePosted } : {}),
+    };
+    const remoteMode = workModeOf(remoteType, WORK_MODES);
     return {
       postingId,
-      title: str(l.name) ?? str(posting.title) ?? "",
+      title: str(l.name) ?? postingTitle ?? "",
       url: str(l.url),
-      description: describe(l.description ?? posting.description),
-      locations: locations(
-        places.map((p) => {
-          const loc = obj(p);
-          return {
-            text: loc.name,
-            hints: {
-              city: str(loc.city),
-              region: str(obj(loc.state).name),
-              country: str(obj(loc.country).name),
-              countryCode: str(obj(loc.country).id),
-              remote: loc.is_remote === true || undefined,
-            },
-          };
-        }),
-      ),
+      description,
+      locations: locations(places.map((p) => ({ text: p.text, hints: p.hints }))),
       workMode:
-        workModeOf(modeText, WORK_MODES) ?? (primary.is_remote === true ? "remote" : undefined),
+        remoteMode ??
+        (primaryPlace.isRemote || jobLocationType === "TELECOMMUTE" ? "remote" : undefined),
       department: str(l.department),
-      employmentType: str(obj(l.type).name),
-      postedAt: str(l.published_date),
+      employmentType: employmentType ?? str(type.id),
+      postedAt: str(l.published_date) ?? datePosted,
       expiresAt: str(posting.validThrough),
       compensation,
       experience: [],
-      extras: {
-        ...(str(posting.employmentType)
-          ? { schemaEmploymentType: str(posting.employmentType) }
-          : {}),
-        ...(str(modeText) ? { remoteType: str(modeText) } : {}),
-        ...(str(obj(primary.remote_details).label)
-          ? { remoteDetails: str(obj(primary.remote_details).label) }
-          : {}),
-      },
+      extras,
     };
   },
 };
+
+function listingDescription(feed: unknown, page: unknown): string {
+  return describe(feed ?? page);
+}
+
+/** Source fields intentionally ignored: board branding/config, internal ids, and JSON-LD duplicates of the feed. */
+export const IGNORED_FIELDS = [
+  "listing.id",
+  "listing.friendly_id",
+  "listing.location.id",
+  "listing.location.primary",
+  "listing.locations[].id",
+  "listing.locations[].primary",
+  "listing.company.logo_url",
+  "listing.company.friendly_id",
+  "listing.company.isMultipleLocationsEnabled",
+  "detail.jobPosting.@context",
+  "detail.jobPosting.@type",
+  "detail.jobPosting.url",
+  "detail.jobPosting.jobLocation*",
+  "detail.jobPosting.baseSalary.@type",
+  "detail.jobPosting.baseSalary.value.@type",
+  "detail.jobPosting.hiringOrganization.@type",
+  "detail.jobPosting.hiringOrganization.logo",
+  "detail.jobPosting.hiringOrganization.sameAs",
+  "detail.jobPosting.applicantLocationRequirements[].@type",
+];

@@ -153,6 +153,44 @@ describe("phenom", () => {
     expect(job.extras).not.toHaveProperty("openingPayRate");
   });
 
+  it("maps structured JSON-LD baseSalary and jobLocationType when present", () => {
+    const job = phenom.map(
+      {
+        id: "x",
+        listing: { ...obj(rows[0]), title: "Paid role" },
+        detail: {
+          jsonLd: {
+            "@type": "JobPosting",
+            title: "Paid role",
+            description: "&lt;p&gt;Work&lt;/p&gt;",
+            employmentType: ["FULL_TIME"],
+            jobLocationType: "TELECOMMUTE",
+            applicantLocationRequirements: { "@type": "Country", name: "US" },
+            baseSalary: {
+              "@type": "MonetaryAmount",
+              currency: "USD",
+              value: {
+                "@type": "QuantitativeValue",
+                minValue: 100000,
+                maxValue: 120000,
+                unitText: "YEAR",
+              },
+            },
+          },
+        },
+      },
+      src,
+    );
+    expect(job.workMode).toBe("remote");
+    expect(job.compensation).toEqual([
+      { min: 100000, max: 120000, currency: "USD", interval: "year", component: "base" },
+    ]);
+    expect(job.extras).toMatchObject({
+      jobLocationType: "TELECOMMUTE",
+      applicantLocationRequirements: ["US"],
+    });
+  });
+
   it("fingerprints without the machine-derived fields", () => {
     const row = obj(rows[0]);
     const print = obj(phenom.fingerprint?.(row ?? null));

@@ -221,6 +221,11 @@ function modeEvidence(entry: FixtureCase): ModeEvidence {
         values: obj(obj(detail).jobPostingInfo).remoteType,
         vocab: WORKDAY_MODES,
       };
+    case "phenom":
+    case "radancy":
+      return {
+        structured: obj(detail.jsonLd).jobLocationType === "TELECOMMUTE" ? "remote" : undefined,
+      };
     case "microsoft":
     case "starbucks":
     case "qualcomm":

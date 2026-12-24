@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "jobs": [
     {
       "postingId": "565960",
@@ -32,7 +32,9 @@
       "extras": {
         "customGroup": "Columbus",
         "customGroupTitle": "City",
-        "workplaceType": "onsite"
+        "workplaceType": "onsite",
+        "workplaceTypeText": "Onsite",
+        "employmentTypeCode": "full_time"
       }
     }
   ]

@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "jobs": [
     {
       "postingId": "1435275200",
@@ -27,7 +27,13 @@
           "location": "Long Island City, NY, US, 11101 #job-location.job-location-inline { display: inline; }",
           "facility": "58742",
           "department": "Finance"
-        }
+        },
+        "locationDetails": [
+          {
+            "location": "Long Island City, NY, US",
+            "postalCode": "11101"
+          }
+        ]
       }
     }
   ]

@@ -10,9 +10,12 @@ import type {
 import { arr, obj, str } from "@tallo/contracts";
 import { parse } from "node-html-parser";
 import {
+  applicantRegions,
   captureGroups,
   describe,
+  htmlFragments,
   jobPostingLd,
+  jsonLdMoney,
   locations,
   lookup,
   PostingGone,
@@ -191,7 +194,7 @@ export const requestHosts = (source: SourceConfig): string[] => [source.key];
 
 export const radancy: Platform = {
   id: "radancy",
-  version: 1,
+  version: 2,
   hosts: HOSTS,
   validate(source) {
     if (!HOSTS.includes(source.key)) throw new Error(`Unknown Radancy host: ${source.key}`);
@@ -241,6 +244,36 @@ export const radancy: Platform = {
     const ld = lookup(page("jsonLd"));
     const org = lookup(ld("hiringOrganization"));
     const ids = lookup(ld("identifier"));
+    const listingUrl = str(lookup(listing)("url"));
+    const ldUrl = str(ld("url"));
+    const rowEmployment = ld("employmentType");
+    const employmentTypes = Array.isArray(rowEmployment)
+      ? arr(rowEmployment).flatMap((value) => str(value) ?? [])
+      : stated(rowEmployment)
+        ? [stated(rowEmployment) as string]
+        : [];
+    const jobLocationType = stated(ld("jobLocationType"));
+    const applicantLocationRequirements = applicantRegions(ld("applicantLocationRequirements"));
+    const locationDetails: Json[] = [];
+    const places = arr(ld("jobLocation")).map((place) => {
+      const address = obj(obj(place).address);
+      const [city, region, country] = [
+        stated(address.addressLocality),
+        stated(address.addressRegion),
+        stated(address.addressCountry),
+      ];
+      const streetAddress = stated(address.streetAddress);
+      const postalCode = stated(address.postalCode);
+      const text = [city, region, country].filter(Boolean).join(", ");
+      if (streetAddress || postalCode) {
+        locationDetails.push({
+          ...(text ? { location: text } : {}),
+          ...(streetAddress ? { streetAddress } : {}),
+          ...(postalCode ? { postalCode } : {}),
+        });
+      }
+      return { text, hints: { city, region, country } };
+    });
     const extras: JsonObject = {};
     const put = (key: string, value: Json | undefined) => {
       if (value !== undefined) extras[key] = value;
@@ -248,36 +281,45 @@ export const radancy: Platform = {
     put("industry", stated(ld("industry")));
     put("organization", stated(org("name")));
     put("directApply", ld("directApply"));
-    put("qualifications", stated(ld("qualifications")));
-    put("responsibilities", stated(ld("responsibilities")));
-    put("skills", stated(ld("skills")));
+    put("jobLocationType", jobLocationType);
+    if (applicantLocationRequirements.length)
+      put("applicantLocationRequirements", applicantLocationRequirements);
+    if (locationDetails.length) put("locationDetails", locationDetails);
     return {
       postingId,
       title: str(ld("title")) ?? "",
-      url: str(ld("url")) ?? str(lookup(listing)("url")),
+      url: ldUrl ?? listingUrl,
       applyUrl: str(page("applyUrl")),
-      description: describe(ld("description")),
-      locations: locations(
-        arr(ld("jobLocation")).map((place) => {
-          const address = obj(obj(place).address);
-          const [city, region, country] = [
-            stated(address.addressLocality),
-            stated(address.addressRegion),
-            stated(address.addressCountry),
-          ];
-          return {
-            text: [city, region, country].filter(Boolean).join(", "),
-            hints: { city, region, country },
-          };
-        }),
+      description: describe(
+        ld("description"),
+        ...htmlFragments(ld("qualifications")),
+        ...htmlFragments(ld("responsibilities")),
+        ...htmlFragments(ld("skills")),
       ),
-      employmentType: stated(ld("employmentType")),
+      locations: locations(places),
+      workMode: jobLocationType === "TELECOMMUTE" ? "remote" : undefined,
+      employmentType: employmentTypes.length ? employmentTypes.join(", ") : undefined,
       requisitionId: stated(ids("value")),
       postedAt: stated(ld("datePosted")),
       expiresAt: stated(ld("validThrough")),
-      compensation: [],
+      compensation: jsonLdMoney(ld("baseSalary")),
       experience: [],
       extras,
     };
   },
 };
+
+/** Source fields intentionally ignored: schema.org type metadata, logo URLs and the generic id label. */
+export const IGNORED_FIELDS = [
+  "listing.id",
+  "detail.jsonLd.@context",
+  "detail.jsonLd.@type",
+  "detail.jsonLd.identifier.@type",
+  "detail.jsonLd.identifier.name",
+  "detail.jsonLd.hiringOrganization.@type",
+  "detail.jsonLd.hiringOrganization.logo",
+  "detail.jsonLd.jobLocation*.@type",
+  "detail.jsonLd.jobLocation*.address.@type",
+  "detail.jsonLd.baseSalary*.@type",
+  "detail.jsonLd.baseSalary*.value.@type",
+];
