@@ -17,23 +17,56 @@ const HOST = /^[a-z0-9-]+\.fa\.(?:(?:us2|us6|em2|em3|em5|ocs)\.)?oraclecloud\.co
 /** Tenants that serve their Oracle site on their own host (jobs.dell.com sends candidates to this one). */
 const CUSTOM_HOSTS = ["enterpriseplatform.dell.com"];
 const SITE = /^[A-Za-z0-9_]+$/;
+/** A partitioned source's key is `host/label`; the host is the same Oracle site, the label keeps the id unique. */
+const PARTITION = /^[A-Za-z0-9._-]+$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const FACET_IDS = /^\d+(;\d+)*$/;
+/** Finder query filters that partition a board. Each one is trusted source config and validated by `validate`. */
+const FILTERS = [
+  "postingStartDate",
+  "postingEndDate",
+  "selectedLocationsFacet",
+  "selectedCategoriesFacet",
+] as const;
 /** A siteNumber no board uses. Oracle answers it with the host's default site, which is what exposes a typo. */
 const NO_SUCH_SITE = "CX_TALLO_NO_SUCH_SITE";
 
+const keyParts = (source: SourceConfig): { host: string; partition?: string } => {
+  const slash = source.key.indexOf("/");
+  if (slash === -1) return { host: source.key };
+  return { host: source.key.slice(0, slash), partition: source.key.slice(slash + 1) };
+};
+/** The host part of a partitioned key (`host/label`), used by every URL builder. */
+const hostOf = (source: SourceConfig): string => keyParts(source).host;
+
 export const requestHosts = (source: SourceConfig): string[] => {
-  if (CUSTOM_HOSTS.includes(source.key)) return [source.key];
-  if (!HOST.test(source.key)) return [];
-  const key = source.key.toLowerCase();
+  const host = hostOf(source);
+  if (CUSTOM_HOSTS.includes(host)) return [host];
+  if (!HOST.test(host)) return [];
+  const key = host.toLowerCase();
   return [key.slice(key.indexOf(".") + 1)];
 };
-const api = (source: SourceConfig) => `https://${source.key}/hcmRestApi/resources/latest`;
+const api = (source: SourceConfig) => `https://${hostOf(source)}/hcmRestApi/resources/latest`;
 const siteOf = (source: SourceConfig) => String(source.params.siteNumber ?? "");
 
-const finderUrl = (source: SourceConfig, site: string, limit: number, offset: number) =>
-  `${api(source)}/recruitingCEJobRequisitions?onlyData=true` +
-  `&expand=requisitionList.secondaryLocations` +
-  // Newest first keeps offsets stable while postings arrive; facetsList=NONE drops nine unread facet arrays.
-  `&finder=findReqs;siteNumber=${site},limit=${limit},offset=${offset},keyword=,sortBy=POSTING_DATES_DESC,facetsList=NONE`;
+const filterParts = (source: SourceConfig) =>
+  FILTERS.flatMap((name) => {
+    const value = source.params[name];
+    return typeof value === "string" && value !== "" ? [`${name}=${value}`] : [];
+  });
+const partitioned = (source: SourceConfig) =>
+  keyParts(source).partition !== undefined || filterParts(source).length > 0;
+
+const finderUrl = (source: SourceConfig, site: string, limit: number, offset: number) => {
+  const filters = filterParts(source);
+  return (
+    `${api(source)}/recruitingCEJobRequisitions?onlyData=true` +
+    `&expand=requisitionList.secondaryLocations` +
+    // Newest first keeps offsets stable while postings arrive; facetsList=NONE drops nine unread facet arrays.
+    `&finder=findReqs;siteNumber=${site},limit=${limit},offset=${offset},keyword=,sortBy=POSTING_DATES_DESC,facetsList=NONE` +
+    (filters.length > 0 ? `,${filters.join(",")}` : "")
+  );
+};
 
 /** The first item of a finder response; a missing item is a shape change, never an empty board. */
 function firstItem(data: unknown): JsonObject {
@@ -75,14 +108,43 @@ export const oraclecloud: Platform = {
     ...CUSTOM_HOSTS,
   ],
   validate(source) {
-    if (!HOST.test(source.key) && !CUSTOM_HOSTS.includes(source.key))
+    const { host, partition } = keyParts(source);
+    if (!HOST.test(host) && !CUSTOM_HOSTS.includes(host))
       throw new Error(
         `Oracle Cloud key must be a *.fa[.us2|.us6|.em2|.em3|.em5|.ocs].oraclecloud.com host or one of ${CUSTOM_HOSTS.join(", ")}: ${source.key}`,
       );
+    if (source.key.includes("/") && (partition === undefined || !PARTITION.test(partition)))
+      throw new Error(`Oracle Cloud partition key must be host/label: ${source.key}`);
     if (!SITE.test(siteOf(source)))
       throw new Error(`Oracle Cloud source needs params.siteNumber: ${source.key}`);
     if (source.params.defaultSite !== undefined && typeof source.params.defaultSite !== "boolean")
       throw new Error(`Oracle Cloud params.defaultSite must be true or false: ${source.key}`);
+    for (const name of ["postingStartDate", "postingEndDate"] as const) {
+      const value = source.params[name];
+      if (value === undefined) continue;
+      const parsed = typeof value === "string" ? new Date(`${value}T00:00:00Z`) : undefined;
+      if (
+        typeof value !== "string" ||
+        !DATE.test(value) ||
+        Number.isNaN(parsed?.getTime()) ||
+        parsed?.toISOString().slice(0, 10) !== value
+      )
+        throw new Error(`Oracle Cloud params.${name} must be a YYYY-MM-DD date: ${source.key}`);
+    }
+    const start = source.params.postingStartDate;
+    const end = source.params.postingEndDate;
+    if (typeof start === "string" && typeof end === "string" && start > end)
+      throw new Error(
+        `Oracle Cloud params.postingStartDate is after postingEndDate: ${source.key}`,
+      );
+    for (const name of ["selectedLocationsFacet", "selectedCategoriesFacet"] as const) {
+      const value = source.params[name];
+      if (value === undefined) continue;
+      if (typeof value !== "string" || !FACET_IDS.test(value))
+        throw new Error(
+          `Oracle Cloud params.${name} must be semicolon-separated numeric facet ids: ${source.key}`,
+        );
+    }
   },
 
   async *list(source, ctx) {
@@ -105,6 +167,15 @@ export const oraclecloud: Platform = {
       if (count === undefined)
         throw new SchemaError("Oracle Cloud response without TotalJobsCount");
       total = count;
+      // A partition is our configuration; if it exceeds the finder cap it cannot list completely,
+      // so fail fast and never let closure run on a truncated partition.
+      if (offset === 0 && partitioned(source) && total > CAP) {
+        ctx.record({
+          code: "pagination",
+          message: `Oracle Cloud partition ${source.key} has ${total} postings, over the ${CAP} cap`,
+        });
+        return { complete: false, emptyIsAuthoritative: false };
+      }
       const jobs = rows(page.requisitionList, "requisitionList");
       if (!siteChecked && jobs.length > 0) {
         await assertNotHostDefault(source, ctx, count, jobs[0]?.Id);
@@ -145,7 +216,7 @@ export const oraclecloud: Platform = {
     const country = str(j("PrimaryLocationCountry"));
     // The detail's structured work location names the city; Region1/Region2 are not ISO regions.
     const city = str(obj(arr(j("workLocation"))[0]).TownOrCity);
-    const applyUrl = `https://${source.key}/hcmUI/CandidateExperience/en/sites/${sitePath}/job/${postingId}`;
+    const applyUrl = `https://${hostOf(source)}/hcmUI/CandidateExperience/en/sites/${sitePath}/job/${postingId}`;
     const secondary = [
       ...arr(lookup(detail)("secondaryLocations")),
       ...arr(lookup(listing)("secondaryLocations")),

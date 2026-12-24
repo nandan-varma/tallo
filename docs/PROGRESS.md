@@ -21,7 +21,7 @@ Work and decisions live in GitHub issues; this is only the map.
   schedule, #266 reprocess inferred rows, #270 the overdue sweep and first syncs of the new collectors (Starbucks,
   FedEx, Radancy incl. Walgreens' full listing, Dell, UPS `phenom`, Best Buy).
 - **#137 Apple:** a collection trial was started 2026-11-22; read its result there, then decide.
-- **#271** Oracle boards that can never report complete (documented limit); **#269** TypeScript 7 / cf held back.
+- **#269** TypeScript 7 / cf held back.
 - **Spend caps:** \$1 hard caps on the Workers and Durable Objects families (Cloudflare dashboard). Hitting one blocks
   usage, including the public site, until the next billing period.
 - **Releases:** `apps/api/package.json` pins `cf` 1.4.0 and `wrangler` 4.176.0.
@@ -32,8 +32,10 @@ Work and decisions live in GitHub issues; this is only the map.
 
 - Search lists at most 300 results per query (`SEARCH_RESULT_CAP`); refine the query rather than page deeper.
 - `countryCode`, `postedAt`, pay and work mode are null where the source states nothing; they are never inferred.
-- Oracle boards larger than 10,000 postings (Dollar General) are never reported complete, so they never close
-  postings. Two Oracle boards (eeho, edel) end partial with "Short page". Partial runs never close postings.
+- Two Oracle boards (eeho, edel) end partial with "Short page": the finder's `TotalJobsCount` is 2 / 1 higher than
+  the rows any query returns (measured 2026-12-24: eeho 3,319 vs 3,317; edel 1,123 vs 1,122). Partial runs never
+  close postings. Dollar General is split into 16 date/location/category sources, each under 10,000
+  (docs/platforms.md); a partition over the cap reports incomplete.
 - Uber's careers API path is disallowed by its robots.txt, HirePro needs a captcha, and Eightfold tenants answer 403:
   none of them is scraped. Rippling's `ats.rippling.com` answers a Cloudflare challenge (403) to the runner from its
   first request (seen 2026-12-24 on all 158 boards): the host breaker stops after 8 refusals, so a sweep spends 8

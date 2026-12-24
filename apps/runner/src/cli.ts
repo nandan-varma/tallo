@@ -198,10 +198,21 @@ program
   .command("verify <source>")
   .description("Dry-run a source: list a sample, map it, report quality and unmapped fields")
   .option("-n, --sample <n>", "postings to sample", numberFlag("--sample", 1), 5)
+  .option(
+    "--full-list",
+    "list the whole board to report completeness; fetch details only for the sample",
+  )
   .option("--json", "machine-readable output")
   .action(async (id: string, opts) => {
     const net = createPooledFetch();
-    const result = await verifySource(pick(id), opts.sample, net.fetch).finally(() => net.close());
+    const limiter = createPlatformLimiter();
+    const result = await verifySource(
+      pick(id),
+      opts.sample,
+      net.fetch,
+      limiter,
+      Boolean(opts.fullList),
+    ).finally(() => net.close());
     console.log(JSON.stringify(result, null, opts.json ? 0 : 2));
   });
 
