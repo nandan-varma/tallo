@@ -3873,5 +3873,54 @@
   "params": {
    "wd": "wd5"
   }
+ },
+ {
+  "key": "genpact/External_Careers",
+  "company": "Genpact",
+  "params": {
+   "wd": "wd108"
+  }
+ },
+ {
+  "key": "harmonyseniorservices/Harmony_Careers",
+  "company": "Harmony Senior Services",
+  "params": {
+   "wd": "wd108"
+  }
+ },
+ {
+  "key": "imh/intermountaincareers",
+  "company": "Intermountain Health",
+  "params": {
+   "wd": "wd108"
+  }
+ },
+ {
+  "key": "minor/Careers",
+  "company": "Minor International",
+  "params": {
+   "wd": "wd102"
+  }
+ },
+ {
+  "key": "msmc/msmc_careers",
+  "company": "Mount Sinai Medical Center",
+  "params": {
+   "wd": "wd12"
+  }
+ },
+ {
+  "key": "petco/external",
+  "company": "Petco",
+  "params": {
+   "wd": "wd504"
+  }
+ },
+ {
+  "key": "tutorperini/external",
+  "company": "Tutor Perini",
+  "params": {
+   "wd": "wd12"
+  }
  }
 ]

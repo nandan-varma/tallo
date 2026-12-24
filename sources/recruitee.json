@@ -56,5 +56,181 @@
  { "key": "veocareers", "company": "Veo Worldwide Services" },
  { "key": "virtuslab2", "company": "VirtusLab" },
  { "key": "xceedancepolska", "company": "Xceedance Consulting Polska" },
- { "key": "zenchef", "company": "Zenchef" }
+ { "key": "zenchef", "company": "Zenchef" },
+ {
+  "key": "aaff",
+  "company": "aaff B.V."
+ },
+ {
+  "key": "arsipa",
+  "company": "Arsipa GmbH"
+ },
+ {
+  "key": "asvz",
+  "company": "ASVZ"
+ },
+ {
+  "key": "avedo",
+  "company": "Avedo"
+ },
+ {
+  "key": "ballastnedam",
+  "company": "Ballast Nedam"
+ },
+ {
+  "key": "bikeshift",
+  "company": "Bikeshift"
+ },
+ {
+  "key": "boulangerieange",
+  "company": "Boulangerie Ange"
+ },
+ {
+  "key": "brabantzorg",
+  "company": "BrabantZorg"
+ },
+ {
+  "key": "cbsconsulting",
+  "company": "cbs Corporate Business Solutions GmbH"
+ },
+ {
+  "key": "conclusion",
+  "company": "Conclusion Services B.V."
+ },
+ {
+  "key": "cordaan",
+  "company": "Cordaan"
+ },
+ {
+  "key": "dckgroup",
+  "company": "DCK Group"
+ },
+ {
+  "key": "diegrenze",
+  "company": "Die Grenze BV"
+ },
+ {
+  "key": "esallia",
+  "company": "SAS ESALLIA"
+ },
+ {
+  "key": "florence",
+  "company": "Florence"
+ },
+ {
+  "key": "ggzbreburg",
+  "company": "GGz Breburg"
+ },
+ {
+  "key": "ggzcentraal",
+  "company": "GGz Centraal"
+ },
+ {
+  "key": "hypertricsgmbh",
+  "company": "Hypertrics GmbH"
+ },
+ {
+  "key": "kenniscentrumsociaaldomein",
+  "company": "Kenniscentrum Sociaal Domein"
+ },
+ {
+  "key": "koninklijkesportfondsennederlandbv",
+  "company": "Koninklijke Sportfondsen Nederland B.V."
+ },
+ {
+  "key": "kws",
+  "company": "KWS Infra"
+ },
+ {
+  "key": "kwskarriere",
+  "company": "Kieler Wach- und Sicherheitsgesellschaft mbH & Co. KG"
+ },
+ {
+  "key": "louwman",
+  "company": "Louwman Group"
+ },
+ {
+  "key": "madsacklogistik",
+  "company": "Lokalboten"
+ },
+ {
+  "key": "miepbv",
+  "company": "Miep B.V."
+ },
+ {
+  "key": "nlmentalcaregroup",
+  "company": "Mental Care Group"
+ },
+ {
+  "key": "nordostseeautomobile",
+  "company": "Nord-Ostsee Automobile"
+ },
+ {
+  "key": "nozrecrute",
+  "company": "L'Univers NOZ"
+ },
+ {
+  "key": "otovo",
+  "company": "Otovo"
+ },
+ {
+  "key": "phw",
+  "company": "PHW-Gruppe"
+ },
+ {
+  "key": "piagroupnetherlands",
+  "company": "PIAGROUP Netherlands Beheer B.V."
+ },
+ {
+  "key": "quantumsystemsgmbh",
+  "company": "Quantum-Systems GmbH"
+ },
+ {
+  "key": "regiozustellservicegmbh",
+  "company": "Regio Zustellservice GmbH"
+ },
+ {
+  "key": "rittervongralgmbh",
+  "company": "Ritter von Gral GmbH"
+ },
+ {
+  "key": "rivierduinen",
+  "company": "GGZ Rivierduinen"
+ },
+ {
+  "key": "silverein",
+  "company": "Silverein"
+ },
+ {
+  "key": "sweco",
+  "company": "Sweco Nederland"
+ },
+ {
+  "key": "tabmed",
+  "company": "Tab med GmbH"
+ },
+ {
+  "key": "tether",
+  "company": "Tether Operations Limited"
+ },
+ {
+  "key": "vanwijnen1",
+  "company": "Van Wijnen"
+ },
+ {
+  "key": "vdkgroep",
+  "company": "VDK Groep B.V."
+ },
+ {
+  "key": "werkenbijthuisgenoten",
+  "company": "Thuisgenoten"
+ },
+ {
+  "key": "werkenbijverian",
+  "company": "Vérian"
+ },
+ {
+  "key": "wibra",
+  "company": "Wibra"
+ }
 ]

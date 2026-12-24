@@ -30,5 +30,205 @@
  { "key": "verivox", "company": "Verivox" },
  { "key": "clark", "company": "Clark" },
  { "key": "tado", "company": "Tado" },
- { "key": "finanzguru", "company": "Finanzguru" }
+ { "key": "finanzguru", "company": "Finanzguru" },
+ {
+  "key": "apelos",
+  "company": "APELOS Therapie GmbH"
+ },
+ {
+  "key": "authilde",
+  "company": "AutHilde GmbH & Co. KG"
+ },
+ {
+  "key": "autohaus-bleker-gmbh",
+  "company": "Bleker Gruppe"
+ },
+ {
+  "key": "bauer-elektroanlagen",
+  "company": "BAUER Elektroanlagen"
+ },
+ {
+  "key": "bergmanclinics",
+  "company": "Bergman Clinics"
+ },
+ {
+  "key": "cafedelsol",
+  "company": "Cafe Del Sol"
+ },
+ {
+  "key": "dental21",
+  "company": "Dental21.de"
+ },
+ {
+  "key": "denzel-gruppe",
+  "company": "DENZEL GRUPPE"
+ },
+ {
+  "key": "drk-kreisverband-guestrow-e-v",
+  "company": "DRK Kreisverband Güstrow e.V."
+ },
+ {
+  "key": "ferronordic-holding-gmbh",
+  "company": "Ferronordic"
+ },
+ {
+  "key": "fischbach-gruppe",
+  "company": "Fischbach Gruppe"
+ },
+ {
+  "key": "flemming-dental",
+  "company": "Flemming Dental"
+ },
+ {
+  "key": "friedrich-zufall-gmbh",
+  "company": "Friedrich Zufall GmbH & Co. KG"
+ },
+ {
+  "key": "gambit",
+  "company": "Gambit Consulting GmbH"
+ },
+ {
+  "key": "garla",
+  "company": "Garla"
+ },
+ {
+  "key": "gus-germany",
+  "company": "Global University Systems GmbH"
+ },
+ {
+  "key": "hwp",
+  "company": "HWP Handwerkspartner GmbH"
+ },
+ {
+  "key": "hws",
+  "company": "HWS"
+ },
+ {
+  "key": "init-ag",
+  "company": "]init[ AG"
+ },
+ {
+  "key": "ista-express-service-gmbh",
+  "company": "ista Express Service GmbH"
+ },
+ {
+  "key": "kb1",
+  "company": "Konstruktionsgruppe Bauen AG"
+ },
+ {
+  "key": "kitarino-service-gmbh",
+  "company": "Kitarino Bayern GmbH"
+ },
+ {
+  "key": "konzmann-gmbh",
+  "company": "Konzmann Gruppe"
+ },
+ {
+  "key": "leitwerk-ag",
+  "company": "LeitWerk AG"
+ },
+ {
+  "key": "lifelink-medical-gmbh",
+  "company": "MVZ Diranuk GmbH"
+ },
+ {
+  "key": "netplans",
+  "company": "NetPlans GmbH"
+ },
+ {
+  "key": "neusehland",
+  "company": "Neusehland"
+ },
+ {
+  "key": "nexia",
+  "company": "Nexia"
+ },
+ {
+  "key": "ommax",
+  "company": "OMMAX GmbH"
+ },
+ {
+  "key": "ounda-gmbh",
+  "company": "ounda GmbH"
+ },
+ {
+  "key": "pepco",
+  "company": "PEPCO Germany"
+ },
+ {
+  "key": "pkf-wulf-gruppe",
+  "company": "PKF Wulf Gruppe"
+ },
+ {
+  "key": "riedel-bau-ag",
+  "company": "Riedel Bau AG"
+ },
+ {
+  "key": "rothenberger-gruppe",
+  "company": "ROTHENBERGER GRUPPE"
+ },
+ {
+  "key": "rottler",
+  "company": "Brillen Rottler GmbH & Co. KG"
+ },
+ {
+  "key": "runden-group-gmbh-co-kg",
+  "company": "Runden Group GmbH & Co. KG"
+ },
+ {
+  "key": "scalian-germany",
+  "company": "Scalian Germany AG"
+ },
+ {
+  "key": "skalbach-gmbh",
+  "company": "Skalbach GmbH"
+ },
+ {
+  "key": "sungrow-emea",
+  "company": "Sungrow Europe"
+ },
+ {
+  "key": "teamvet-verbund",
+  "company": "TeamVet Tierkliniken GmbH"
+ },
+ {
+  "key": "teupe",
+  "company": "Teupe Gruppe"
+ },
+ {
+  "key": "tiemeyer",
+  "company": "Tiemeyer automobile GmbH & Co. KG"
+ },
+ {
+  "key": "tierarztpluspartner",
+  "company": "Tierarzt Plus Partner"
+ },
+ {
+  "key": "tmsgmbh",
+  "company": "TMS Trademarketing Service GmbH"
+ },
+ {
+  "key": "valeara",
+  "company": "VALEARA"
+ },
+ {
+  "key": "viva-fitness",
+  "company": "Viva Fitness"
+ },
+ {
+  "key": "voessing",
+  "company": "Vössing Ingenieurgesellschaft mbH"
+ },
+ {
+  "key": "watr",
+  "company": "WATR"
+ },
+ {
+  "key": "weber-ingenieure-gmbh",
+  "company": "Weber-Ingenieure GmbH"
+ },
+ {
+  "key": "zahneinsgmbh",
+  "company": "zahneins GmbH"
+ }
 ]

@@ -807,5 +807,293 @@
       "sitePath": "CX_1",
       "defaultSite": true
     }
+  },
+  {
+    "key": "ecwl.fa.us2.oraclecloud.com",
+    "company": "ClubCorp",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "eczy.fa.us2.oraclecloud.com",
+    "company": "Acosta",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "eexs.fa.us2.oraclecloud.com",
+    "company": "Aldersly",
+    "params": {
+      "siteNumber": "Aldersly",
+      "sitePath": "Aldersly",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "efuf.fa.em2.oraclecloud.com",
+    "company": "Amplifon",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "efuq.fa.us6.oraclecloud.com",
+    "company": "Hilton Grand Vacations",
+    "params": {
+      "siteNumber": "HiltonGrandVacations",
+      "sitePath": "HiltonGrandVacations",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "egvv.fa.us6.oraclecloud.com",
+    "company": "Office Depot",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "ehif.fa.em2.oraclecloud.com",
+    "company": "Wood",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "eibd.fa.em2.oraclecloud.com",
+    "company": "Adani",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "eimy.fa.us6.oraclecloud.com",
+    "company": "UW Health",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "ejis.fa.us6.oraclecloud.com",
+    "company": "Mount Sinai Health System",
+    "params": {
+      "siteNumber": "CX",
+      "sitePath": "CX",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "ejql.fa.us6.oraclecloud.com",
+    "company": "Learning Care Group",
+    "params": {
+      "siteNumber": "CX",
+      "sitePath": "CX",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "ekcm.fa.us6.oraclecloud.com",
+    "company": "Indiana University Health",
+    "params": {
+      "siteNumber": "CX",
+      "sitePath": "CX",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "elfw.fa.us2.oraclecloud.com",
+    "company": "Guthrie",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "emcm.fa.us2.oraclecloud.com",
+    "company": "WM",
+    "params": {
+      "siteNumber": "CX_4001",
+      "sitePath": "CX_4001",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "epyc.fa.us2.oraclecloud.com",
+    "company": "Clean Harbors",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "erqh.fa.us2.oraclecloud.com",
+    "company": "Atlantic Health System",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-epss-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "Raley's",
+    "params": {
+      "siteNumber": "cx_1",
+      "sitePath": "cx_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-erar-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "Watsons Malaysia",
+    "params": {
+      "siteNumber": "watsonsmy",
+      "sitePath": "watsonsmy",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-etjg-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "Brinker International",
+    "params": {
+      "siteNumber": "rsc",
+      "sitePath": "rsc",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-euyk-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "Penske",
+    "params": {
+      "siteNumber": "CX_3",
+      "sitePath": "CX_3",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-evax-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "IHG",
+    "params": {
+      "siteNumber": "CX_1001",
+      "sitePath": "CX_1001",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-evcg-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "BGIS",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-evfm-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "Zachry Group",
+    "params": {
+      "siteNumber": "CX_1029",
+      "sitePath": "CX_1029",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-evxo-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "Community Health Systems",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-evzu-saasfaprod1.fa.ocs.oraclecloud.com",
+    "company": "WellSpan Health",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "fa-eycl-saasfaeuraprod1.fa.ocs.oraclecloud.com",
+    "company": "Sana Klinikum Lichtenberg",
+    "params": {
+      "siteNumber": "CX_4025",
+      "sitePath": "CX_4025",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "hcml.fa.us2.oraclecloud.com",
+    "company": "American Eagle Outfitters",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "hdkk.fa.us6.oraclecloud.com",
+    "company": "Cedars-Sinai",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "iaceiz.fa.ocs.oraclecloud.com",
+    "company": "Digitide Solutions",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "ibewqy.fa.ocs.oraclecloud.com",
+    "company": "Regency Integrated Health Services",
+    "params": {
+      "siteNumber": "CX_1001",
+      "sitePath": "CX_1001",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "ibnjjb.fa.ocs.oraclecloud.com",
+    "company": "Lifepoint Health",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true
+    }
+  },
+  {
+    "key": "ibspjb.fa.ocs.oraclecloud.com",
+    "company": "Terracon",
+    "params": {
+      "siteNumber": "CX",
+      "sitePath": "CX",
+      "defaultSite": true
+    }
   }
 ]
