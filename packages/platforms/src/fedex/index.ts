@@ -52,9 +52,23 @@ async function* sitemapPostings(http: Http): AsyncGenerator<RawPosting> {
   }
 }
 
+/** Duplicate posting id and JSON-LD schema/branding/label fields. */
+export const IGNORED_FIELDS = [
+  "listing.id",
+  "detail.jsonLd.@context",
+  "detail.jsonLd.@type",
+  "detail.jsonLd.hiringOrganization.@type",
+  "detail.jsonLd.hiringOrganization.sameAs",
+  "detail.jsonLd.hiringOrganization.logo",
+  "detail.jsonLd.identifier.@type",
+  "detail.jsonLd.identifier.name",
+  "detail.jsonLd.jobLocation[].@type",
+  "detail.jsonLd.jobLocation[].address.@type",
+] as const;
+
 export const fedex: Platform = {
   id: "fedex",
-  version: 1,
+  version: 2,
   hosts: [HOST],
   validate(source) {
     if (source.key !== HOST) throw new Error(`FedEx source key must be ${HOST}: ${source.key}`);
@@ -90,30 +104,40 @@ export const fedex: Platform = {
     };
     put("organization", stated(org("name")));
     put("directApply", ld("directApply"));
-    const types = arr(ld("employmentType"))
+    const rawTypes = ld("employmentType");
+    const types = arr(rawTypes)
       .map(stated)
       .filter((t): t is string => t !== undefined);
+    const streetAddresses: string[] = [];
+    const postalCodes: string[] = [];
+    const placeEntries = arr(ld("jobLocation")).map((place) => {
+      const address = obj(obj(place).address);
+      const [city, region, country] = [
+        stated(address.addressLocality),
+        stated(address.addressRegion),
+        stated(address.addressCountry),
+      ];
+      const streetAddress = stated(address.streetAddress);
+      const postalCode = stated(address.postalCode);
+      if (streetAddress) streetAddresses.push(streetAddress);
+      if (postalCode) postalCodes.push(postalCode);
+      return {
+        text: [city, region, country].filter(Boolean).join(", "),
+        hints: { city, region, country },
+      };
+    });
+    put("locationStreetAddresses", streetAddresses.length > 0 ? streetAddresses : undefined);
+    put("locationPostalCodes", postalCodes.length > 0 ? postalCodes : undefined);
+    const ldUrl = stated(ld("url"));
+    const listingUrl = stated(lookup(listing)("url"));
     return {
       postingId,
       title: str(ld("title")) ?? "",
-      url: str(ld("url")) ?? str(lookup(listing)("url")),
+      url: ldUrl ?? listingUrl,
       applyUrl: str(page("applyUrl")),
       description: describe(ld("description")),
-      locations: locations(
-        arr(ld("jobLocation")).map((place) => {
-          const address = obj(obj(place).address);
-          const [city, region, country] = [
-            stated(address.addressLocality),
-            stated(address.addressRegion),
-            stated(address.addressCountry),
-          ];
-          return {
-            text: [city, region, country].filter(Boolean).join(", "),
-            hints: { city, region, country },
-          };
-        }),
-      ),
-      employmentType: types.length > 0 ? types.join(", ") : stated(ld("employmentType")),
+      locations: locations(placeEntries),
+      employmentType: types.length > 0 ? types.join(", ") : stated(rawTypes),
       requisitionId: stated(ids("value")),
       postedAt: stated(ld("datePosted")),
       expiresAt: stated(ld("validThrough")),

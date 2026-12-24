@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "jobs": [
     {
       "postingId": "187295",
@@ -31,7 +31,8 @@
         "applicationFlowId": "300000585296015",
         "externalSourceType": "ORACLE",
         "secondarySourceId": "300019431000985",
-        "startDate": "2026-11-05T15:53:35Z"
+        "startDate": "2026-11-05T15:53:35Z",
+        "corporateRegions": ["Americas"]
       }
     }
   ]

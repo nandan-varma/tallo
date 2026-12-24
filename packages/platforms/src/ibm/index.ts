@@ -99,9 +99,18 @@ export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
   ...COMMON_WORK_MODES,
 };
 
+/** Elasticsearch metadata and the posting id/requisition number duplicate. */
+export const IGNORED_FIELDS = [
+  "listing._id",
+  "listing._index",
+  "listing._score",
+  "listing.sort[]",
+  "listing._source.field_text_01",
+] as const;
+
 export const ibm: Platform = {
   id: "ibm",
-  version: 2,
+  version: 3,
   hosts: ["www-api.ibm.com"],
   validate(source) {
     if (source.key !== "ibm") throw new Error(`IBM source key must be ibm: ${source.key}`);
@@ -191,6 +200,8 @@ export const ibm: Platform = {
         : undefined;
     const skills = strings(j("field_keyword_23"));
     const url = pageUrlOf(j("url"));
+    const body = str(j("body"));
+    const descriptionText = str(j("description"));
     const extras: JsonObject = {};
     const put = (key: string, value: Json | undefined) => {
       if (value !== undefined) extras[key] = value;
@@ -201,12 +212,14 @@ export const ibm: Platform = {
     put("indexedDate", dateOf(j("dcdate")));
     put("workplaceType", str(j("field_keyword_17")));
     if (skills.length > 0) put("skills", skills);
+    if (cities.length > 0) put("cities", cities);
+    if (countries.length > 0) put("countries", countries);
     return {
       postingId,
       title: str(j("title")) ?? "",
       url,
       applyUrl: url,
-      description: describe(j("body") ?? j("description")),
+      description: describe(body ?? descriptionText),
       locations: locations([
         {
           text: j("field_keyword_19") ?? cities[0],

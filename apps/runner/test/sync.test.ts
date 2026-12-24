@@ -244,6 +244,38 @@ describe("verifySource pacing", () => {
   });
 });
 
+describe("verifySource array reads", () => {
+  it("counts reads of positional array elements from the mapper", async () => {
+    const html = readFileSync(
+      new URL("../../../packages/platforms/test/fixtures/google-list-1.html", import.meta.url),
+      "utf8",
+    );
+    const fetch: typeof globalThis.fetch = async () => new Response(html, { status: 200 });
+    const report = await verifySource(
+      { id: "google:careers", platform: "google", key: "careers", company: "Google", params: {} },
+      2,
+      fetch,
+    );
+    expect(report.sampled).toBe(2);
+    expect(report.unmapped).toEqual([
+      "listing[11][0]",
+      "listing[12][0]",
+      "listing[12][1]",
+      "listing[13][0]",
+      "listing[13][1]",
+      "listing[14][0]",
+      "listing[14][1]",
+      "listing[16]",
+      "listing[17]",
+      "listing[19][0]",
+      "listing[19][1]",
+      "listing[20]",
+      "listing[5]",
+      "listing[6]",
+    ]);
+  });
+});
+
 describe("dead boards", () => {
   const gone = () => greenhouse({ listing: () => new Response("", { status: 404 }) });
   const sourceRow = async (app: ReturnType<typeof stack>["app"]) =>

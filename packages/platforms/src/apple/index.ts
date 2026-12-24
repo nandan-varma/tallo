@@ -26,6 +26,34 @@ const section = (heading: string, value: unknown): string | undefined => {
   return text ? `<h3>${heading}</h3>${text}` : undefined;
 };
 
+const bool = (value: unknown): boolean | undefined =>
+  typeof value === "boolean" ? value : undefined;
+
+const unique = (values: (string | undefined)[]): string[] => [
+  ...new Set(values.filter((value): value is string => value !== undefined)),
+];
+
+/** One Apple location: the typed place plus the extra structured fields kept in extras. */
+function locationOf(entry: unknown) {
+  const place = obj(entry);
+  const city = str(place.city);
+  const region = str(place.stateProvince);
+  const country = str(place.countryName);
+  const name = str(place.name);
+  const metro = str(place.metro);
+  const postalCode = str(place.zipCode);
+  const area = str(place.region);
+  return {
+    location: {
+      text: [city, region, country].filter(Boolean).join(", ") || name || country,
+      hints: { city, region, country },
+    },
+    metro,
+    postalCode,
+    area,
+  };
+}
+
 const searchBody = (page: number) => ({
   query: "",
   filters: {},
@@ -58,9 +86,61 @@ function footerSections(detail: Json): string[] {
   return out;
 }
 
+/** Internal ids/flags, locale and translation copies, and UI-only state. */
+export const IGNORED_FIELDS = [
+  "listing.id",
+  "listing.managedPipelineRole",
+  "listing.jobPositionId",
+  "listing.isMultiLocation",
+  "listing.postExternal",
+  "listing.localeInfo.*",
+  "listing.team.teamID",
+  "listing.team.teamCode",
+  "listing.locations[].postLocationId",
+  "listing.locations[].countryID",
+  "listing.locations[].level",
+  "detail.id",
+  "detail.managedPipelineRole",
+  "detail.pipelineType",
+  "detail.internalDetails",
+  "detail.isFavorited",
+  "detail.longPostingDate",
+  "detail.localeInfo.*",
+  "detail.localeLanguages[].*",
+  "detail.localeLocation[].*",
+  "detail.localizations.*",
+  "detail.translations.*",
+  "detail.postLocationLocaleLanguage.*",
+  "detail.postingPostLocationData.*",
+  "detail.questionarieTemplateID",
+  "detail.resubmitted",
+  "detail.roleLocationSelection",
+  "detail.selectedLocale",
+  "detail.selfDisclosureConfig.*",
+  "detail.submitted",
+  "detail.talentLimitDetails.*",
+  "detail.translationCd",
+  "detail.uaeIndicator",
+  "detail.usaIndicator",
+  "detail.postingFooters[].postLocationId",
+  "detail.postingFooters[].localizations.en_US[].displayOrder",
+  "detail.postingFooters[].localizations.en_US[].label",
+  "detail.postingFooters[].localizations.ja_JP[].*",
+  "detail.postingFooters[].localizations.th_TH[].*",
+  "detail.locations[].id",
+  "detail.locations[].code",
+  "detail.locations[].countryID",
+  "detail.locations[].level",
+  "detail.locations[].active",
+  "detail.locations[].postLocationCountryID",
+  "detail.locations[].postingIdentifier",
+  "detail.locations[].showPayAndBenefits",
+  "detail.locations[].promotedOnLinkedIn",
+] as const;
+
 export const apple: Platform = {
   id: "apple",
-  version: 3,
+  version: 4,
   hosts: ["jobs.apple.com"],
 
   validate(source) {
@@ -142,56 +222,91 @@ export const apple: Platform = {
   map({ id, listing, detail }) {
     const row = lookup(listing);
     const j = lookup(detail);
-    const teamNames = strings(j("teamNames"));
-    const number =
-      str(j("jobNumber")) ?? str(j("positionId")) ?? str(row("positionId")) ?? str(row("id")) ?? id;
-    const slug = str(j("transformedPostingTitle")) ?? str(row("transformedPostingTitle"));
-    const postedAt =
-      str(j("postingDateMeta")) ?? str(j("postDateInGMT")) ?? str(row("postDateInGMT"));
-    const homeOffice = j("homeOffice") === true;
-    const employmentType = str(j("employmentType")) ?? str(row("employmentType"));
+    const detailTeamNames = strings(j("teamNames"));
+    const listingTeam = obj(row("team"));
+    const listingTeamName = str(listingTeam.teamName);
+    const teams =
+      detailTeamNames.length > 0 ? detailTeamNames : listingTeamName ? [listingTeamName] : [];
+    const jobNumber = str(j("jobNumber"));
+    const detailReqId = str(j("reqId"));
+    const listingReqId = str(row("reqId"));
+    const detailPositionId = str(j("positionId"));
+    const listingPositionId = str(row("positionId"));
+    const listingId = str(row("id"));
+    const number = jobNumber ?? detailPositionId ?? listingPositionId ?? listingId ?? id;
+    const detailSlug = str(j("transformedPostingTitle"));
+    const listingSlug = str(row("transformedPostingTitle"));
+    const slug = detailSlug ?? listingSlug;
+    const postingDateMeta = str(j("postingDateMeta"));
+    const detailPostDate = str(j("postDateInGMT"));
+    const listingPostDate = str(row("postDateInGMT"));
+    const postedAt = postingDateMeta ?? detailPostDate ?? listingPostDate;
+    const detailHome = bool(j("homeOffice"));
+    const listingHome = bool(row("homeOffice"));
+    const homeOffice = detailHome ?? listingHome;
+    const detailType = str(j("type"));
+    const listingType = str(row("type"));
+    const type = detailType ?? listingType;
+    const detailEmploymentType = str(j("employmentType"));
+    const listingEmploymentType = str(row("employmentType"));
+    const employmentType = detailEmploymentType ?? listingEmploymentType;
     // Search rows state weekly hours for some roles whose detail does not repeat them.
-    const weeklyHours = num(j("standardWeeklyHours")) ?? num(row("standardWeeklyHours"));
+    const detailHours = num(j("standardWeeklyHours"));
+    const listingHours = num(row("standardWeeklyHours"));
+    const weeklyHours = detailHours ?? listingHours;
+    const detailPlaces = arr(j("locations")).map(locationOf);
+    const listingPlaces = arr(row("locations")).map(locationOf);
+    const places = detailPlaces.length > 0 ? detailPlaces : listingPlaces;
+    const jobType = str(j("jobType"));
+    const highJobTitle = str(j("highJobTitle"));
+    const questionCategories = strings(j("questionCategories"));
+    const detailPostingDate = str(j("postingDate"));
+    const listingPostingDate = str(row("postingDate"));
+    const postingDate = detailPostingDate ?? listingPostingDate;
+    const detailSummary = str(j("jobSummary"));
+    const listingSummary = str(row("jobSummary"));
+    const jobSummary = detailSummary ?? listingSummary;
+    const detailTitle = str(j("postingTitle"));
+    const listingTitle = str(row("postingTitle"));
+    const title = detailTitle ?? listingTitle ?? "";
     return {
       postingId: id,
-      title: str(j("postingTitle")) ?? str(row("postingTitle")) ?? "",
+      title,
       url: detailUrl(number, slug),
       description: describe(
-        j("jobSummary") ?? row("jobSummary"),
+        jobSummary,
         section("Description", j("description")),
         section("Responsibilities", j("responsibilities")),
         section("Minimum qualifications", j("minimumQualifications")),
         section("Preferred qualifications", j("preferredQualifications")),
         ...footerSections(obj(detail)),
       ),
-      locations: locations(
-        arr(j("locations") ?? row("locations")).map((entry) => {
-          const place = obj(entry);
-          const city = str(place.city);
-          const region = str(place.stateProvince);
-          const country = str(place.countryName);
-          const name = str(place.name);
-          return {
-            text: [city, region, country].filter(Boolean).join(", ") || name || country,
-            hints: { city, region, country },
-          };
-        }),
-      ),
-      ...(homeOffice ? { workMode: "remote" as const } : {}),
-      ...(teamNames[0] ? { department: teamNames[0] } : {}),
+      locations: locations(places.map((entry) => entry.location)),
+      ...(homeOffice === true ? { workMode: "remote" as const } : {}),
+      ...(teams[0] ? { department: teams[0] } : {}),
       ...(employmentType ? { employmentType } : {}),
-      requisitionId: str(j("jobNumber")) ?? str(j("reqId")),
+      requisitionId: jobNumber ?? detailReqId ?? listingReqId,
       ...(postedAt ? { postedAt } : {}),
       compensation: [],
       experience: [],
       extras: {
-        ...(teamNames.length ? { teams: teamNames } : {}),
-        ...(str(j("jobType")) ? { jobType: str(j("jobType")) } : {}),
-        ...(str(j("highJobTitle")) ? { highJobTitle: str(j("highJobTitle")) } : {}),
+        ...(teams.length ? { teams } : {}),
+        ...(jobType ? { jobType } : {}),
+        ...(highJobTitle ? { highJobTitle } : {}),
         ...(weeklyHours !== undefined ? { standardWeeklyHours: weeklyHours } : {}),
-        ...(j("homeOffice") !== undefined ? { homeOffice: j("homeOffice") } : {}),
-        ...(str(j("type")) ? { type: str(j("type")) } : {}),
-        ...(str(j("postingDate")) ? { postingDate: str(j("postingDate")) } : {}),
+        ...(homeOffice !== undefined ? { homeOffice } : {}),
+        ...(type ? { type } : {}),
+        ...(postingDate ? { postingDate } : {}),
+        ...(questionCategories.length ? { questionCategories } : {}),
+        ...(unique(places.map((entry) => entry.metro)).length
+          ? { locationMetros: unique(places.map((entry) => entry.metro)) }
+          : {}),
+        ...(unique(places.map((entry) => entry.postalCode)).length
+          ? { locationPostalCodes: unique(places.map((entry) => entry.postalCode)) }
+          : {}),
+        ...(unique(places.map((entry) => entry.area)).length
+          ? { locationRegions: unique(places.map((entry) => entry.area)) }
+          : {}),
       } satisfies JsonObject,
     };
   },

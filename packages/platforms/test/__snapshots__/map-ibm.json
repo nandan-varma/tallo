@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "jobs": [
     {
       "postingId": "145865",
@@ -51,7 +51,9 @@
           "AWS Kinesis",
           "AWS Elastic MapReduce",
           "Service Management"
-        ]
+        ],
+        "cities": ["PUNE", "CHENNAI", "Bangalore"],
+        "countries": ["in"]
       }
     }
   ]

@@ -17,21 +17,24 @@ function track(value: Json | undefined, path: string, reads: Set<string>): Json 
   if (value === null || typeof value !== "object") return value;
   return new Proxy(value, {
     get(target, prop, receiver) {
-      if (typeof prop === "string" && !Array.isArray(target))
-        reads.add(`${path}.${prop}`.replace(/^\./, ""));
       const next = Reflect.get(target, prop, receiver) as Json | undefined;
-      const segment =
-        Array.isArray(target) && /^\d+$/.test(String(prop)) ? "[]" : `.${String(prop)}`;
-      return typeof prop === "string"
-        ? track(next, `${path}${segment}`.replace(/^\./, ""), reads)
-        : next;
+      const array = Array.isArray(target);
+      const index = array && typeof prop === "string" && /^\d+$/.test(prop);
+      const segment = index ? `[${prop}]` : `.${String(prop)}`;
+      const nextPath = `${path}${segment}`.replace(/^\./, "");
+      if (typeof prop === "string") {
+        if (!array) reads.add(nextPath);
+        else if (index && (next === null || typeof next !== "object")) reads.add(nextPath);
+      }
+      return typeof prop === "string" ? track(next, nextPath, reads) : next;
     },
   }) as Json;
 }
 
 function leafPaths(value: Json | undefined, path = "", out = new Set<string>()): Set<string> {
-  if (Array.isArray(value)) for (const v of value) leafPaths(v, `${path}[]`, out);
-  else if (isObject(value))
+  if (Array.isArray(value)) {
+    for (const [index, entry] of value.entries()) leafPaths(entry, `${path}[${index}]`, out);
+  } else if (isObject(value))
     for (const [k, v] of Object.entries(value)) leafPaths(v, path ? `${path}.${k}` : k, out);
   else if (path) out.add(path);
   return out;

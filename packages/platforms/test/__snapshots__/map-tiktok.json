@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "jobs": [
     {
       "postingId": "7721999557722736949",
@@ -22,7 +22,11 @@
       "requisitionId": "A38593",
       "compensation": [],
       "experience": [],
-      "extras": {}
+      "extras": {
+        "departmentParent": "Operations",
+        "jobSubject": "Project Intern",
+        "employmentTypeCode": "202"
+      }
     }
   ]
 }
