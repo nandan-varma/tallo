@@ -11078,5 +11078,405 @@
  {
   "key": "zyphra",
   "company": "Zyphra"
+ },
+ {
+  "key": "ResolveAI",
+  "company": "ResolveAI"
+ },
+ {
+  "key": "TerraFirma-Inc",
+  "company": "TerraFirma"
+ },
+ {
+  "key": "abaka.ai",
+  "company": "Abaka AI"
+ },
+ {
+  "key": "aceve",
+  "company": "Aceve"
+ },
+ {
+  "key": "actcareers",
+  "company": "Act"
+ },
+ {
+  "key": "adjoe",
+  "company": "Adjoe"
+ },
+ {
+  "key": "advanced-systems-group",
+  "company": "Advanced Systems Group"
+ },
+ {
+  "key": "aegis-ai",
+  "company": "Aegis AI"
+ },
+ {
+  "key": "airapps",
+  "company": "Air Apps"
+ },
+ {
+  "key": "airspace-intelligence.com",
+  "company": "Air Space Intelligence"
+ },
+ {
+  "key": "analog",
+  "company": "Analog"
+ },
+ {
+  "key": "anyone-ai",
+  "company": "Anyone AI"
+ },
+ {
+  "key": "appfolio",
+  "company": "AppFolio Inc"
+ },
+ {
+  "key": "avelios-medical",
+  "company": "Avelios Medical"
+ },
+ {
+  "key": "beaconholdings",
+  "company": "Beacon Holdings"
+ },
+ {
+  "key": "beam-up",
+  "company": "Beam"
+ },
+ {
+  "key": "beyondsoft",
+  "company": "Beyondsoft"
+ },
+ {
+  "key": "blacksemiconductor",
+  "company": "Black Semiconductor GmbH"
+ },
+ {
+  "key": "bravehealth",
+  "company": "Brave Health"
+ },
+ {
+  "key": "breakmark",
+  "company": "Breakmark"
+ },
+ {
+  "key": "bridgepoint-consulting",
+  "company": "Bridgepoint Consulting"
+ },
+ {
+  "key": "buena",
+  "company": "Buena"
+ },
+ {
+  "key": "chartis",
+  "company": "Chartis"
+ },
+ {
+  "key": "claritypediatrics",
+  "company": "Clarity Pediatrics"
+ },
+ {
+  "key": "classpass",
+  "company": "ClassPass"
+ },
+ {
+  "key": "cloudbees",
+  "company": "Cloudbees"
+ },
+ {
+  "key": "cmr.london",
+  "company": "Cooper Moss Rutland"
+ },
+ {
+  "key": "conduct",
+  "company": "Conduct"
+ },
+ {
+  "key": "cosuno",
+  "company": "Cosuno"
+ },
+ {
+  "key": "crux",
+  "company": "Crux AI"
+ },
+ {
+  "key": "davischicago",
+  "company": "Davis Chicago"
+ },
+ {
+  "key": "deaa6ad2-d184-436b-b69e-17f761da1d94",
+  "company": "Spring Health"
+ },
+ {
+  "key": "depthfirst",
+  "company": "DepthFirst"
+ },
+ {
+  "key": "dlc-inc",
+  "company": "DLC"
+ },
+ {
+  "key": "egym",
+  "company": "EGYM"
+ },
+ {
+  "key": "eneba",
+  "company": "Eneba"
+ },
+ {
+  "key": "fal-ai",
+  "company": "Fal"
+ },
+ {
+  "key": "ff9aed0a-282f-436c-9e4b-9dfb235f822c",
+  "company": "Playlist"
+ },
+ {
+  "key": "fingerpaint",
+  "company": "Fingerpaint"
+ },
+ {
+  "key": "fonio",
+  "company": "Fonio"
+ },
+ {
+  "key": "futrue",
+  "company": "FUTRUE"
+ },
+ {
+  "key": "gallatin",
+  "company": "Gallatin"
+ },
+ {
+  "key": "gem-technologies",
+  "company": "GEM Technologies, Inc."
+ },
+ {
+  "key": "giga-energy",
+  "company": "Giga Energy"
+ },
+ {
+  "key": "hebbia-ai",
+  "company": "Hebbia AI"
+ },
+ {
+  "key": "holidu",
+  "company": "Holidu"
+ },
+ {
+  "key": "imagineart",
+  "company": "ImagineArt"
+ },
+ {
+  "key": "inovalon",
+  "company": "Inovalon"
+ },
+ {
+  "key": "iwoca.co.uk",
+  "company": "Iwoca"
+ },
+ {
+  "key": "kandou-ai",
+  "company": "Kandou AI"
+ },
+ {
+  "key": "kijimea",
+  "company": "Kijimea"
+ },
+ {
+  "key": "kpr",
+  "company": "KP Reddy Co."
+ },
+ {
+  "key": "krakentech",
+  "company": "Kraken"
+ },
+ {
+  "key": "leovegasgroup",
+  "company": "LeoVegas Mobile Gaming Group"
+ },
+ {
+  "key": "liveramp-inc",
+  "company": "LiveRamp, Inc."
+ },
+ {
+  "key": "matter-intelligence",
+  "company": "Matter Intelligence"
+ },
+ {
+  "key": "mecka.ai",
+  "company": "Mecka"
+ },
+ {
+  "key": "metro-credit-union",
+  "company": "Metro Credit Union"
+ },
+ {
+  "key": "neura-robotics-gmbh",
+  "company": "Neura Robotics"
+ },
+ {
+  "key": "norm",
+  "company": "Norm"
+ },
+ {
+  "key": "ouster",
+  "company": "Ouster"
+ },
+ {
+  "key": "overjet",
+  "company": "Overjet"
+ },
+ {
+  "key": "palo-it",
+  "company": "PALO IT"
+ },
+ {
+  "key": "parloa",
+  "company": "Parloa"
+ },
+ {
+  "key": "partly.com",
+  "company": "Partly"
+ },
+ {
+  "key": "payward",
+  "company": "Payward"
+ },
+ {
+  "key": "pencil",
+  "company": "Pencil"
+ },
+ {
+  "key": "pomelo-care",
+  "company": "Pomelo Care"
+ },
+ {
+  "key": "praxiseins",
+  "company": "PraxisEins"
+ },
+ {
+  "key": "qlub",
+  "company": "Qlub"
+ },
+ {
+  "key": "replimune",
+  "company": "Replimune"
+ },
+ {
+  "key": "ria-money-transfer",
+  "company": "Ria Money Transfer"
+ },
+ {
+  "key": "roadsurfer.com",
+  "company": "Roadsurfer"
+ },
+ {
+  "key": "salma-health",
+  "company": "Salma Health"
+ },
+ {
+  "key": "salmon-group",
+  "company": "Salmon Group"
+ },
+ {
+  "key": "sarvam",
+  "company": "Sarvam"
+ },
+ {
+  "key": "sevenai",
+  "company": "Seven AI"
+ },
+ {
+  "key": "sitecore",
+  "company": "Sitecore"
+ },
+ {
+  "key": "small-door-veterinary",
+  "company": "Small Door Veterinary"
+ },
+ {
+  "key": "stack-infrastructure-apac-pte-ltd",
+  "company": "STACK Infrastructure APAC"
+ },
+ {
+  "key": "stackfuel",
+  "company": "StackFuel"
+ },
+ {
+  "key": "tar",
+  "company": "TAR"
+ },
+ {
+  "key": "teton",
+  "company": "Teton.ai"
+ },
+ {
+  "key": "thinkingmachines",
+  "company": "Thinking Machines Lab"
+ },
+ {
+  "key": "thyme-care",
+  "company": "Thyme Care"
+ },
+ {
+  "key": "toogeza",
+  "company": "Toogeza"
+ },
+ {
+  "key": "toogoodtogo",
+  "company": "Too Good To Go"
+ },
+ {
+  "key": "uforce",
+  "company": "UFORCE"
+ },
+ {
+  "key": "vaeridion",
+  "company": "VÆRIDION"
+ },
+ {
+  "key": "vclusterlabs",
+  "company": "vCluster Labs"
+ },
+ {
+  "key": "veho-tech-inc",
+  "company": "Veho"
+ },
+ {
+  "key": "verda",
+  "company": "Verda"
+ },
+ {
+  "key": "verint",
+  "company": "Verint"
+ },
+ {
+  "key": "vesoma",
+  "company": "Vesoma"
+ },
+ {
+  "key": "vessl-ai",
+  "company": "VESSL AI"
+ },
+ {
+  "key": "volta",
+  "company": "Volta"
+ },
+ {
+  "key": "whop",
+  "company": "Whop"
+ },
+ {
+  "key": "xnrgy-climate-systems",
+  "company": "XNRGY Climate Systems"
+ },
+ {
+  "key": "zable",
+  "company": "Zable"
+ },
+ {
+  "key": "zafran-security",
+  "company": "Zafran Security"
  }
 ]
