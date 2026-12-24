@@ -138,7 +138,11 @@ pod's board limit returns to the lane's `perHost` after a quiet spell.
 **Deferral:** a board that fails with 429, 5xx, ingest 503, a network error or 409 (another run holds
 it) is not retried inline: it waits with an exponential, jittered delay (about 1, 2, 4 min) while the lane works on other
 boards, at most 4 attempts, then `stuck` with the reason. A 404 board, schema or validation error is `failed:permanent`
-and not retried. A partial run never closes postings (the engine's rule). **Global guard:** an ingest 503 or a latency
+and not retried. A 409 "Run is not running" (the server reaped the run's lease) is an ordinary retry, not another run's
+hold. **Sleep and pauses:** a gap of over 30 s between the sweep's 250 ms ticks means the process was frozen (Mac sleep,
+including Power Nap's brief wakes, or SIGSTOP): the boards in flight then are retried without spending an attempt, new
+starts wait 30 s, and API latency measured across the freeze is ignored. A retryable failure while the sweep is paused
+(offline, asleep) costs no attempt either. A partial run never closes postings (the engine's rule). **Global guard:** an ingest 503 or a latency
 spike halves the in-flight cap and pauses new starts briefly, then it recovers one board at a time. **Budget:** the
 estimated D1 rows written (new about 20, changed 3, closed 5, plus 8 per run; first runs of a board count all as new) are
 totalled; at `budget.maxRowsWritten` (default 6,000,000) every lane holds and an event asks the owner: raise the budget to

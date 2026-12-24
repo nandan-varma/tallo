@@ -5,7 +5,7 @@ import type { Outcome, Timings } from "@tallo/collect";
 import type { SourceConfig } from "@tallo/contracts";
 import { createHostLimiter, podKey } from "@tallo/http";
 import { afterEach, describe, expect, it } from "vitest";
-import { estimateCost, guardedFetch, planSweep } from "../src/sweep/board.ts";
+import { estimateCost, guardedFetch, planSweep, withErrorText } from "../src/sweep/board.ts";
 import { classifyError, classifyOutcome } from "../src/sweep/classify.ts";
 import { type RunBoard, Sweep, sweepPaths, type Timing } from "../src/sweep/controller.ts";
 import { boardGroup, Lane, TUNING, type Tuning } from "../src/sweep/lane.ts";
@@ -61,6 +61,8 @@ const fast: Timing = {
   bottleneckMs: 60,
   learnedSaveMs: 30,
   learnedMaxAgeMs: 7 * 24 * 3_600_000,
+  sleptAfterMs: 30_000,
+  wakeSettleMs: 30_000,
 };
 const tuning: Tuning = { ...TUNING, deferBaseMs: 40, deferCapMs: 200, decreaseWindowMs: 10 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -77,7 +79,7 @@ function setup(
   lanes: LaneDef[],
   boards: Record<string, string[]>,
   runBoard: RunBoard,
-  extra: { tuning?: Tuning } = {},
+  extra: { tuning?: Tuning; timing?: Timing; now?: () => number } = {},
 ) {
   dir = mkdtempSync(join(tmpdir(), "sweep-"));
   const paths = sweepPaths(dir);
@@ -90,7 +92,8 @@ function setup(
     runBoard,
     paths,
     tuning: extra.tuning ?? tuning,
-    timing: fast,
+    timing: extra.timing ?? fast,
+    now: extra.now,
     random: () => 0.5,
   });
   const control = (value: unknown) => writeFileSync(paths.control, JSON.stringify(value));
@@ -598,6 +601,266 @@ describe("sweep", () => {
     expect(t.lane("a").errors[0]).toMatch(/x: fetch failed/);
   });
 
+  it("still marks a board stuck after 4 genuine retryable failures while awake", async () => {
+    let calls = 0;
+    const t = setup([def("a", 1)], { a: ["x"] }, async () => {
+      calls++;
+      throw Object.assign(new Error("Database busy"), {
+        response: { status: 503, headers: new Headers() },
+      });
+    });
+    await t.sweep.run();
+    expect(calls).toBe(4);
+    expect(t.lane("a").stuck).toBe(1);
+    expect(t.lane("a").failedPermanent).toBe(0);
+  });
+
+  it("a tick gap marks in-flight boards interrupted and holds new starts", async () => {
+    let now = 1_000_000;
+    let rejectX: (error: Error) => void = () => {};
+    const started: string[] = [];
+    const timing: Timing = {
+      ...fast,
+      sleptAfterMs: 1000,
+      wakeSettleMs: 500,
+    };
+    const t = setup(
+      [def("a", 1)],
+      { a: ["x", "y"] },
+      async (source) => {
+        started.push(source.key);
+        if (source.key === "x" && started.filter((k) => k === "x").length === 1)
+          return new Promise<typeof ok>((_, reject) => {
+            rejectX = reject;
+          });
+        return ok;
+      },
+      { now: () => now, timing },
+    );
+    const run = t.sweep.run();
+    await until(() => started.includes("x"));
+    now += 60_000;
+    await until(() => t.sweep.events.some((e) => e.includes("process was suspended")));
+    expect(t.sweep.status().global.startsPausedUntil).toBe(new Date(now + 500).toISOString());
+    now += 100;
+    await sleep(30);
+    expect(started).toEqual(["x"]);
+    expect(t.lane("a").pending.map((s) => s.key)).toEqual(["y"]);
+    rejectX(
+      Object.assign(new Error("Database busy"), {
+        response: { status: 503, headers: new Headers() },
+      }),
+    );
+    await until(() => t.lane("a").deferred.length === 1);
+    expect(t.lane("a").deferred[0]!.attempts).toBe(0);
+    expect(t.lane("a").stuck).toBe(0);
+    expect(t.lane("a").failedPermanent).toBe(0);
+    expect(readFileSync(t.paths.events, "utf8")).toMatch(
+      /a: x interrupted by sleep, retrying \(HTTP 503\)/,
+    );
+    now += 1000;
+    expect(await run).toBe("finished");
+    expect(t.lane("a").done).toBe(2);
+  });
+
+  it("a retryable failure while the sweep is paused does not spend an attempt", async () => {
+    let calls = 0;
+    let reject: (error: Error) => void = () => {};
+    const t = setup([def("a", 1)], { a: ["x"] }, async () => {
+      calls++;
+      if (calls === 1)
+        return new Promise<typeof ok>((_, rejectFn) => {
+          reject = rejectFn;
+        });
+      return ok;
+    });
+    const run = t.sweep.run();
+    await until(() => calls === 1);
+    t.control({ global: { paused: true } });
+    await until(() => t.sweep.events.some((e) => e.includes("global.paused false -> true")));
+    reject(
+      Object.assign(new Error("Database busy"), {
+        response: { status: 503, headers: new Headers() },
+      }),
+    );
+    await until(() => t.lane("a").deferred.length === 1);
+    expect(t.lane("a").deferred[0]!.attempts).toBe(0);
+    expect(t.lane("a").stuck).toBe(0);
+    await sleep(30);
+    expect(calls).toBe(1);
+    t.control({ global: { paused: false } });
+    expect(await run).toBe("finished");
+    expect(calls).toBe(2);
+    expect(t.lane("a").done).toBe(1);
+  });
+
+  it("retries a lapsed run 409 as an ordinary retry, not another run's hold", async () => {
+    let calls = 0;
+    const t = setup([def("a", 1)], { a: ["x"] }, async () => {
+      calls++;
+      if (calls === 1)
+        return {
+          outcome: outcome({
+            listingComplete: false,
+            issues: [
+              {
+                code: "http",
+                message: "Upload failed: Run is not running",
+                status: 409,
+                retryable: true,
+              },
+            ],
+          }),
+          cost: { rows: 0, r2Puts: 0 },
+        };
+      return ok;
+    });
+    await t.sweep.run();
+    expect(calls).toBe(2);
+    expect(t.lane("a").done).toBe(1);
+    expect(t.lane("a").stuck).toBe(0);
+    const events = readFileSync(t.paths.events, "utf8");
+    expect(events).toMatch(/a: x deferred .*run lapsed/);
+    expect(events).not.toMatch(/held by another run/);
+  });
+
+  it("marks a board stuck after maxAttempts lapsed-run 409s", async () => {
+    let calls = 0;
+    const t = setup(
+      [def("a", 1)],
+      { a: ["x"] },
+      async () => {
+        calls++;
+        return {
+          outcome: outcome({
+            listingComplete: false,
+            issues: [
+              {
+                code: "http",
+                message: "Upload failed: Run is not running",
+                status: 409,
+                retryable: true,
+              },
+            ],
+          }),
+          cost: { rows: 0, r2Puts: 0 },
+        };
+      },
+      { tuning: { ...tuning, deferBaseMs: 1, deferCapMs: 1 } },
+    );
+    await t.sweep.run();
+    expect(calls).toBe(4);
+    expect(t.lane("a").stuck).toBe(1);
+    expect(readFileSync(t.paths.events, "utf8")).not.toMatch(/held by another run/);
+  });
+
+  it("treats a board finishing after a gap before the first tick as interrupted", async () => {
+    let now = 1_000_000;
+    let rejectX: (error: Error) => void = () => {};
+    const started: string[] = [];
+    const timing: Timing = { ...fast, tickMs: 50, sleptAfterMs: 1000, wakeSettleMs: 500 };
+    const t = setup(
+      [def("a", 1)],
+      { a: ["x"] },
+      async (source) => {
+        started.push(source.key);
+        if (started.filter((k) => k === "x").length === 1)
+          return new Promise<typeof ok>((_, reject) => {
+            rejectX = reject;
+          });
+        return ok;
+      },
+      { now: () => now, timing },
+    );
+    const run = t.sweep.run();
+    expect(started).toEqual(["x"]);
+    now += 60_000;
+    rejectX(
+      Object.assign(new Error("Database busy"), {
+        response: { status: 503, headers: new Headers() },
+      }),
+    );
+    await until(() => t.lane("a").deferred.length === 1);
+    expect(t.sweep.events.some((e) => e.includes("process was suspended"))).toBe(true);
+    expect(t.lane("a").deferred[0]!.attempts).toBe(0);
+    expect(t.lane("a").stuck).toBe(0);
+    expect(t.sweep.status().global.startsPausedUntil).toBe(new Date(now + 500).toISOString());
+    now += 1000;
+    expect(await run).toBe("finished");
+    expect(t.lane("a").done).toBe(1);
+  });
+
+  it("ignores stale post-wake latency but still honours a 503 during the settle", async () => {
+    let now = 1_000_000;
+    let release: (value: typeof ok) => void = () => {};
+    const timing: Timing = { ...fast, sleptAfterMs: 1000, wakeSettleMs: 5000 };
+    const t = setup(
+      [def("a", 1)],
+      { a: ["x"] },
+      async () =>
+        new Promise<typeof ok>((resolve) => {
+          release = resolve;
+        }),
+      { now: () => now, timing },
+    );
+    const run = t.sweep.run();
+    await until(() => t.lane("a").inFlight.size === 1);
+    now += 60_000;
+    await until(() => t.sweep.events.some((e) => e.includes("process was suspended")));
+    const before = t.sweep.status().global.capacity;
+    t.sweep.observeApi(200, 3_600_000, undefined, 1_000_000);
+    const afterStale = t.sweep.status();
+    expect(afterStale.global.capacity).toBe(before);
+    expect(afterStale.global.ingestLatencyMs).toBe(0);
+    expect(t.sweep.events.some((e) => e.includes("ingest pressure"))).toBe(false);
+    t.sweep.observeApi(503, 20, 8000);
+    const afterHot = t.sweep.status();
+    expect(afterHot.global.capacity).toBe(Math.max(2, Math.floor(before / 2)));
+    expect(t.sweep.events.some((e) => e.includes("ingest pressure (HTTP 503)"))).toBe(true);
+    expect(afterHot.global.startsPausedUntil).toBe(new Date(now + 8000).toISOString());
+    release(ok);
+    expect(await run).toBe("finished");
+  });
+
+  it("retryInterrupted honours Retry-After", async () => {
+    let now = 1_000_000;
+    let calls = 0;
+    let reject: (error: Error) => void = () => {};
+    const timing: Timing = { ...fast, sleptAfterMs: 1000, wakeSettleMs: 100 };
+    const t = setup(
+      [def("a", 1)],
+      { a: ["x"] },
+      async () => {
+        calls++;
+        if (calls === 1)
+          return new Promise<typeof ok>((_, rejectFn) => {
+            reject = rejectFn;
+          });
+        return ok;
+      },
+      { now: () => now, timing },
+    );
+    const run = t.sweep.run();
+    expect(calls).toBe(1);
+    now += 60_000;
+    reject(
+      Object.assign(new Error("Database busy"), {
+        response: { status: 503, headers: new Headers({ "retry-after": "7" }) },
+      }),
+    );
+    await until(() => t.lane("a").deferred.length === 1);
+    const deferred = t.lane("a").deferred[0]!;
+    expect(deferred.attempts).toBe(0);
+    expect(deferred.notBefore).toBe(now + 7000);
+    now = deferred.notBefore + 1;
+    await until(
+      () => t.sweep.events.filter((e) => e.includes("process was suspended")).length >= 2,
+    );
+    now += 101;
+    expect(await run).toBe("finished");
+    expect(t.lane("a").done).toBe(1);
+  });
+
   it("does not retry a permanent failure", async () => {
     let calls = 0;
     const t = setup([def("a", 1)], { a: ["gone", "fine"] }, async (source) => {
@@ -829,6 +1092,58 @@ describe("settings and classification", () => {
       });
     expect(classifyError(http(503))).toMatchObject({ kind: "retryable", retryAfterMs: 7000 });
     expect(classifyError(http(409))).toMatchObject({ kind: "retryable", reason: "409 busy" });
+    const conflict = (message: string, extra: object = {}) =>
+      Object.assign(new Error(message), {
+        response: { status: 409, headers: new Headers() },
+        ...extra,
+      });
+    expect(classifyError(conflict("Run is not running"))).toEqual({
+      kind: "retryable",
+      reason: "run lapsed (409 not running)",
+    });
+    expect(classifyError(conflict("Source a:x is already running (run-1)"))).toEqual({
+      kind: "retryable",
+      reason: "409 busy",
+      busy: true,
+    });
+    // ky keeps the body on `data`, not in the message.
+    expect(
+      classifyError(
+        conflict("Request failed with status code 409: POST", {
+          data: { error: "Run is not running" },
+        }),
+      ),
+    ).toEqual({ kind: "retryable", reason: "run lapsed (409 not running)" });
+    expect(
+      classifyOutcome(
+        outcome({
+          listingComplete: false,
+          issues: [
+            {
+              code: "http",
+              message: "Upload failed: RUN IS NOT RUNNING",
+              status: 409,
+              retryable: true,
+            },
+          ],
+        }),
+      ),
+    ).toEqual({ kind: "retryable", reason: "run lapsed (409 not running)" });
+    expect(
+      classifyOutcome(
+        outcome({
+          listingComplete: false,
+          issues: [
+            {
+              code: "http",
+              message: "Source a:x is already running (run-1)",
+              status: 409,
+              retryable: true,
+            },
+          ],
+        }),
+      ),
+    ).toMatchObject({ kind: "retryable", busy: true });
     expect(classifyError(http(422)).kind).toBe("permanent");
     expect(classifyError(new TypeError("fetch failed")).kind).toBe("retryable");
     expect(classifyError(new Error("invalid shape")).kind).toBe("permanent");
@@ -903,14 +1218,48 @@ describe("guardedFetch", () => {
     expect((await fetchIt("https://api.test/v1/sources")).status).toBe(200);
   });
 
-  it("reports status and latency to the sweep once it exists", async () => {
-    const seen: number[] = [];
+  it("reports status, latency and start time to the sweep once it exists", async () => {
+    const seen: unknown[][] = [];
     const fetchIt = guardedFetch(
       async () => new Response("busy", { status: 503 }),
-      () => ({ observeApi: (status: number) => seen.push(status) }) as unknown as Sweep,
+      () =>
+        ({
+          observeApi: (...args: unknown[]) => seen.push(args),
+        }) as unknown as Sweep,
     );
     await fetchIt("https://api.test/v1/runs");
-    expect(seen).toEqual([503]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]![0]).toBe(503);
+    expect(seen[0]![1]).toEqual(expect.any(Number));
+    expect(seen[0]![3]).toEqual(expect.any(Number));
+  });
+
+  it("withErrorText carries the API error body into the message for classification", async () => {
+    const error = Object.assign(new Error("Request failed with status code 409: POST"), {
+      response: { status: 409, headers: new Headers() },
+      data: { error: "Run is not running" },
+    });
+    const wrapped = await withErrorText(() => Promise.reject(error)).catch((e) => e as Error);
+    expect(wrapped.message).toContain("Run is not running");
+    expect(classifyError(wrapped)).toEqual({
+      kind: "retryable",
+      reason: "run lapsed (409 not running)",
+    });
+    expect(
+      classifyOutcome(
+        outcome({
+          listingComplete: false,
+          issues: [
+            {
+              code: "http",
+              message: `Upload failed: ${wrapped.message}`,
+              status: 409,
+              retryable: true,
+            },
+          ],
+        }),
+      ),
+    ).toEqual({ kind: "retryable", reason: "run lapsed (409 not running)" });
   });
 });
 

@@ -4,6 +4,17 @@ export { parseRetryAfter } from "@tallo/http";
 
 import type { Outcome } from "@tallo/collect";
 
+/** The server's 409 when the run was reaped (lease lapsed) or already finished: not another run's hold. */
+export const RUN_LAPSED_REASON = "run lapsed (409 not running)";
+const NOT_RUNNING = /is not running/i;
+
+/** The error's message, plus the API's `{"error": ...}` body when the HTTP client kept it on `data`. */
+function errorText(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  const body = (error as { data?: { error?: unknown } } | null)?.data?.error;
+  return typeof body === "string" && !text.includes(body) ? `${text}: ${body}` : text;
+}
+
 /** What a finished board attempt means for the sweep. */
 export type Verdict =
   | { kind: "ok" }
@@ -12,10 +23,13 @@ export type Verdict =
 
 /** A board that threw (ingest 503 'Database busy', 409 busy, network, or a bug). */
 export function classifyError(error: unknown): Verdict {
-  const text = error instanceof Error ? error.message : String(error);
+  const message = error instanceof Error ? error.message : String(error);
+  const text = errorText(error);
   const failure = failureOf(error);
   const after = failure.retryAfterMs === undefined ? {} : { retryAfterMs: failure.retryAfterMs };
-  if (failure.retryable)
+  if (failure.retryable) {
+    if (failure.status === 409 && NOT_RUNNING.test(text))
+      return { kind: "retryable", reason: RUN_LAPSED_REASON, ...after };
     return {
       kind: "retryable",
       reason:
@@ -23,12 +37,13 @@ export function classifyError(error: unknown): Verdict {
           ? "409 busy"
           : failure.status
             ? `HTTP ${failure.status}`
-            : text.slice(0, 120),
+            : message.slice(0, 120),
       ...(failure.status === 409 ? { busy: true } : {}),
       ...after,
     };
+  }
   // Validation and bugs: a retry would fail the same way.
-  return { kind: "permanent", reason: text.slice(0, 160) };
+  return { kind: "permanent", reason: message.slice(0, 160) };
 }
 
 /**
@@ -43,10 +58,11 @@ export function classifyOutcome(outcome: Outcome): Verdict {
   const issues = outcome.issues;
   const retry = issues.find((i) => i.retryable === true);
   if (retry) {
-    const busy = retry.status === 409;
+    const lapsed = retry.status === 409 && NOT_RUNNING.test(retry.message);
+    const busy = retry.status === 409 && !lapsed;
     return {
       kind: "retryable",
-      reason: retry.message.slice(0, 120),
+      reason: lapsed ? RUN_LAPSED_REASON : retry.message.slice(0, 120),
       ...(busy ? { busy: true } : {}),
       ...(retry.retryAfterMs === undefined ? {} : { retryAfterMs: retry.retryAfterMs }),
     };

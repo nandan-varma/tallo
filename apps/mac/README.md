@@ -117,5 +117,8 @@ launch: both are for trying it without a real sweep.
 | The sweep holds itself at its row budget | never by itself: raise the budget in Settings |
 
 Pausing stops new boards from starting; boards already running finish. Display sleep and screen lock do not pause.
+Boards caught mid-run by a sleep or a pause are retried without counting as a failed attempt (the runner notices the
+freeze itself). Right after a wake the app does not call the sweep "Not responding" for a status written before the
+sleep: its silence counts from the wake.
 The app holds a power assertion while seeding so the Mac does not idle-sleep (the sweep is started with
 `--no-caffeinate` so that pausing lets the Mac sleep); closing the lid on battery still sleeps.

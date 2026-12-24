@@ -117,6 +117,8 @@ final class SweepModel {
   private var reading = false
   /// The Mac is asleep or about to be: nothing to read, nobody to show it to.
   private var asleep = false
+  /// When the Mac last woke: the sweep could not report while it slept, so its silence counts from here.
+  private var wokeAt: Date?
   /// Popovers and windows showing the sweep right now.
   private var viewers = 0
   private var boardsModified: Date?
@@ -414,6 +416,7 @@ final class SweepModel {
       stopPolling()
     case .didWake:
       asleep = false
+      wokeAt = .now
     case .network:
       lastNetwork = event
     default:
@@ -435,7 +438,7 @@ final class SweepModel {
     if snapshot.budget != orderedBudget { orderedBudget = snapshot.budget }
     if let events = snapshot.events, events != self.events { self.events = events }
     let previous = health
-    health = SweepHealth.evaluate(status: snapshot.status)
+    health = SweepHealth.evaluate(status: snapshot.status, awakeSince: wokeAt)
     if isAlive || health == .alive { isStarting = false }
     if case .alive = health { wasAlive = true }
     noteEnd(from: previous)

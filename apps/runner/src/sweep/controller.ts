@@ -70,6 +70,10 @@ export interface Timing {
   learnedSaveMs: number;
   /** Learned limits older than this are ignored. */
   learnedMaxAgeMs: number;
+  /** A tick gap longer than this means the process was frozen (system sleep, SIGSTOP). */
+  sleptAfterMs: number;
+  /** After a suspension, hold new starts this long so stale in-flight calls can settle. */
+  wakeSettleMs: number;
 }
 export const TIMING: Timing = {
   tickMs: 250,
@@ -81,6 +85,8 @@ export const TIMING: Timing = {
   bottleneckMs: 5 * 60_000,
   learnedSaveMs: 60_000,
   learnedMaxAgeMs: 7 * 24 * 3_600_000,
+  sleptAfterMs: 30_000,
+  wakeSettleMs: 30_000,
 };
 
 export interface SweepOptions {
@@ -102,6 +108,8 @@ export interface SweepOptions {
 const round = (n: number) => Math.round(n * 10) / 10;
 const minutes = (ms: number) =>
   ms >= 60_000 ? `${Math.round(ms / 60_000)} min` : `${Math.round(ms / 1000)} s`;
+const duration = (ms: number) =>
+  ms >= 3_600_000 ? `${Math.round(ms / 3_600_000)} h` : minutes(ms);
 const boardName = (id: string) => id.slice(id.indexOf(":") + 1);
 
 /** The in-process adaptive controller: lanes, deferral, global guard, cost meter, control file, status. */
@@ -119,6 +127,10 @@ export class Sweep {
   /** In-flight capacity after the D1 guard: shrinks on pressure, grows back one at a time. */
   private capacity: number;
   private startsPausedUntil = 0;
+  /** New starts held after a suspension/sleep, separate from ingest-pressure pauses. */
+  private wakeSettleUntil = 0;
+  /** When the last suspension was detected: requests started before it have sleep-inflated latency. */
+  private suspendedAt = 0;
   private lastPressure = 0;
   private lastRecover = 0;
   private latency = 0;
@@ -135,6 +147,9 @@ export class Sweep {
   private lastBottleneckAt = 0;
   private lastStatusAt = 0;
   private lastControlAt = 0;
+  private lastTickAt = 0;
+  /** Boards in flight when the process was suspended: their next failure costs no attempt. */
+  private interrupted = new Set<string>();
   private lastLearnedAt = 0;
   private reportingFailed = false;
   private entries = new Map<string, BoardEntry>();
@@ -153,6 +168,7 @@ export class Sweep {
     this.now = opts.now ?? Date.now;
     this.random = opts.random ?? Math.random;
     this.startedAt = this.now();
+    this.lastTickAt = this.startedAt;
     this.capacity = this.global.maxInFlight;
     this.lanes = opts.lanes.map(
       (def) => new Lane(def, opts.work.get(def.name) ?? [], this.tuning, (m) => this.event(m)),
@@ -173,11 +189,14 @@ export class Sweep {
   }
 
   /** Observe one ingest API response: a 503 or a latency spike shrinks capacity and pauses starts. */
-  observeApi(status: number, latencyMs: number, retryAfterMs?: number): void {
+  observeApi(status: number, latencyMs: number, retryAfterMs?: number, startedAt?: number): void {
     const now = this.now();
-    this.latency = this.latency === 0 ? latencyMs : this.latency * 0.8 + latencyMs * 0.2;
+    this.noteSuspension(now);
+    const stale = startedAt !== undefined && startedAt < this.suspendedAt;
+    if (!stale)
+      this.latency = this.latency === 0 ? latencyMs : this.latency * 0.8 + latencyMs * 0.2;
     const hot = status === 503 || status === 429 || status === 502 || status === 504;
-    if (!hot && this.latency < this.timing.latencySpikeMs) return;
+    if (!hot && (stale || this.latency < this.timing.latencySpikeMs)) return;
     this.lastPressure = now;
     if (now < this.startsPausedUntil) return;
     const pause = retryAfterMs ?? this.timing.pressurePauseMs;
@@ -217,8 +236,29 @@ export class Sweep {
     return this.lanes.reduce((n, l) => n + l.inFlight.size, 0);
   }
 
+  /**
+   * A tick gap over `sleptAfterMs` means the process was frozen (Mac sleep, SIGSTOP). The calls in flight
+   * during that gap failed because of the freeze, not the board: mark them so their retry costs no attempt,
+   * and hold new starts briefly while stale requests settle.
+   */
+  private noteSuspension(now: number): void {
+    const gap = now - this.lastTickAt;
+    this.lastTickAt = now;
+    if (gap <= this.timing.sleptAfterMs) return;
+    const inFlight = this.inFlight();
+    for (const lane of this.lanes) for (const id of lane.inFlight.keys()) this.interrupted.add(id);
+    this.wakeSettleUntil = Math.max(this.wakeSettleUntil, now + this.timing.wakeSettleMs);
+    this.suspendedAt = now;
+    this.latency = 0;
+    this.event(
+      `process was suspended for ${duration(gap)}: holding new starts ${minutes(this.timing.wakeSettleMs)}; ${inFlight} board${inFlight === 1 ? "" : "s"} in flight will be retried without counting an attempt`,
+      "warn",
+    );
+  }
+
   private tick(): void {
     const now = this.now();
+    this.noteSuspension(now);
     if (now - this.lastControlAt >= this.timing.controlMs) {
       this.readControl();
       this.readBoards();
@@ -260,7 +300,12 @@ export class Sweep {
    */
   private pump(): void {
     const now = this.now();
-    if (this.stopping || this.global.paused || this.budgetHeld || now < this.startsPausedUntil)
+    if (
+      this.stopping ||
+      this.global.paused ||
+      this.budgetHeld ||
+      now < Math.max(this.startsPausedUntil, this.wakeSettleUntil)
+    )
       return;
     const share = (lane: Lane) => lane.inFlight.size / Math.max(1, lane.settings.concurrency);
     for (let started = true; started; ) {
@@ -352,15 +397,30 @@ export class Sweep {
     clean: boolean,
   ): void {
     const now = this.now();
+    this.noteSuspension(now);
+    const interrupted = this.interrupted.delete(source.id);
     lane.inFlight.delete(source.id);
     const name = boardName(source.id);
-    if (verdict.kind === "retryable" && verdict.busy) {
-      this.deferBusy(lane, source, attempts, verdict, now);
-      this.checkBudget();
-      this.pump();
-      return;
+    if (verdict.kind === "retryable") {
+      if (interrupted) {
+        this.retryInterrupted(lane, source, attempts, verdict, now, "interrupted by sleep");
+        return;
+      }
+      // A lapsed run (lease reaped) is not another run's hold: retry on the normal schedule, counting the
+      // attempt so a server that keeps answering this way cannot loop the board. One lapsed by sleep is
+      // `interrupted` above and costs nothing.
+      if (verdict.busy) {
+        this.deferBusy(lane, source, attempts, verdict, now);
+        this.checkBudget();
+        this.pump();
+        return;
+      }
+      if (this.global.paused) {
+        this.retryInterrupted(lane, source, attempts, verdict, now, "interrupted by pause");
+        return;
+      }
     }
-    if (verdict.kind !== "retryable") this.held.delete(source.id);
+    this.held.delete(source.id);
     if (verdict.kind === "ok") {
       this.mark(source.id, "complete", new Date(now).toISOString());
       lane.done++;
@@ -393,6 +453,32 @@ export class Sweep {
         this.event(`${lane.name}: ${name} deferred ${minutes(wait)} (${verdict.reason})`);
       }
     }
+    this.checkBudget();
+    this.pump();
+  }
+
+  /** Requeue a board whose run was cut short (sleep, pause, lapsed lease) without spending an attempt. */
+  private retryInterrupted(
+    lane: Lane,
+    source: SourceConfig,
+    attempts: number,
+    verdict: Extract<Verdict, { kind: "retryable" }>,
+    now: number,
+    why: string,
+  ): void {
+    this.held.delete(source.id);
+    lane.deferred.push({
+      source,
+      attempts,
+      notBefore: Math.max(
+        now,
+        this.startsPausedUntil,
+        this.wakeSettleUntil,
+        now + (verdict.retryAfterMs ?? 0),
+      ),
+      reason: verdict.reason,
+    });
+    this.event(`${lane.name}: ${boardName(source.id)} ${why}, retrying (${verdict.reason})`);
     this.checkBudget();
     this.pump();
   }
@@ -616,7 +702,9 @@ export class Sweep {
         paused: this.global.paused,
         stop: this.stopping,
         startsPausedUntil:
-          now < this.startsPausedUntil ? new Date(this.startsPausedUntil).toISOString() : null,
+          now < Math.max(this.startsPausedUntil, this.wakeSettleUntil)
+            ? new Date(Math.max(this.startsPausedUntil, this.wakeSettleUntil)).toISOString()
+            : null,
         ingestLatencyMs: Math.round(this.latency),
       },
       cost: {
