@@ -1,0 +1,60 @@
+{
+  "status": 200,
+  "error": {
+    "message": "",
+    "body": ""
+  },
+  "data": {
+    "id": 549801797611,
+    "displayJobId": "PT-JR047572",
+    "name": "Senior Infrastructure Engineer - Python Developer, VP / Alpharetta, GA (hybrid)",
+    "locations": [
+      "Alpharetta, Georgia, United States of America"
+    ],
+    "standardizedLocations": [
+      "Alpharetta, GA, US"
+    ],
+    "postedTs": 1797465600,
+    "stars": 0,
+    "department": "Cloud & Infrastructure Engineering",
+    "creationTs": 1797379200,
+    "jobDescription": "<p>We are seeking a Senior Infrastructure Engineer, VP as a senior individual contributor, to join our Enterprise Computing, Data &amp; Analytics Technology Team. This is a hands-on development role focused on building scalable Python-based automation solutions to support enterprise database infrastructure across on-premises and cloud environments.</p><p>The ideal candidate is a strong Python developer with solid Linux expertise, database/SQL knowledge, and proven infrastructure automation experience. The role requires strong experience with at least one database platform, preferably PostgreSQL or Snowflake, along with working knowledge of cloud technologies (AWS, Azure, or GCP).</p><p>The successful candidate will collaborate with database, infrastructure, and cloud engineering teams to develop reusable automation frameworks, streamline operational processes, and deliver reliable, scalable infrastructure solutions.</p><h2> </h2><h2>Key Responsibilities</h2><ul><li>Design, develop, and maintain Python-based automation tools, modules, packages, and frameworks to support database and infrastructure operations.</li><li>Build reusable Python solutions to automate database provisioning, configuration, deployment, patching, upgrades, and maintenance.</li><li>Develop automation for PostgreSQL, Snowflake, and other enterprise database platforms across on-premises and cloud environments.</li><li>Leverage Linux administration and scripting capabilities to automate infrastructure operations and troubleshoot technical issues.</li><li>Integrate automation solutions with databases, cloud services, and enterprise platforms using APIs and SDKs.</li><li>Support infrastructure-as-code and CI/CD initiatives using tools such as Terraform, Ansible, Git, and Jenkins.</li><li>Collaborate with engineering teams to establish automation standards, improve operational efficiency, and ensure security and reliability.</li></ul><br><h2>Required Skills &amp; Experience</h2><ul><li><b>Python Development:</b> Strong hands-on Python programming experience, including developing reusable modules, packages, libraries, and automation frameworks. Solid understanding of object-oriented programming, APIs, debugging, and software engineering best practices.</li><li><b>Linux:</b> Strong experience working in Linux/Unix environments, including system administration, shell scripting, and troubleshooting.</li><li><b>Database / SQL:</b> Solid SQL knowledge and strong hands-on experience with at least one enterprise database platform, preferably <b>PostgreSQL or Snowflake</b>. Expertise in both is not required.</li><li><b>Automation:</b> Proven experience designing and implementing infrastructure or database automation solutions, including scripting, deployment automation, and operational tooling.</li><li><b>Cloud:</b> Working knowledge of at least one major cloud platform (AWS, Azure, or GCP), including cloud infrastructure concepts and automation capabilities.</li><li><b>DevOps:</b> Familiarity with Git, CI/CD pipelines, and infrastructure-as-code tools such as Terraform or Ansible.</li><li>Strong analytical, problem-solving, and communication skills, with the ability to collaborate across global engineering teams.</li></ul><br><h2>Preferred Skills</h2><ul><li>Experience automating PostgreSQL or Snowflake administration and infrastructure operations.</li><li>Experience with Python database libraries such as SQLAlchemy, or the Snowflake Python Connector.</li><li>Familiarity with managed cloud database services, including Amazon RDS/Aurora, Azure Database for PostgreSQL, or Google Cloud SQL.</li><li>Experience with Docker, Kubernetes, monitoring, and observability tools.</li><li>Exposure to multi-cloud environments, cloud security, or financial services technology.</li></ul><br><h2>Qualifications</h2><ul><li>Bachelor's or master's degree in Computer Science, Engineering, Information Technology, or a related field, or equivalent professional experience.</li><li>10+ years of relevant experience in Python development, infrastructure engineering, database engineering, or automation.</li><li>Demonstrated ability to design</li></ul><p></p><p><b>WHAT YOU CAN EXPECT FROM MORGAN STANLEY:</b> </p><p></p><p> At Morgan Stanley, we raise, manage and allocate capital for our clients – helping them reach their goals. We do it in a way that’s differentiated – and we’ve done that for 90 years.  Our values - putting clients first, doing the right thing, leading with exceptional ideas, committing to diversity and inclusion, and giving back - aren’t just beliefs, they guide the decisions we make every day to do what's best for our clients, communities and more than 80,000 employees in 1,200 offices across 42 countries. At Morgan Stanley, you’ll find an opportunity to work alongside the best and the brightest, in an environment where you are supported and empowered. Our teams are relentless collaborators and creative thinkers, fueled by their diverse backgrounds and experiences. We are proud to support our employees and their families at every point along their work-life journey, offering some of the most attractive and comprehensive employee benefits and perks in the industry. There’s also ample opportunity to move about the business for those who show passion and grit in their work. </p><p></p><p>To learn more about our offices across the globe, please copy and paste https://www.morganstanley.com/about-us/global-offices​ into your browser.</p><p></p><p style=\"text-align:inherit !important\"></p><p style=\"text-align:left !important\"><span style=\"color:#494949\">Morgan Stanley is an equal opportunity employer committed to building and maintaining a workforce that is diverse in experience and background.  Our recruiting efforts reflect our strong commitment to a culture of inclusion, where individuals are hired, developed, and advanced based on their skills and talents.</span></p><p></p><p><span style=\"color:#494949\">Our workforce reflects a broad cross-section of the global communities in which we operate, bringing a variety of backgrounds, talents, perspectives, and experiences.</span></p><p></p><p><span style=\"color:#494949\">For more information, please visit</span><span style=\"color:#172b4d\">: </span><a target=\"_blank\" href=\"https://www.morganstanley.com/people-opportunities/eeo\"><span style=\"color:#0052cc\">https://www.morganstanley.com/people-opportunities/eeo</span></a><span style=\"color:#172b4d\">.</span> </p><p></p><p style=\"text-align:inherit !important\"></p><p><b>Before you apply</b></p><br><p>This is your opportunity to showcase your authentic self and unique experience. While AI tools may support preparation, all submitted information must reflect your own experience, skills and perspective. Some assessments may incorporate AI tools — clear guidance will be provided where applicable.</p>",
+    "location": "Alpharetta, Georgia, United States of America",
+    "isHot": 0,
+    "workLocationOption": "onsite",
+    "locationFlexibility": null,
+    "atsJobId": "PT-JR047572",
+    "positionUrl": "/careers/job/549801797611",
+    "publicUrl": "https://morganstanley.eightfold.ai/careers/job/549801797611",
+    "efcustomTextTextTimeType": [
+      "Full time"
+    ],
+    "efcustomTextPcsPostingJobLevel": [
+      "Vice President"
+    ],
+    "jdHighlight": [],
+    "positionExtraDetails": {
+      "videos": [],
+      "blogs": [],
+      "perks": [],
+      "pymww": {
+        "people": [],
+        "count": 0
+      },
+      "customContent": [
+        {
+          "body": "",
+          "title": ""
+        }
+      ]
+    },
+    "positionUserActions": {
+      "isSaved": false,
+      "applyAction": {
+        "status": "link_off",
+        "applyUrl": "https://ms.wd5.myworkdayjobs.com/External/job/Alpharetta-Georgia-United-States-of-America/Senior-Infrastructure-Engineer---Python-Developer--VP---Alpharetta--GA--hybrid-_PT-JR047572/apply?src=Eightfold"
+      }
+    }
+  },
+  "metadata": null
+}

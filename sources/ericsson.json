@@ -1,0 +1,9 @@
+[
+  {
+    "key": "ericsson.com",
+    "company": "Ericsson",
+    "params": {
+      "egress": "local"
+    }
+  }
+]
