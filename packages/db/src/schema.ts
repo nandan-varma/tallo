@@ -1,7 +1,6 @@
 import { type SiteStats, TIERS } from "@tallo/contracts";
 import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
-import { runColumns } from "./runs-columns.ts";
 
 /** One configured recruiting surface. Mirrors the repo's source config; written when a run starts. */
 export const sources = sqliteTable(
@@ -122,11 +121,22 @@ export const siteSnapshot = sqliteTable("site_snapshot", {
 export const runs = sqliteTable(
   "runs",
   {
-    ...runColumns(),
-    // Legacy raw-pack columns stay for the deployed API during this release; this release's code never
-    // reads or writes them. A follow-up release drops the columns after this code is live.
-    rawKey: text("raw_key"),
-    rawUploaded: integer("raw_uploaded").notNull().default(1),
+    id: text().primaryKey(),
+    sourceId: text("source_id").notNull(),
+    runnerId: text("runner_id").notNull(),
+    collectorVersion: text("collector_version").notNull(),
+    startedAt: integer("started_at").notNull(),
+    finishedAt: integer("finished_at"),
+    status: text({ enum: ["running", "complete", "partial"] }).notNull(),
+    requests: integer(),
+    seen: integer(),
+    added: integer().notNull().default(0),
+    changed: integer().notNull().default(0),
+    closed: integer(),
+    reopened: integer(),
+    issues: text({ mode: "json" }).$type<
+      { code: string; message: string; url?: string; postingId?: string }[]
+    >(),
   },
   (t) => [
     index("runs_source_idx").on(t.sourceId, t.startedAt),
@@ -134,10 +144,6 @@ export const runs = sqliteTable(
     index("runs_started_idx").on(t.startedAt),
     // Only unfinished runs: what the lease reaper and the status scan read. A handful of rows instead of the table.
     index("runs_running_idx").on(t.startedAt).where(sql`${t.status} = 'running'`),
-    // Legacy raw-pack ranking index, kept while the deployed API still ranks packs; unused by this release.
-    index("runs_pack_idx")
-      .on(t.sourceId, t.startedAt, t.id)
-      .where(sql`${t.rawKey} IS NOT NULL AND ${t.rawUploaded} = 1 AND ${t.status} != 'running'`),
   ],
 );
 

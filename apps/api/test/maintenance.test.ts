@@ -62,7 +62,6 @@ const pageBodies = {
   purge: { dryRun: true, limit: 1 },
   "blob-gc": { dryRun: true, limit: 10 },
   "jd-orphans": { dryRun: true, limit: 100 },
-  "raw-packs": { dryRun: true, limit: 100 },
   scratch: { dryRun: true, limit: 100 },
 };
 
@@ -160,28 +159,6 @@ describe("admin maintenance routes", () => {
     expect(real.counts).toMatchObject({ orphans: 1, queued: 1 });
     expect((await db.select().from(schema.blobGc)).map((row) => row.hash)).toEqual([orphan]);
     expect(await blobs.has(jdKey(orphan))).toBe(true);
-  });
-
-  it("raw-packs dryRun deletes nothing; real run deletes every raw/ object, leaving jd/", async () => {
-    const { blobs, call } = setup();
-    await blobs.put("raw/greenhouse:acme/run-1.ndjson.gz", new Uint8Array(5));
-    await blobs.put("raw/lever:other/run-2.ndjson.gz", new Uint8Array(3));
-    await blobs.put(jdKey("a".repeat(64)), new Uint8Array(4));
-
-    const dry = (await (
-      await call("/v1/admin/maintenance/raw-packs", INGEST, { dryRun: true, limit: 100 })
-    ).json()) as { counts: Record<string, number>; bytes: number };
-    expect(dry.counts).toEqual({ seen: 2, deleted: 0 });
-    expect(dry.bytes).toBe(8);
-    expect(await blobs.has("raw/greenhouse:acme/run-1.ndjson.gz")).toBe(true);
-
-    const real = (await (
-      await call("/v1/admin/maintenance/raw-packs", INGEST, { dryRun: false, limit: 100 })
-    ).json()) as { counts: Record<string, number> };
-    expect(real.counts).toEqual({ seen: 2, deleted: 2 });
-    expect(await blobs.has("raw/greenhouse:acme/run-1.ndjson.gz")).toBe(false);
-    expect(await blobs.has("raw/lever:other/run-2.ndjson.gz")).toBe(false);
-    expect(await blobs.has(jdKey("a".repeat(64)))).toBe(true);
   });
 
   it("scratch dryRun reports without deleting; real run deletes eligible work objects", async () => {

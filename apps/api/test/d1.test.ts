@@ -17,7 +17,6 @@ import {
   schema,
   startRun,
   sweepJdOrphans,
-  sweepRawPacks,
   sweepScratch,
 } from "@tallo/db";
 import { eq } from "drizzle-orm";
@@ -479,33 +478,6 @@ it("sweeps jd orphans through real D1 and the R2 wrapper", async () => {
   expect(jd.counts).toMatchObject({ seen: 2, referenced: 1, orphans: 1, queued: 1 });
   expect(await blobs.has(jdKey(orphanJd))).toBe(true);
   expect((await db.select().from(schema.blobGc)).map((row) => row.hash)).toEqual([orphanJd]);
-});
-
-it("sweeps every raw/ object in R2 list pages on the real R2 binding, leaving jd/ alone", async () => {
-  const { blobs } = metered();
-  await blobs.put("raw/greenhouse:acme/run-a.ndjson.gz", new Uint8Array(4));
-  await blobs.put("raw/lever:other/run-b.ndjson.gz", new Uint8Array(6));
-  await blobs.put(jdKey(hash("a")), new Uint8Array(8));
-
-  const dry = await sweepRawPacks(blobs, { dryRun: true, limit: 1 });
-  expect(dry).toMatchObject({
-    dryRun: true,
-    counts: { seen: 1, deleted: 0 },
-    nextCursor: expect.any(String),
-  });
-  expect(await blobs.has("raw/greenhouse:acme/run-a.ndjson.gz")).toBe(true);
-
-  const first = await sweepRawPacks(blobs, { dryRun: false, limit: 1 });
-  expect(first).toMatchObject({ counts: { seen: 1, deleted: 1 }, nextCursor: expect.any(String) });
-  const second = await sweepRawPacks(blobs, {
-    dryRun: false,
-    limit: 1,
-    cursor: first.nextCursor,
-  });
-  expect(second).toMatchObject({ counts: { seen: 1, deleted: 1 }, nextCursor: null });
-  expect(await blobs.has("raw/greenhouse:acme/run-a.ndjson.gz")).toBe(false);
-  expect(await blobs.has("raw/lever:other/run-b.ndjson.gz")).toBe(false);
-  expect(await blobs.has(jdKey(hash("a")))).toBe(true);
 });
 
 it("sweeps scratch pages with a persisted cursor on real D1", async () => {

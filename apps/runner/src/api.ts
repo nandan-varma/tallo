@@ -238,8 +238,6 @@ export function createApi(
       client.post("v1/admin/maintenance/blob-gc", { json: body }).json<MaintenancePage>(),
     maintenanceJdOrphans: (body: { dryRun: boolean; limit?: number; cursor?: string | null }) =>
       client.post("v1/admin/maintenance/jd-orphans", { json: body }).json<MaintenancePage>(),
-    maintenanceRawPacks: (body: { dryRun: boolean; limit?: number; cursor?: string | null }) =>
-      client.post("v1/admin/maintenance/raw-packs", { json: body }).json<MaintenancePage>(),
     maintenanceScratch: (body: { dryRun: boolean; limit?: number; cursor?: string | null }) =>
       client.post("v1/admin/maintenance/scratch", { json: body }).json<MaintenancePage>(),
   };
