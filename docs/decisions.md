@@ -2,6 +2,29 @@
 
 Short ADR-style log. Newest first. Add an entry when a choice would otherwise be re-litigated.
 
+**D27. Accepted collection limits: Qualcomm throttling and the iCIMS outage (2026-12-24).** **Qualcomm (#366,
+closed as accepted):** its Eightfold PCSX search host never completes a full ~2,234-posting listing. Probed
+2026-12-24: 429 on page 1 at 5 s spacing, and after a 60 s pause 8 pages (80 rows) then 429 at `start=80` at 10 s
+spacing, with no `Retry-After` or rate-limit headers (body `Please try again later`). Fixed floor stays 2.5 s;
+listings stay `complete: false` and never close postings; postings hide after 14 days without a complete listing.
+**iCIMS (#365):** iCIMS took its products offline on 2026-12-17 (security incident; DNS wildcard withdrawn), so all
+36 iCIMS boards fail. Keep the boards, do not retire them; restoration is expected no earlier than 2026-12-29.
+Re-probe after that date and retire or move any board that does not return.
+
+**D26. Typed-field promotion is deferred until after v1 (#378).** With every useful source field now recorded
+(#354, #357), recurring structured facts without a typed contract field stay verbatim in `extras`: postalCode,
+streetAddress, regionCode, latitude/longitude, employmentTypeCode, createdAt, shift, educationLevel, language,
+skills, organization/costCenter, applicantLocationRegions and directApply. Promoting them to typed fields needs
+version bumps on about 15 platforms and a full re-map (~10M D1 row writes), so do it once for all platforms after
+v1; facts are already stored without loss in `extras`.
+
+**D25. Raw source packs removed (#373).** Collection maps in memory and no longer writes raw source packs: the API
+dropped `PUT /v1/runs/:id/raw` (old clients get 404 and finish partial, never closing jobs) and contracts/runner/AWS
+no longer carry raw keys. The unused `runs.raw_key`/`runs.raw_uploaded` columns and `runs_pack_idx` were dropped in
+migration 0030 (#386), and the one-off `raw-packs` cleanup tool/route was removed after deleting the legacy `raw/`
+objects. Descriptions remain content-addressed gzip in R2 (`jd/<sha256>`); D1 keeps only facts, an excerpt and
+hashes.
+
 **D24. Every board is collected daily; ingest does less D1 work per board (2026-12-24).** Two bottlenecks kept the
 catalog behind the boards' rate limits. **Schedule:** `normal` was a 7-day interval, so with closure requiring 2 complete
 absences a closed posting took ~14 days to close and a new posting could wait a week. Every tier now has the one-day

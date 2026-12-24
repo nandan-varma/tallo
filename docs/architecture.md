@@ -21,35 +21,49 @@ Package boundaries are not deployment boundaries: one Worker serves the API, one
 
 A _source_ is one configured board (`platform:key`). A _platform_ module implements:
 - `list(source, ctx)`: stream listing rows, returns `{complete, emptyIsAuthoritative}`.
-- `detail?(source, posting, ctx)`: extra per-posting payload (e.g. Greenhouse pay ranges, Workday description).
+- `detail?(source, posting, ctx)`: extra per-posting payload (e.g. SmartRecruiters job ad sections, Workday description).
   Only called for postings whose fingerprint changed, so daily runs stay cheap.
 - `fingerprint?(listing)`: the part of a listing that signals a real change (Workday drops "Posted 3 days ago").
 - `map(raw, source)`: pure conversion to `MappedJob`.
 
 The collector holds what a source returns in `RawPosting {id, listing, detail}` while mapping it to catalog facts;
-raw payloads are not stored after the run. `tallo verify <source>` dry-runs a source and lists fields `map` never reads.
+no raw source payloads are stored after the run. Raw packs were removed (#373): the API has no raw upload route, and
+the unused `runs.raw_key`/`runs.raw_uploaded` columns and `runs_pack_idx` were dropped in migration 0030 (#386). Only
+descriptions are stored, gzip in R2 (`jd/<sha256>`). `tallo verify <source>` dry-runs a source and lists fields
+`map` never reads; every platform lists its ignored fields in `IGNORED_FIELDS` with a reason.
 
 `packages/http` is the only network code: https only, host allowlist per platform, private-address block,
 redirect re-checks, response size caps, retries with `Retry-After`, per-host concurrency/interval.
 
 ### Platform notes
 
-- **Greenhouse**: one list call returns every job with content; pay transparency and questions need the detail call.
+- **Greenhouse**: one list call (`?content=true&pay_transparency=true`) returns every job with content and pay
+  ranges; application questions/compliance are not kept, so there is no detail call.
 - **Lever / Ashby**: the list call is complete (descriptions, pay when published). Ashby unlisted rows are dropped.
 - **SmartRecruiters**: paged list (100) plus per-posting detail for the job ad sections.
 - **Workday**: every query is capped at 2,000 results. The collector splits capped slices by facet
   (state, job family, ...) recursively and dedupes by `externalPath`. A slice that cannot be split reports
-  `complete: false`, which blocks closure.
+  `complete: false`, which blocks closure. `jobPostingInfo.remoteType` maps exact work-mode labels; the stated
+  label stays in extras.
+- **Microsoft / Starbucks**: listing completes only if paced to the measured quota; see `docs/platforms.md`.
+  Microsoft's search is a windowed quota (≈1 request then 60–120 s recovery observed 2026-12-24; pace
+  measurement in flight).
+- **Accepted collection limits (D27)**: Qualcomm's search host throttles before a full listing (#366), and iCIMS
+  boards fail while its provider outage lasts (since 2026-12-17, #365). Incomplete listings never close postings.
 
 ## Where collection runs
 
 Collection runs on the Mac (`tallo sync`, and `tallo sweep` from the menu-bar app) with `packages/collect`,
-writing through the HTTP ingest protocol below; the Mac collects everything. The
+writing through the HTTP ingest protocol below; the Mac collects everything and is the primary path. GitHub
+Actions (`sweep.yml`, started by hand) runs sharded `tallo sync` jobs and skips `egress: local` boards. The
 [AWS sample pipeline](../infra/aws/README.md) is a supported canary that runs a small daily sample (EventBridge
-08:00 UTC dispatch, ~13 runs/day measured in D1 as runner `aws-lambda`), sized within AWS free usage so we know it
-keeps working. It is not the primary path and may become it later; `schedules_enabled` switches it off
-(`infra/aws/README.md`). The Cloudflare cloud collector in `apps/api/src/collect.ts` is supported and tested but
-switched off by default (`COLLECT_ENABLED=0`); its `*/5` cron is deployed only while the switch is on.
+08:00 UTC dispatch, up to 20 due boards, ~13 runs/day measured in D1 as runner `aws-lambda`), sized within AWS
+free usage so we know it keeps working. It is not the primary path and may become it later; `schedules_enabled`
+switches it off (`infra/aws/README.md`). All four runner paths were proven against the released API on 2026-12-24. The
+Cloudflare cloud collector in `apps/api/src/collect.ts` is supported and tested but switched off by default
+(`COLLECT_ENABLED=0`); its `*/5` cron is deployed only while the switch is on. The Mac runner and the AWS worker
+share one ingest client (`packages/collect/src/ingest-http.ts`) for the same requests, retries, timeouts and
+Retry-After handling.
 - **Schedule (D1)**: `sources.next_due_at` (epoch seconds) and `sources.tier` (`hot`, `normal`, `rare`). Every active
   board is collected daily (`normal`, `hot`, and legacy stored `rare` rows all have the one-day interval). Boards in
   `sources/hot.json` keep the `hot` label (status grouping; a board that becomes hot is made due now on registration).
@@ -57,6 +71,13 @@ switched off by default (`COLLECT_ENABLED=0`); its `*/5` cron is deployed only w
   row (`sources.failure_count`; a complete run resets it), so a transient failure does not cost a day and a board that
   always fails costs one request a day. A board that has never listed anything waits 30 days after ten failures, and
   stays active. The policy is one pure function (`packages/contracts/src/schedule.ts`).
+- **Mac sweep lanes and budget**: `tallo sweep` runs one lane per platform group (every registered platform in one
+  lane) with adaptive per-host limits; Workday defaults (concurrency 8, perHost 2, 250 ms gap, 8 req/s lane cap)
+  must not be raised (a 6×16 run drew a Cloudflare challenge from `wd3`). Microsoft and Starbucks listings complete
+  only if paced to the measured quota; see `docs/platforms.md`. A board has a 90-minute wall-clock budget
+  including listing; a budget partial that applied at least one posting with a complete listing finalizes
+  `progressed` and continues at once (max 12 per sweep), and the API accepts `progressed` only within 7 days of
+  the last complete run (`SCHEDULE.continueWindow`). Details and control commands: `docs/runbook.md`.
 - **Claim (Cloudflare collector, supported and off by default; cron every 5 minutes, deployed only while COLLECT_ENABLED is `"1"`)**: one statement moves up to `COLLECT_BATCH` (default 40) due boards' `next_due_at`
   forward by a 30-minute lease and returns them. Each becomes one `start` message on the queue `tallo-collect`. Two
   claimers never get the same board. A crashed collector frees its boards when the lease ends. While the switch is off
@@ -79,7 +100,8 @@ switched off by default (`COLLECT_ENABLED=0`); its `*/5` cron is deployed only w
   Recruitee, Teamtailor) use 4 in flight per host and no gap, while Workday, Oracle Cloud and most tenant
   platforms use 2 in flight and a 250 ms gap. The gap is enforced across invocations by a `HostGate` Durable Object
   per host (SQLite storage, one number: the next free time). Every gated request waits for a slot first; retries
-  do not.
+  do not. Sweep lanes add measured floors/ceilings: Workday's defaults (concurrency 8, perHost 2, gap 250 ms,
+  lane-wide 8 requests/s) must not be raised — a 6×16 Workday run drew a Cloudflare challenge from `wd3`.
 - **Failure kinds**: a 404 on a board's first request is `not_found` and counts toward dead (three in a row). A redirect
   off the host allowlist is `blocked` (issue code `blocked`): a failed run that never counts toward dead, because the
   source did not answer rather than saying it is gone. Only a successful listing resets the not-found streak.
@@ -122,6 +144,10 @@ is reaped as partial (nothing closes). Such a board is collected by the Mac runn
    Callers that omit `uploaded` keep the older per-hash R2 HEAD check. `POST /v1/blobs/check`
    stays for other callers; the engine no longer uses it.
 5. `POST /v1/runs/:id/finalize` with every listed id and completeness flags. Server applies closure.
+
+There is no raw-pack upload endpoint: `PUT /v1/runs/:id/raw` was removed (#373), and an old client that sends one
+gets 404 and ends partial (nothing closes). The unused `runs.raw_key`/`raw_uploaded` columns and `runs_pack_idx`
+were dropped in migration 0030 (#386).
 
 The `diff-or-finish` (diff, then finalize when nothing changed) and `finalize` endpoints remain for old clients.
 `sync` keeps the same closure rules, idempotence on `runId` (a replay finds the finished run and returns its result),
@@ -183,8 +209,9 @@ read the small `companies` and `title_tokens` tables that `packages/db/src/inges
 
 The free-text feed (`GET /v1/jobs`) is retired: it was newest-first keyset paging over an FTS match, and nothing public needs
 it. `GET /v1/search` is the public search. The results list is a ranked search (`rankedJobs`): title phrases ORed in one FTS MATCH, places and companies
-ANDed, the best 2000 candidates by bm25 (title x10, company x2, location x1), collapsed to one row per company and title,
-paged by offset up to 300. A hit's `locations` is the count of open `dup_of` siblings of that canonical row, this one
+ANDed, the best 10,000 index entries by bm25 (`FTS_WINDOW`) joined to rows, filtered and cut to the best 2,000
+visible candidates (`RANK_CANDIDATES`), collapsed to one row per company and title, paged by offset up to 300.
+A hit's `locations` is the count of open `dup_of` siblings of that canonical row, this one
 included, exactly the group `/v1/jobs/:id` lists as `variants`. Visibility is one predicate (`visibleJobs`): open,
 canonical (`dup_of IS NULL`), from a source that listed within 14 days (`STALE_HIDE_DAYS`). The query narrows by
 title phrases, companies and places, plus the structured `country` and `postedWithin` filters below.
@@ -196,85 +223,23 @@ inference from text), and `postedWithin` bounds `sort_at`, the same value `recen
 date sorts sort the bounded FTS candidate window (D23 dropped the unused `jobs_sort_at_idx`). `added` uses the primary key. `relevance` remains the default. Search sits behind these query functions;
 vector/context search would be another implementation of the same query surface.
 
-## Cost (10 daily users, ~300k stored jobs)
+## Cost (v1: ~11.5k boards collected daily, ~635k open jobs)
 
 Workers Paid $5 + domain; D1 and R2 stay inside included allowances. No AI runs in the product (D15).
 
-### D1 rows read and written: duplicate groups (estimates)
+Every active board is due daily (D24): about 11.5k board-runs/day (345k/month), each a start call plus one sync
+call for an unchanged or 304 board. A no-change board costs 2 Worker requests and 10 D1 rows written including
+indexes (9 D1 statements for a full unchanged listing, 7 for a 304); changed runs add about 7 rows per changed
+posting and 9 per new posting. At paid overage rates (D24), modelled daily-schedule collection is about
+**$14.9/month before and $14.7/month after the D24 cuts** (11.5k boards/day, ~3 changed/new postings per board/day,
+2.7 GB D1): D1 writes $11.11/month, D1 reads ~$0.45 -> ~$0.21, D1 storage $2.02, Workers requests $0.26, R2 Class A
+~$0.93, Class B ~$0.08 — far inside included allowances in practice.
 
-Open rows about 487k (production read-only count, Oct 26, 2026; the count moves with syncs). Estimates. The method is
-the standing eval harness in `packages/db/eval` (`pnpm --filter @tallo/db eval`; `--prod` runs the same cases against
-production D1 read-only).
-
-| Work                                                                                               | Rows read                                                                     | Rows written                                     |
-| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------ |
-| Hourly regroup, quiet hour (`sources` scan, then `jobs_source_posting_idx` and `jobs_updated_idx`) | about 9k: the scan of 8,895 boards (measured), plus a few hundred window rows | 0                                                |
-| Hourly regroup, busy hour                                                                          | about 15k to 25k                                                              | rows whose `dup_of` changed                      |
-| Hourly regroup, before the stale branch fix (`jobs_dedupe_idx` walk, `sources` lookup per row)     | about 0.95M per pass, about 23M per day                                       | regroup only                                     |
-| Hourly window without `jobs_updated_idx` (full scan, estimate)                                     | about 0.5M per pass, about 12M per day                                        | regroup only                                     |
-| Finalize regroup, per daily sync (source's rows)                                                   | about 0.47M per day                                                           | 0 in steady state                                |
-| One-off backfill (`tallo dedupe`, id cursor)                                                       | about 0.47M                                                                   | about 0.94M (row and index entry)                |
-| One-off full regroup (`tallo dedupe`)                                                              | about 0.87M                                                                   | about 0.14M (about 68k rows, plus index entries) |
-
-The index `jobs_updated_idx` costs one index entry per row whose group can change (see Lifecycle) and saves roughly 12M reads
-per day (estimate). D1 writes are the scarcer allowance, so the index is cheap on writes too: writes scale with changed
-postings, not with the catalog. The one-off backfill is about 0.94M writes, roughly 2% of the monthly included writes.
-
-### Read cost of the hourly housekeeping (after migrations 0016 and 0017)
-
-| Work                                                                    | Before                                                                                                  | After                                                                                                           |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Hourly regroup window (`jobs_updated_idx`, canonicals, crossed sources) | 3 hourly passes read each changed row (3-hour look-back)                                                | About 1.5 passes per changed row: the window starts at the last pass (`regroup_state`) less 30 minutes          |
-| Hourly prune, `runs`                                                    | three full scans of `runs` per hour (the superseded ranking, the superseded select, the expired select) | one index seek on `runs_started_idx` for expired runs |
-
-The prune row is the one that grows: `runs` keeps every run for 30 days (about 9k a day, so about 270k rows at steady state),
-which made the old hourly prune about 3 × 270k reads per hour (estimate; about 78k per hour at the 26k rows measured on
-October 28, 2026). The current prune reads only expired rows through `runs_started_idx` and deletes at most 1,000 per
-hourly pass. The regroup row is about half of the window-driven reads, and the same cursor bounds the crossed-source
-band (sources that stopped listing), which was read three times too. The `sources` scan (8,894 boards) is still read each hour.
-Estimates from the query plans and row counts; re-check with `EXPLAIN QUERY PLAN` on production after the migrations.
-
-The hourly cursor is opaque (`i1:` plus JSON) and pages candidate rows, not distinct keys, in three phases: changed rows,
-duplicates of changed canonicals, then crossed stale sources. Each phase continues with an equality/tie seek plus a newer
-range (`updated_at = ? AND rowid > ?`, then `updated_at > ?`; for duplicates, `jobs_dup_of_idx` under each canonical; for
-stale sources, `jobs_source_posting_idx` under the next source). A row-value `(updated_at, id) > (...)` cursor is not used:
-SQLite filters it after reading every equal-timestamp row, which made small pages re-read the whole change window. Resuming
-an interrupted incremental pass keeps the original pass time, so the next pass still covers writes that landed while it ran.
-Full rebuilds keep plain dedupe-key cursors and never move the incremental checkpoint. No schema or index change is needed.
-
-### Write cost per posting (local harness, 100 postings)
-
-Scenario on SQLite (`testDb`): 100 postings are new, then re-applied unchanged, then re-applied with every title changed,
-then listed once (99 absent), then listed again (99 close), then purged 30 days later. The table is from a scratch run of
-that scenario; `packages/db/test/write-cost.test.ts` asserts each behavior it depends on. `testDb().writeCost` counts
-the way below (`writeCost(db)` in `testing.ts`). `rows` is every row SQLite changed,
-triggers included (`total_changes`). `index` is index entries written, as EXPLAIN says each statement opens them: it
-over-counts partial indexes (a partial index is written only for rows that match its WHERE). Production's rows_written
-also counts index entries; these numbers are relative, not D1 billing.
-
-| Work                              | Before (rows / index) | After (rows / index) | What changed                                                            |
-| --------------------------------- | --------------------- | -------------------- | ----------------------------------------------------------------------- |
-| New postings                      | 9.1 / 6.0             | 9.1 / 6.0            | Feed and company indexes replaced by `jd_hash` and closed indexes       |
-| Identical postings re-applied     | 11.3 / 6.0            | 0.02 / 0.02          | Unchanged postings are not rewritten; no FTS write                      |
-| Title changed                     | 11.1 / 6.0            | 11.3 / 6.0           | FTS rewrite stays (the title changed); dedupe key moves, updated_at too |
-| First absence (99 of 100 missing) | 1.0 / 4.0             | 1.0 / 0.02           | `absent_runs` only; no index, no updated_at                             |
-| Second absence (closes 99)        | 1.0 / 4.0             | 1.0 / 3.0            | Closing sets closed_at and updated_at (regroup input)                   |
-| Purge of 99 closed postings       | 3.4 / 5.9             | 3.0 / 5.9            | Reads change, see below; the index metric does not show the new entries |
-
-Per posting in production terms: an open new job writes the source/posting, dedupe, updated_at and `jd_hash` index entries
-(about 4 real entries), where it wrote 5 before (feed and company indexes are gone, and `jobs_sort_at_idx` was dropped
-in D23). A first absence writes no index entry.
-The purge is the cost that goes up: each purged row now also leaves a `jd_hash` entry and a `closed_at` entry
-(about 2 more index entries per purged row). In exchange, a purge pass no longer reads the whole table.
-
-### Purge reads (production, EXPLAIN QUERY PLAN, Oct 26, 2026)
-
-| Lookup                                        | Before (plan on production)                                     | After (local plan; re-check on production after migration 0014) |
-| --------------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------- |
-| Closed rows older than 30 days (`LIMIT 1000`) | `SCAN jobs` (508k rows read every hourly pass)                  | `SEARCH jobs USING INDEX jobs_closed_idx` (closed rows only)    |
-| Is a hash still referenced, one per hash      | `SCAN jobs` per hash (about 508k rows each)                     | one statement per 100 hashes, `SEARCH` via `jobs_jd_hash_idx`   |
-| Same, batched (100 hashes in one statement)   | `SCAN jobs` (about 508k rows per statement), not an improvement | seeks: about 100 index entries plus the matching rows           |
-
-Batching alone does not help: the batched statement still scans `jobs` on the current schema. The index is what makes
-the lookup cheap. Both new indexes are kept because the alternative is a table scan on every hourly pass that purges
-anything (about 12M rows read per day), while the index costs one write per new description and per purged row.
+D1 writes are the scarcer allowance. A sustained day above ~1.6M rows written (50M/month included) means a bulk
+re-map (a platform `version` bump), a purge/GC catch-up, or a stuck retry loop; check `wrangler d1 info` and
+`tallo maintenance status` (runbook). New job rows write ~4 real index entries (D23 dropped unused
+`jobs_sort_at_idx`); unchanged postings are not rewritten. Raw packs are not written. Descriptions are gzip in R2
+(`jd/<sha256>`); the status snapshot refreshes every 4 hours and the catalog recount weekly. Public search and
+collection bounds are above and in `packages/contracts` (`SEARCH_RESULT_CAP`, `FTS_WINDOW`, `DATE_SORT_WINDOW`).
+The AWS daily canary stays within the AWS free tier (measured 2026-12-24 via the Free Tier API, expected $0/month;
+check `aws freetier get-free-tier-usage`, not Cost Explorer, which charges per call).
