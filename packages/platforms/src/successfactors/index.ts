@@ -71,12 +71,51 @@ function parseJobPage(html: string, origin: string): JsonObject {
   };
 }
 
-/** The date the page states ("Thu Oct 29 07:00:00 UTC 2026") as an ISO instant; undefined when it is not one. */
+const MONTHS: Record<string, number> = {
+  Jan: 1,
+  Feb: 2,
+  Mar: 3,
+  Apr: 4,
+  May: 5,
+  Jun: 6,
+  Jul: 7,
+  Aug: 8,
+  Sep: 9,
+  Oct: 10,
+  Nov: 11,
+  Dec: 12,
+};
+
+const WEEKDAY = "(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)";
+const DATE_POSTED = new RegExp(
+  `^${WEEKDAY} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\\d{1,2}) (\\d{2}):(\\d{2}):(\\d{2}) UTC (\\d{4})$`,
+);
+
+/**
+ * The date the page states ("Thu Oct 29 07:00:00 UTC 2026") in that exact format, as an ISO instant;
+ * undefined when it is not that calendar date/time.
+ */
 function isoDate(value: unknown): string | undefined {
-  const text = str(value);
-  if (!text) return undefined;
-  const time = Date.parse(text);
-  return Number.isNaN(time) ? undefined : new Date(time).toISOString();
+  const match = DATE_POSTED.exec(str(value) ?? "");
+  if (!match) return undefined;
+  const month = MONTHS[match[1]!]!;
+  const [day, hour, minute, second, year] = [
+    Number(match[2]),
+    Number(match[3]),
+    Number(match[4]),
+    Number(match[5]),
+    Number(match[6]),
+  ];
+  if (hour > 23 || minute > 59 || second > 59) return undefined;
+  const ms = Date.UTC(year, month - 1, day, hour, minute, second);
+  const parsed = new Date(ms);
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  )
+    return undefined;
+  return parsed.toISOString();
 }
 
 /** The postings a sitemap or feed lists for `host`, with the page url the site gave. */
@@ -94,7 +133,7 @@ export const requestHosts = (source: SourceConfig): string[] => [source.key];
 
 export const successfactors: Platform = {
   id: "successfactors",
-  version: 1,
+  version: 2,
   hosts: HOSTS,
   validate(source) {
     if (!HOSTS.includes(source.key))

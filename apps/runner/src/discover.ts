@@ -57,14 +57,6 @@ export function boardOfUrl(raw: string): Board | undefined {
   return undefined;
 }
 
-/** Display name stand-in: the slug in words. Review it: the name users recognize wins. */
-const nameOf = (key: string) =>
-  key
-    .replace(/^-+/, "")
-    .split(/[-_]+/)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
-
 /** A platform's own demo or sandbox tenant publishes test postings as if they were jobs nobody can apply to. */
 export const SANDBOX_KEY = /(^|[-_/])(example|examples|sandbox|demo|demos|testing|test)([-_/]|$)/i;
 
@@ -79,8 +71,10 @@ export interface Discovery {
 }
 
 /**
- * Turn a list of careers URLs into verified, not-yet-configured boards. Nothing is written here and
- * every board (up to `concurrency` at a time) is dry-run through `verifySource` (the same check as `tallo verify`).
+ * Turn a list of careers URLs into verified, not-yet-configured boards. Each line is `URL<TAB>Company`,
+ * where the company is the reviewed display name people recognize; a slug is never turned into a company
+ * name. Nothing is written here and every board (up to `concurrency` at a time) is dry-run through
+ * `verifySource` (the same check as `tallo verify`).
  */
 export async function discover(
   urls: string[],
@@ -98,7 +92,12 @@ export async function discover(
     { accepted?: SourceConfig; rejected?: Discovery["rejected"][0] }
   >();
   let n = 0;
-  for (const url of urls.map((u) => u.trim()).filter(Boolean)) {
+  for (const rawLine of urls) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const tab = line.indexOf("\t");
+    const url = (tab >= 0 ? line.slice(0, tab) : line).trim();
+    const company = (tab >= 0 ? line.slice(tab + 1) : "").trim();
     const board = boardOfUrl(url);
     if (!board) {
       out.unrecognized.push(url);
@@ -111,12 +110,18 @@ export async function discover(
       out.known++;
       continue;
     }
-    const source: SourceConfig = { id, ...board, company: nameOf(board.key) };
     const slot = n++;
     if (SANDBOX_KEY.test(board.key)) {
       results.set(slot, { rejected: { id, reason: "demo or sandbox board" } });
       continue;
     }
+    if (!company) {
+      results.set(slot, {
+        rejected: { id, reason: "company name not given (add it after a tab)" },
+      });
+      continue;
+    }
+    const source: SourceConfig = { id, ...board, company };
     void queue.add(async () => {
       try {
         platformFor(source).validate(source);

@@ -109,6 +109,7 @@ describe("meta", () => {
             featured_jobs: featured,
           },
         },
+        extensions: { is_final: true },
       }),
     );
     const { items, result } = await drain(meta.list(scoped, ctx));
@@ -202,9 +203,10 @@ describe("meta", () => {
     await expect(drain(meta.list(src, ctx))).rejects.toBeInstanceOf(SchemaError);
   });
 
-  it("accepts an authoritatively empty board and flags a possible result cap", async () => {
+  it("accepts an authoritatively empty board and requires extensions.is_final for completeness", async () => {
     const empty = {
       data: { job_search_with_featured_jobs_v2: { all_jobs: [], featured_jobs: [] } },
+      extensions: { is_final: true },
     };
     const first = metaCtx(recorded(empty));
     expect(await drain(meta.list(src, first.ctx))).toEqual({
@@ -212,7 +214,15 @@ describe("meta", () => {
       result: { complete: true, emptyIsAuthoritative: true },
     });
 
-    const capped = {
+    const missingFlag = {
+      data: { job_search_with_featured_jobs_v2: { all_jobs: [], featured_jobs: [] } },
+    };
+    const second = metaCtx(recorded(missingFlag));
+    const { result } = await drain(meta.list(src, second.ctx));
+    expect(result.complete).toBe(false);
+    expect(second.issues.map((issue) => issue.code)).toEqual(["pagination"]);
+
+    const roundCount = {
       data: {
         job_search_with_featured_jobs_v2: {
           all_jobs: Array.from({ length: 1000 }, (_, index) => ({
@@ -225,11 +235,10 @@ describe("meta", () => {
           featured_jobs: [],
         },
       },
+      extensions: { is_final: true },
     };
-    const second = metaCtx(recorded(capped));
-    const { result } = await drain(meta.list(src, second.ctx));
-    expect(result.complete).toBe(false);
-    expect(second.issues.map((issue) => issue.code)).toEqual(["pagination"]);
+    const third = metaCtx(recorded(roundCount));
+    expect((await drain(meta.list(src, third.ctx))).result.complete).toBe(true);
   });
 
   it("maps the job page's JSON-LD and preloaded structured detail", async () => {
@@ -263,10 +272,7 @@ describe("meta", () => {
     expect(job.locations.filter((place) => place.primary)).toHaveLength(1);
     expect(job.compensation).toEqual([
       {
-        min: 183997,
-        max: 257000,
-        currency: "USD",
-        interval: "year",
+        interval: "unknown",
         component: "base",
         region: "US",
         text: "$183,997/year - $257,000/year",

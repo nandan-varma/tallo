@@ -20,13 +20,15 @@ describe("gunzip limit", () => {
 });
 
 describe("htmlToText", () => {
-  it("handles escaped Greenhouse HTML, lists and entities", () => {
-    const text = htmlToText(
-      "&lt;p&gt;Hi &amp;amp; welcome&lt;/p&gt;&lt;ul&gt;&lt;li&gt;One&lt;/li&gt;&lt;li&gt;Two&lt;/li&gt;&lt;/ul&gt;",
-    );
+  it("handles escaped Greenhouse HTML only when the source option says so", () => {
+    const input =
+      "&lt;p&gt;Hi &amp;amp; welcome&lt;/p&gt;&lt;ul&gt;&lt;li&gt;One&lt;/li&gt;&lt;li&gt;Two&lt;/li&gt;&lt;/ul&gt;";
+    const text = htmlToText(input, { decodeEntities: true });
     expect(text).toContain("Hi & welcome");
     expect(text).toMatch(/- One\n- Two/);
     expect(text).not.toContain("<");
+    // Without the explicit option the escaped markup is not decoded into elements.
+    expect(htmlToText(input)).not.toBe(text);
   });
   it("drops scripts and link targets", () => {
     expect(
@@ -94,6 +96,16 @@ describe("prepareJob", () => {
     experience: [],
     extras: {},
   };
+  it("parses only explicit ISO dates and rejects impossible calendar dates", async () => {
+    const bad = await prepareJob({ ...job, postedAt: "2026-02-30" }, source, "a".repeat(64));
+    expect(bad.facts.postedAt).toBeNull();
+    const good = await prepareJob(
+      { ...job, postedAt: "2026-11-19T01:04:59.000+0000" },
+      source,
+      "a".repeat(64),
+    );
+    expect(good.facts.postedAt).toBe(Math.floor(Date.UTC(2026, 10, 19, 1, 4, 59) / 1000));
+  });
   it("keeps oversized source locations in facts while bounding indexed display fields", async () => {
     // Ashby alan supplied a list of cities as addressLocality. Greenhouse
     // bestversionmedia supplied sales prose as location.name.

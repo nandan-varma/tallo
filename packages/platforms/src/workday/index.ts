@@ -196,7 +196,7 @@ async function* slice(
 
 export const workday: Platform = {
   id: "workday",
-  version: 4,
+  version: 5,
   hosts: ["*.myworkdayjobs.com"],
   validate: (source) => void parts(source),
 
@@ -256,7 +256,7 @@ export const workday: Platform = {
         ...extra,
       ]),
       employmentType: str(info.timeType),
-      requisitionId: str(info.jobReqId) ?? str(arr(l.bulletFields)[0]),
+      requisitionId: str(info.jobReqId),
       postedAt: str(info.startDate),
       expiresAt: str(info.endDate),
       compensation: [],

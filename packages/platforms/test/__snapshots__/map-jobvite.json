@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "jobs": [
+    {
+      "postingId": "o3J1Afw7",
+      "title": "Channel Account Manager",
+      "url": "http://app.jobvite.com/CompanyJobs/Job.aspx?c=qXJ9Vfwu&j=o3J1Afw7",
+      "applyUrl": "http://app.jobvite.com/CompanyJobs/Careers.aspx?c=qXJ9Vfwu&j=o3J1Afw7&k=Apply",
+      "description": "Channel Account Manager\n\nShape the Future of Cybersecurity at Forescout",
+      "locations": [
+        {
+          "primary": true,
+          "text": "Sydney, Australia"
+        }
+      ],
+      "department": "Sales-Channel - APJ - 4600501",
+      "employmentType": "Regular",
+      "requisitionId": "6650",
+      "postedAt": "2026-11-01",
+      "compensation": [],
+      "experience": [],
+      "extras": {
+        "region": "APJ",
+        "category": "Sales",
+        "externalJobPostingId": "o3J1Afw7-CCMuVfwx"
+      }
+    }
+  ]
+}

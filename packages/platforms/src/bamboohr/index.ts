@@ -11,7 +11,7 @@ const KEY = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 
 export const bamboohr: Platform = {
   id: "bamboohr",
-  version: 1,
+  version: 2,
   hosts: ["*.bamboohr.com"],
   validate: (source) => requireKey(source, KEY),
 
@@ -60,17 +60,21 @@ export const bamboohr: Platform = {
       title: str(j("jobOpeningName")) ?? "",
       url: str(j("jobOpeningShareUrl")),
       description: describe(j("description")),
-      locations: locations([
-        {
-          text: place || (remote ? "Remote" : undefined),
-          hints: {
-            city,
-            region,
-            country,
-            remote: remote || undefined,
-          },
-        },
-      ]),
+      locations: locations(
+        place
+          ? [
+              {
+                text: place,
+                hints: {
+                  city,
+                  region,
+                  country,
+                  remote: remote || undefined,
+                },
+              },
+            ]
+          : [],
+      ),
       workMode: remote ? "remote" : undefined,
       department: str(j("departmentLabel")),
       employmentType: str(j("employmentStatusLabel")),

@@ -172,9 +172,11 @@ describe("icims", () => {
       postedAt: "2026-11-19T05:00:00.000Z",
       expiresAt: "2027-11-19T05:00:00.000Z",
     });
-    // The portal states "US-PA"; the placeholder city "UNAVAILABLE" is not a place.
-    expect(job.locations[0]).toMatchObject({ text: "US-PA", region: "PA", countryCode: "US" });
+    // The JSON-LD address states PA, US; the card's placeholder text is only a fallback when no address is present.
+    expect(job.locations[0]).toMatchObject({ text: "PA, US", region: "PA", countryCode: "US" });
     expect(job.locations[0]?.city).toBeUndefined();
+    expect(job.employmentType).toBe("OTHER");
+    expect(job.requisitionId).toBe("2026-3771");
     expect(job.description).toContain("Dynamic Energy Solutions");
     expect(job.compensation).toEqual([]);
     expect(job.extras).toMatchObject({ occupationalCategory: "Accounting" });

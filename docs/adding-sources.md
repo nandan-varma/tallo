@@ -22,14 +22,14 @@ pnpm --filter @tallo/runner tallo discover urls.txt          # report only
 pnpm --filter @tallo/runner tallo discover urls.txt --write  # add the clean boards to sources/<platform>.json
 ```
 
-`urls.txt` holds one careers or job URL per line (`-` reads stdin). Public places that list real apply links:
+`urls.txt` holds one careers or job URL per line followed by a tab and the company's display name (`https://jobs.gem.com/acme/jobs/1<TAB>Acme Corp`; `-` reads stdin); a board without an explicit company is rejected before any request, and no company name is derived from the slug. Public places that list real apply links:
 internship and new-grad trackers on GitHub (`gh search code <host>`), vendor customer pages, search results
 for `site:<ats host>`. The command maps each URL to `platform:key` (shapes in `apps/runner/src/discover.ts`),
 skips configured boards and duplicates, dry-runs each new board with the same check as `tallo verify`, and
 accepts a board only if it lists postings with no issues or warnings. It prints accepted ids, rejects with the
 reason, URLs it did not recognise and the count already configured. A board whose host is not covered by a shape
-is added by hand (see below). The company name is the slug in words: fix it to the name people use before
-committing. Boards verify four at a time (`-c, --concurrency <n>`); one shared host limiter keeps each
+is added by hand (see below). The company name is the reviewed name people use, supplied explicitly after the tab;
+it is never generated from the board key. Boards verify four at a time (`-c, --concurrency <n>`); one shared host limiter keeps each
 platform's per-host limits whatever the concurrency. New platforms are a separate task (`docs/adding-a-platform.md`).
 
 ## For an exploration agent (given a list of careers URLs)

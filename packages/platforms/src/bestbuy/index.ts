@@ -1,4 +1,11 @@
-import type { Json, Money, Platform, RawPosting, SourceConfig } from "@tallo/contracts";
+import type {
+  Json,
+  Money,
+  PayInterval,
+  Platform,
+  RawPosting,
+  SourceConfig,
+} from "@tallo/contracts";
 import { arr, obj, str } from "@tallo/contracts";
 import {
   captureGroups,
@@ -72,9 +79,29 @@ function* sitemapPostings(xml: string): Generator<RawPosting> {
   }
 }
 
+/** The source's own `pay_range` label suffix ("$16 - $20.8 /hr"), exact vocabulary only. */
+const PAY_INTERVALS: Readonly<Record<string, PayInterval>> = {
+  hr: "hour",
+};
+
+function payInterval(range: unknown): PayInterval {
+  const text = str(range);
+  if (!text) return "unknown";
+  const slash = text.lastIndexOf("/");
+  if (slash < 0) return "unknown";
+  return (
+    PAY_INTERVALS[
+      text
+        .slice(slash + 1)
+        .trim()
+        .toLowerCase()
+    ] ?? "unknown"
+  );
+}
+
 export const bestbuy: Platform = {
   id: "bestbuy",
-  version: 1,
+  version: 2,
   hosts: HOSTS,
   validate(source) {
     if (source.key !== HOST) throw new Error(`Best Buy source key must be ${HOST}: ${source.key}`);
@@ -119,7 +146,7 @@ export const bestbuy: Platform = {
               ...(max > 0 ? { max } : {}),
               currency: stated(job("pay_currency")),
               // The source states the interval only inside its range label ("$16 - $20.8 /hr").
-              interval: /\/\s*hr\s*$/.test(str(job("pay_range")) ?? "") ? "hour" : "unknown",
+              interval: payInterval(job("pay_range")),
               component: "base" as const,
             },
           ]

@@ -107,6 +107,7 @@ const meta: Board = {
         kind: "list",
         body: JSON.stringify({
           data: { job_search_with_featured_jobs_v2: { all_jobs: [first], featured_jobs: [] } },
+          extensions: { is_final: true },
         }),
       };
     }

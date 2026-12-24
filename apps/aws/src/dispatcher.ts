@@ -64,7 +64,7 @@ export async function runDispatch(runtime: DispatcherRuntime): Promise<DispatchS
     .sort(
       (a, b) =>
         (a.nextDueAt ?? 0) - (b.nextDueAt ?? 0) ||
-        String(a.lastCompleteRunAt ?? 0).localeCompare(String(b.lastCompleteRunAt ?? 0)) ||
+        (a.lastCompleteRunAt ?? 0) - (b.lastCompleteRunAt ?? 0) ||
         a.id.localeCompare(b.id),
     );
 

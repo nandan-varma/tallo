@@ -30,6 +30,14 @@ describe("bamboohr", () => {
     expect(job.title).toBeTruthy();
     expect(job.description).toBe("");
   });
+  it("never invents a Remote location text when the source states no place", () => {
+    const job = bamboohr.map(
+      { id: "1", listing: { jobOpeningName: "Remote Role", isRemote: true }, detail: undefined },
+      src,
+    );
+    expect(job.workMode).toBe("remote");
+    expect(job.locations).toEqual([]);
+  });
   it("treats a posting the API no longer has (404) as gone, and other failures as failures", async () => {
     const failing = (status: number): CollectContext => ({
       http: {

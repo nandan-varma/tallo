@@ -1,6 +1,6 @@
-import type { Json, JsonObject, Platform, RawPosting } from "@tallo/contracts";
+import type { Json, JsonObject, Platform, RawPosting, WorkMode } from "@tallo/contracts";
 import { arr, isObject, num, obj, str } from "@tallo/contracts";
-import { describe, locations, lookup, SchemaError, workModeOf } from "../kit.ts";
+import { COMMON_WORK_MODES, describe, locations, lookup, SchemaError, workModeOf } from "../kit.ts";
 
 /**
  * IBM's careers search (the index behind ibm.com/careers/search). One POST returns up to 100 complete
@@ -94,9 +94,14 @@ const dateOf = (value: unknown): string | undefined => {
   return text !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : undefined;
 };
 
+/** IBM's `field_keyword_17` work-mode values. */
+export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
+  ...COMMON_WORK_MODES,
+};
+
 export const ibm: Platform = {
   id: "ibm",
-  version: 1,
+  version: 2,
   hosts: ["www-api.ibm.com"],
   validate(source) {
     if (source.key !== "ibm") throw new Error(`IBM source key must be ibm: ${source.key}`);
@@ -194,6 +199,7 @@ export const ibm: Platform = {
     put("legalEntity", str(j("field_keyword_20")));
     put("language", str(j("language")));
     put("indexedDate", dateOf(j("dcdate")));
+    put("workplaceType", str(j("field_keyword_17")));
     if (skills.length > 0) put("skills", skills);
     return {
       postingId,
@@ -211,9 +217,8 @@ export const ibm: Platform = {
           },
         },
       ]),
-      workMode: workModeOf(j("field_keyword_17")),
+      workMode: workModeOf(j("field_keyword_17"), WORK_MODES),
       department: str(j("field_keyword_08")),
-      requisitionId: postingId,
       compensation: [],
       experience: [],
       extras,

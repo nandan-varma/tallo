@@ -44,7 +44,7 @@ function parseFeed(xml: string): JsonObject[] {
   return items as JsonObject[];
 }
 
-const WORK_MODES: Record<string, WorkMode> = {
+export const WORK_MODES: Record<string, WorkMode> = {
   fully: "remote",
   hybrid: "hybrid",
   onsite: "onsite",
@@ -52,7 +52,7 @@ const WORK_MODES: Record<string, WorkMode> = {
 
 export const teamtailor: Platform = {
   id: "teamtailor",
-  version: 1,
+  version: 2,
   hosts: ["*.teamtailor.com"],
   validate: (source) => requireKey(source, /^[a-z0-9][a-z0-9-]*(?:\.na)?$/i),
 
@@ -123,8 +123,51 @@ export const teamtailor: Platform = {
   },
 };
 
-/** RFC 822 date (`Mon, 16 Nov 2026 10:25:07 +0100`) to ISO; undefined when it does not parse. */
+const MONTHS: Record<string, number> = {
+  Jan: 1,
+  Feb: 2,
+  Mar: 3,
+  Apr: 4,
+  May: 5,
+  Jun: 6,
+  Jul: 7,
+  Aug: 8,
+  Sep: 9,
+  Oct: 10,
+  Nov: 11,
+  Dec: 12,
+};
+
+const RFC822 =
+  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4}) (\d{2}):(\d{2}):(\d{2}) ([+-])(\d{2})(\d{2})$/;
+
+/**
+ * RFC 822 date (`Mon, 16 Nov 2026 10:25:07 +0100`) in that exact format to ISO; undefined when it is not
+ * that calendar date/time or the offset is invalid.
+ */
 function rfc822(value: string | undefined): string | undefined {
-  const ms = value ? Date.parse(value) : Number.NaN;
-  return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
+  const match = RFC822.exec(value ?? "");
+  if (!match) return undefined;
+  const [day, month, year, hour, minute, second, sign, offHour, offMinute] = [
+    Number(match[1]),
+    MONTHS[match[2]!]!,
+    Number(match[3]),
+    Number(match[4]),
+    Number(match[5]),
+    Number(match[6]),
+    match[7],
+    Number(match[8]),
+    Number(match[9]),
+  ];
+  if (hour > 23 || minute > 59 || second > 59 || offHour > 23 || offMinute > 59) return undefined;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  )
+    return undefined;
+  const offsetMs = (sign === "-" ? -1 : 1) * (offHour * 60 + offMinute) * 60_000;
+  const ms = date.valueOf() + ((hour * 60 + minute) * 60 + second) * 1000 - offsetMs;
+  return new Date(ms).toISOString();
 }

@@ -1,6 +1,14 @@
-import type { Money, PayInterval, Platform, SourceConfig } from "@tallo/contracts";
+import type { Money, PayInterval, Platform, SourceConfig, WorkMode } from "@tallo/contracts";
 import { arr, id, num, obj, str } from "@tallo/contracts";
-import { describe, isoFromMs, locations, requireKey, rows, workModeOf } from "../kit.ts";
+import {
+  COMMON_WORK_MODES,
+  describe,
+  isoFromMs,
+  locations,
+  requireKey,
+  rows,
+  workModeOf,
+} from "../kit.ts";
 
 const HOST = "api.lever.co";
 const EU_HOST = "api.eu.lever.co";
@@ -16,9 +24,14 @@ const INTERVALS: Record<string, PayInterval> = {
   "one-time": "once",
 };
 
+/** Lever's `workplaceType` values. */
+export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
+  ...COMMON_WORK_MODES,
+};
+
 export const lever: Platform = {
   id: "lever",
-  version: 3,
+  version: 4,
   hosts: ["api.lever.co", "api.eu.lever.co"],
   validate: (source) => requireKey(source),
 
@@ -68,7 +81,7 @@ export const lever: Platform = {
       locations: locations(
         placeTexts.map((text, index) => ({ text, hints: index === 0 ? { countryCode } : {} })),
       ),
-      workMode: workModeOf(j.workplaceType),
+      workMode: workModeOf(j.workplaceType, WORK_MODES),
       department: str(categories.department),
       team: str(categories.team),
       employmentType: str(categories.commitment),
@@ -80,6 +93,7 @@ export const lever: Platform = {
           ? { salaryDescription: str(j.salaryDescriptionPlain) }
           : {}),
         ...(str(categories.level) ? { level: str(categories.level) } : {}),
+        ...(str(j.workplaceType) ? { workplaceType: str(j.workplaceType) } : {}),
       },
     };
   },

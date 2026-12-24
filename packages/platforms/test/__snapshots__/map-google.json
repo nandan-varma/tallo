@@ -1,0 +1,27 @@
+{
+  "version": 3,
+  "jobs": [
+    {
+      "postingId": "78511373281043142",
+      "title": "Staff Machine Learning Engineer, YouTube Live Discovery",
+      "url": "https://www.google.com/about/careers/applications/jobs/results/78511373281043142",
+      "applyUrl": "https://www.google.com/about/careers/applications/signin?jobId=CiUAL2FckePKBntuVSdqLeZ4EUauSz6WOlRd7LIjkSvq0aY7xh5YEjsA9yzvgivgwlIAEcK5sAlAD7od_FSq2eMik9x96usP7tw-275WomMKjjk7WwLX5PVrxsU1DErWGP6bGg%3D%3D_V2&loc=US&title=Staff+Machine+Learning+Engineer",
+      "description": "Google's software engineers develop the next-generation technologies that change how billions of users connect, explore, and interact with information and one another. Our products need to handle information at massive scale, and extend well beyond web search. We're looking for engineers who bring fresh ideas from all areas, including information retrieval, distributed computing, large-scale system design, networking and data storage, security, artificial intelligence, natural language processing, UI design and mobile; the list goes on and is growing every day. As a software engineer, you will work on a specific project critical to Google’s needs with opportunities to switch teams and projects as you and our fast-paced business grow and evolve. We need our engineers to be versatile, display leadership qualities and be enthusiastic to take on new problems across the full-stack as we continue to push technology forward.\n\nAs a (TL) Technical Lead, you will work on improving Machine Learning (ML) algorithms and end-to-end solutions to empower live recommendations and grow live ecosystems responsibly. You will set up growth metrics and goals, conduct analysis and research to identify growth areas, and lead a team of engineers to iterate experiments toward launch.\n\nAdditionally, you will communicate across YouTube engineering teams and leads, to align with the design direction and future plans of your projects. In this position, you will work with YouTube Discovery teams (e.g., Home, Shorts, WatchNext, Notifications, Living Room), Live Infrastructure, and Live Experience teams, and collaborate with Google DeepMind, YouTube Knowledge, and YouTube Trust and Safety (TnS) teams.\n\nAt YouTube, we believe that everyone deserves to have a voice, and that the world is a better place when we listen, share, and build community through our stories. We work together to give everyone the power to share their story, explore what they love, and connect with one another in the process. Working at the intersection of cutting-edge technology and boundless creativity, we move at the speed of culture with a shared goal to show people the world. We explore new ideas, solve real problems, and have fun — and we do it all together.\n\nIndividual pay is determined by factors including job-related skills, experience, and relevant education or training.\n\nUS: $207000 - $300000 (USD) + 20% bonus target + equity + benefits\n\nLearn more about benefits at Google.\n- Lead the technical goal and architecture for YouTube Live discovery and recommendation ML systems.\n- Develop state-of-the-art deep learning models to improve real-time engagement and viewer retention on live streams.\n- Scale high-throughput, low-latency machine learning pipelines to handle massive real-time streaming data concurrent traffic.\n- Mentor junior and senior engineers, fostering technical growth and engineering excellence across the ML organization.\n- Design ranking, retrieval, and candidate generation algorithms tailored for live and real-time content.\n\nMinimum qualifications:\n\n- Bachelor's degree or equivalent practical experience.\n- 8 years of experience designing, building, and operating large-scale distributed systems, with a focus on scalability, fault tolerance, and reliability.\n- Experience developing recommender/ranking/prediction systems for personalized content delivery.\n- Experience in building and architecting ML systems and infrastructure (e.g., for model training, evaluation, deployment, serving).\n- Experience working with consumer-facing video, audio or streaming platforms.\n\nPreferred qualifications:\n\n- Experience in building and deploying recommendation systems models (retrieval, prediction, ranking, personalization, search quality, embedding) in production.\n- Experience in distributed Machine Learning and Machine Learning infrastructure, distributed systems and with Machine Learning algorithms at scale.\n- Experience in designing, building, and operating large-scale distributed systems, with a focus on scalability, fault tolerance, and reliability.\n- Experience in Machine Learning model development and deployment frameworks (e.g., PyTorch, Tensorflow, Jax, Ray), AI accelerators (e.g., TPUs, GPUs), model architectures (e.g., encoders, decoders, transformers), or APIs.\n- Experience in search and information retrieval.",
+      "locations": [
+        {
+          "city": "Mountain View",
+          "region": "CA",
+          "countryCode": "US",
+          "primary": true,
+          "text": "Mountain View, CA, USA"
+        }
+      ],
+      "compensation": [],
+      "experience": [],
+      "extras": {
+        "company": "YouTube",
+        "locale": "en-US"
+      }
+    }
+  ]
+}

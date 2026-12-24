@@ -6,10 +6,13 @@ const HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"].map((selector) => ({
   options: { uppercase: false },
 }));
 
-/** Plain text from HTML, or from entity-escaped HTML as Greenhouse serves it. */
-export function htmlToText(input: string): string {
-  const escaped = !/<[a-z!/]/i.test(input) && /&lt;/i.test(input);
-  return convert(escaped ? decodeHTML(input) : input, {
+/**
+ * Plain text from HTML. `decodeEntities` is for sources that serve HTML escaped once as text
+ * (Greenhouse's JSON `content`); it is explicit per source, never sniffed from the value.
+ */
+export function htmlToText(input: string, options: { decodeEntities?: boolean } = {}): string {
+  const source = options.decodeEntities ? decodeHTML(input) : input;
+  return convert(source, {
     wordwrap: false,
     selectors: [
       { selector: "a", options: { ignoreHref: true } },

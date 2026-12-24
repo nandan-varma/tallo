@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "jobs": [
+    {
+      "postingId": "cfbf9ee6-527a-4579-8f6d-88083859f5a4",
+      "title": "Inside Sales Representative",
+      "url": "https://jobs.dustin.com/jobs/8770427-inside-sales-representative",
+      "description": "Wil jij het verschil maken voor klanten én collega's in een dynamische internationale omgeving, waar je complexe orders coördineert, dagelijks schakelt met verschillende afdelingen en samen met een betrokken team zorgt voor een vlekkeloze klantbeleving van bestelling tot levering?\n\nDit maakt de positie als Inside Sales Representative uniek\n\n- Je krijgt de vrijheid om je eigen brancheteam te behere",
+      "locations": [
+        {
+          "city": "Nijmegen",
+          "country": "Netherlands",
+          "primary": true,
+          "text": "Nijmegen, Netherlands",
+          "countryCode": "NL"
+        }
+      ],
+      "workMode": "hybrid",
+      "department": "Operations",
+      "postedAt": "2026-11-19T15:19:27.000Z",
+      "compensation": [],
+      "experience": [],
+      "extras": {
+        "role": "Order executive"
+      }
+    }
+  ]
+}

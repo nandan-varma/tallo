@@ -1,0 +1,32 @@
+{
+  "version": 2,
+  "jobs": [
+    {
+      "postingId": "48",
+      "title": "Offshore Cook",
+      "url": "https://cardinal.bamboohr.com/careers/48",
+      "description": "Are you interested in working offshore? We have new exciting opportunities for remote chefs. MAKE MORE MONEY AND GET MORE TIME OFF!\n\nWe are looking for talented individuals who love to set themselves apart from the crowd. Our chefs and cooks work various offshore hitch schedules including 28 days on with 14 off, or 14 days on with 7 off, depending on customer needs. Workers with the right attitude and skills can work up to Chef Manager or Camp Boss quickly and get even more time off and higher pay!\n\nPREFERRED\n\n- Food Handlers Certification\n- Great Attitude\n- Trainable\n- Safety first mindset\n- Willing to travel\n- TWIC\n- Rig Pass\n- Team player\n\nAssistance is available for obtaining needed certifications and training. If you're ready to take the next step in your life and career, apply online and we'll reach out soon!\n\nPlease fill out all requested information in the application so that we can review your prior experience.",
+      "locations": [
+        {
+          "city": "Alvin",
+          "region": "Texas",
+          "country": "United States",
+          "primary": true,
+          "text": "Alvin, Texas, United States",
+          "countryCode": "US"
+        }
+      ],
+      "department": "Culinary Offshore",
+      "employmentType": "4 Week On 2 Week Off Hitch",
+      "postedAt": "2025-06-27",
+      "compensation": [],
+      "experience": [],
+      "extras": {
+        "locationType": "1",
+        "compensationText": "$14.50 and up DOE",
+        "experienceLevel": "Experienced",
+        "status": "Open"
+      }
+    }
+  ]
+}

@@ -1,6 +1,7 @@
-import type { JobLocation, Json, Money, PayInterval, Platform } from "@tallo/contracts";
+import type { JobLocation, Json, Money, PayInterval, Platform, WorkMode } from "@tallo/contracts";
 import { arr, id, num, obj, str } from "@tallo/contracts";
 import {
+  COMMON_WORK_MODES,
   conditional,
   describe,
   locations,
@@ -13,9 +14,14 @@ import {
 const COMPONENT: Record<string, Money["component"]> = {
   Salary: "base",
   Bonus: "bonus",
-  Commission: "bonus",
+  Commission: "unknown",
   EquityPercentage: "equity",
   EquityCashValue: "equity",
+};
+
+/** Ashby's `workplaceType` values. */
+export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
+  ...COMMON_WORK_MODES,
 };
 
 /** "1 YEAR" | "1 HOUR" | "NONE" */
@@ -65,7 +71,7 @@ const place = (
 
 export const ashby: Platform = {
   id: "ashby",
-  version: 2,
+  version: 3,
   hosts: ["api.ashbyhq.com"],
   validate: (source) => requireKey(source),
 
@@ -95,7 +101,8 @@ export const ashby: Platform = {
       applyUrl: str(j.applyUrl),
       description: describe(j.descriptionHtml) || str(j.descriptionPlain) || "",
       locations: locations([place(j.location, j.address), ...secondary]),
-      workMode: workModeOf(j.workplaceType) ?? (j.isRemote === true ? "remote" : undefined),
+      workMode:
+        workModeOf(j.workplaceType, WORK_MODES) ?? (j.isRemote === true ? "remote" : undefined),
       department: str(j.department),
       team: str(j.team),
       employmentType: str(j.employmentType),
@@ -107,6 +114,7 @@ export const ashby: Platform = {
           ? { compensationSummary: str(comp.compensationTierSummary) }
           : {}),
         ...(j.shouldDisplayCompensationOnJobPostings === false ? { compensationHidden: true } : {}),
+        ...(str(j.workplaceType) ? { workplaceType: str(j.workplaceType) } : {}),
       },
     };
   },

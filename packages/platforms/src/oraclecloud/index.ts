@@ -4,9 +4,19 @@ import type {
   Platform,
   RawPosting,
   SourceConfig,
+  WorkMode,
 } from "@tallo/contracts";
 import { arr, id, num, obj, str } from "@tallo/contracts";
-import { definedOnly, describe, locations, lookup, rows, SchemaError, workModeOf } from "../kit.ts";
+import {
+  COMMON_WORK_MODES,
+  definedOnly,
+  describe,
+  locations,
+  lookup,
+  rows,
+  SchemaError,
+  workModeOf,
+} from "../kit.ts";
 
 /** The finder clamps any larger `limit` to 200 rows (checked live with 500), so a short page is always a real gap. */
 const PAGE = 200;
@@ -30,6 +40,24 @@ const FILTERS = [
 ] as const;
 /** A siteNumber no board uses. Oracle answers it with the host's default site, which is what exposes a typo. */
 const NO_SUCH_SITE = "CX_TALLO_NO_SUCH_SITE";
+
+/** Oracle's `WorkplaceType` values, exactly as stated. */
+export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
+  ...COMMON_WORK_MODES,
+};
+
+/** A real calendar date in `YYYY-MM-DD` form. */
+function validDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day
+  );
+}
 
 const keyParts = (source: SourceConfig): { host: string; partition?: string } => {
   const slash = source.key.indexOf("/");
@@ -101,7 +129,7 @@ async function assertNotHostDefault(
 
 export const oraclecloud: Platform = {
   id: "oraclecloud",
-  version: 3,
+  version: 4,
   hosts: [
     "*.fa.oraclecloud.com",
     ...["us2", "us6", "em2", "em3", "em5", "ocs"].map((pod) => `*.fa.${pod}.oraclecloud.com`),
@@ -122,13 +150,7 @@ export const oraclecloud: Platform = {
     for (const name of ["postingStartDate", "postingEndDate"] as const) {
       const value = source.params[name];
       if (value === undefined) continue;
-      const parsed = typeof value === "string" ? new Date(`${value}T00:00:00Z`) : undefined;
-      if (
-        typeof value !== "string" ||
-        !DATE.test(value) ||
-        Number.isNaN(parsed?.getTime()) ||
-        parsed?.toISOString().slice(0, 10) !== value
-      )
+      if (typeof value !== "string" || !DATE.test(value) || !validDate(value))
         throw new Error(`Oracle Cloud params.${name} must be a YYYY-MM-DD date: ${source.key}`);
     }
     const start = source.params.postingStartDate;
@@ -239,7 +261,7 @@ export const oraclecloud: Platform = {
           hints: { countryCode: str(obj(s).CountryCode) },
         })),
       ]),
-      workMode: workModeOf(j("WorkplaceType")),
+      workMode: workModeOf(j("WorkplaceType"), WORK_MODES),
       department: str(j("Department")) ?? str(j("Category")),
       team: str(j("JobFamily")) ?? str(j("JobFunction")),
       employmentType: str(j("JobSchedule")),
@@ -254,6 +276,7 @@ export const oraclecloud: Platform = {
         jobFunction: str(j("JobFunction")),
         jobGrade: str(j("JobGrade")),
         workplaceTypeCode: str(j("WorkplaceTypeCode")),
+        workplaceType: str(j("WorkplaceType")),
       }),
     };
   },

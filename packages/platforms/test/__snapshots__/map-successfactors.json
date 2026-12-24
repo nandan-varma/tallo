@@ -1,0 +1,34 @@
+{
+  "version": 2,
+  "jobs": [
+    {
+      "postingId": "1435275200",
+      "title": "Senior Analyst FP&A (Commercial)",
+      "url": "https://careers.jetblue.com/job/x/1435275200/",
+      "applyUrl": "https://careers.jetblue.com/talentcommunity/apply/1435275200/?locale=en_US",
+      "description": "Position Title: Senior Analyst Financial Planning and Analysis – Commercial\n\nPosition Summary:\n\nThe Senior Analyst, Financial Planning & Analysis – Commercial supports JetBlue's Commercial organization by building and maintaining the segment P&L used to measure route profitability, and by delivering financial analyses that enable the Commercial team to optimize the airline's network and schedules. This role connects route-level performance, network economics, and fleet decisions to financial outcomes by preparing forecasts, variance analysis, business cases, and executive-ready insights.\n\nThe Senior Analyst will partner closely with Commercial FP&A leadership, Network Planning, Scheduling, Revenue Management, Accounting, IT, and other Finance teams. The ideal candidate has strong SQL skills, experience in financial modeling, and the analytical rigor to work independently on complex, ambiguous problems, and clearly communicate findings to finance and commercial stakeholders. Airline experience is a plus but not required.\n\nEssential Responsibilities:",
+      "locations": [
+        {
+          "city": "Long Island City",
+          "region": "NY",
+          "country": "US",
+          "primary": true,
+          "text": "Long Island City, NY, US",
+          "countryCode": "US"
+        }
+      ],
+      "department": "Finance",
+      "postedAt": "2026-10-29T07:00:00.000Z",
+      "compensation": [],
+      "experience": [],
+      "extras": {
+        "organization": "JetBlue Airways Corporation",
+        "properties": {
+          "location": "Long Island City, NY, US, 11101 #job-location.job-location-inline { display: inline; }",
+          "facility": "58742",
+          "department": "Finance"
+        }
+      }
+    }
+  ]
+}

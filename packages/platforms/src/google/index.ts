@@ -50,14 +50,6 @@ function ds1(html: string): Json {
   }
 }
 
-/** Seconds (Google states unix seconds, with nanoseconds beside it) to an ISO instant. */
-function isoFromSeconds(value: unknown): string | undefined {
-  const seconds = num(value);
-  if (seconds === undefined || seconds <= 0) return undefined;
-  const date = new Date(seconds * 1000);
-  return Number.isNaN(date.valueOf()) ? undefined : date.toISOString();
-}
-
 /** A Google place is `[display, [addresses], city, postal, region, countryCode]`. */
 function place(entry: Json) {
   const text = str(at(entry, 0));
@@ -73,7 +65,7 @@ function place(entry: Json) {
 
 export const google: Platform = {
   id: "google",
-  version: 2,
+  version: 3,
   hosts: ["www.google.com"],
 
   validate(source) {
@@ -139,9 +131,6 @@ export const google: Platform = {
   map({ id, listing }) {
     const field = (index: number) => at(listing, index);
     const company = str(field(7));
-    const targetLevel = num(field(20));
-    // Slot 14: the time Google's own `sort_by=date` orders by (slot 12 is an earlier, unexplained time).
-    const postedAt = isoFromSeconds(at(field(14), 0));
     // The row's own application link (a Google sign-in that carries the job); anything else is not linked.
     const applyUrl = str(field(2));
     return {
@@ -151,13 +140,10 @@ export const google: Platform = {
       ...(applyUrl?.startsWith("https://www.google.com/") ? { applyUrl } : {}),
       description: describe(at(field(10), 1), at(field(3), 1), at(field(4), 1)),
       locations: locations(arr(field(9)).map(place)),
-      requisitionId: id,
-      ...(postedAt ? { postedAt } : {}),
       compensation: [],
       experience: [],
       extras: {
         ...(company ? { company } : {}),
-        ...(targetLevel !== undefined ? { targetLevel } : {}),
         ...(str(field(8)) ? { locale: str(field(8)) } : {}),
       } satisfies JsonObject,
     };

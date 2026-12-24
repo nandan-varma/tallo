@@ -65,12 +65,12 @@ describe("google", () => {
       postingId: "78511373281043142",
       title: "Staff Machine Learning Engineer, YouTube Live Discovery",
       url: "https://www.google.com/about/careers/applications/jobs/results/78511373281043142",
-      requisitionId: "78511373281043142",
     });
     expect(job.applyUrl).toMatch(
       /^https:\/\/www\.google\.com\/about\/careers\/applications\/signin\?jobId=/,
     );
-    expect(job.postedAt).toMatch(/^2026-11-/);
+    expect(job.postedAt).toBeUndefined();
+    expect(job.requisitionId).toBeUndefined();
     expect(job.locations[0]).toMatchObject({
       text: "Mountain View, CA, USA",
       city: "Mountain View",
@@ -80,7 +80,8 @@ describe("google", () => {
     });
     expect(job.description).toContain("YouTube Live discovery");
     expect(job.description).toContain("Minimum qualifications");
-    expect(job.extras).toMatchObject({ company: "YouTube", targetLevel: 3 });
+    expect(job.extras).toMatchObject({ company: "YouTube" });
+    expect(job.extras).not.toHaveProperty("targetLevel");
     expect(job.compensation).toEqual([]);
     expect(job.experience).toEqual([]);
   });

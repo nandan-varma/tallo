@@ -1,0 +1,36 @@
+{
+  "version": 2,
+  "jobs": [
+    {
+      "postingId": "10610733",
+      "title": "Embedded SDE II, Hardware Engineering Services",
+      "url": "https://www.amazon.jobs/en/jobs/10610733/embedded-sde-ii-hardware-engineering-services",
+      "applyUrl": "https://account.amazon.jobs/jobs/10610733/apply",
+      "description": "AWS Infrastructure Services owns the design, planning, delivery, and operation of all AWS global infrastructure. In other words, we’re the people who keep the cloud running. We support all AWS data centers and all of the servers, storage, networking, power, and cooling equipment that ensure our customers have continual access to the innovation they rely on. We work on the most challenging problems, with thousands of - 2+ years of embedded firmware development experience\n- 3+ years of non-internship professional software development experience\n- Experience debugging, profiling, and implementing best software engineering practices in large-scale systems\n- Knowledge of system performance, memory management, and parallel c - 3+ years of embedded firmware development experience\n- 3+ years of full software development life cycle, including coding standards, code reviews, source control management, build processes, testing, and operations experience\n- Master's degree or equivalent\n\nAmazon is an equal opportunity employer and",
+      "locations": [
+        {
+          "city": "Cupertino",
+          "region": "California",
+          "countryCode": "US",
+          "primary": true,
+          "text": "US, CA, Cupertino"
+        }
+      ],
+      "workMode": "onsite",
+      "department": "Software Development",
+      "team": "aws",
+      "employmentType": "full-time",
+      "postedAt": "2026-11-20",
+      "compensation": [],
+      "experience": [],
+      "extras": {
+        "jobFamily": "Software Development",
+        "businessCategory": "aws",
+        "companyName": "Amazon Data Services, Inc.",
+        "sourceSystem": "JobCreator",
+        "listingId": "5e506135-cde5-4d3b-a2ff-1b0b65f00637",
+        "locationTypes": ["ONSITE"]
+      }
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "jobs": [
+    {
+      "postingId": "2885178",
+      "title": "Business Development Representative (d/f/m)",
+      "url": "https://personio.jobs.personio.de/job/2885178",
+      "description": "",
+      "locations": [
+        {
+          "primary": true,
+          "text": "Berlin"
+        }
+      ],
+      "department": "Go to Market",
+      "employmentType": "permanent",
+      "postedAt": "2026-11-11T17:43:42+00:00",
+      "compensation": [],
+      "experience": [],
+      "extras": {
+        "seniority": "entry-level",
+        "schedule": "full-time",
+        "occupation": "business_development_and_new_accounts",
+        "occupationCategory": "sales_and_business_development"
+      }
+    }
+  ]
+}

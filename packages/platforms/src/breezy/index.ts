@@ -5,10 +5,12 @@ import type {
   PayInterval,
   Platform,
   SourceConfig,
+  WorkMode,
 } from "@tallo/contracts";
 import { arr, id, num, obj, str } from "@tallo/contracts";
 import { parse } from "node-html-parser";
 import {
+  COMMON_WORK_MODES,
   describe,
   jobPostingLd,
   locations,
@@ -28,6 +30,11 @@ const INTERVALS: Record<string, PayInterval> = {
   HOUR: "hour",
 };
 
+/** Breezy's `remote_details.value` values. */
+export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
+  ...COMMON_WORK_MODES,
+};
+
 const HOST_SUFFIX = "breezy.hr";
 export const requestHosts = (source: SourceConfig): string[] => [`${source.key}.${HOST_SUFFIX}`];
 const host = (key: string) => `https://${key}.${HOST_SUFFIX}`;
@@ -39,7 +46,7 @@ function jobPostingOf(html: string): Json {
 
 export const breezy: Platform = {
   id: "breezy",
-  version: 2,
+  version: 3,
   hosts: ["*.breezy.hr"],
   validate: (source) => requireKey(source, /^[a-z0-9][a-z0-9-]*$/),
 
@@ -117,7 +124,8 @@ export const breezy: Platform = {
           };
         }),
       ),
-      workMode: workModeOf(modeText) ?? (primary.is_remote === true ? "remote" : undefined),
+      workMode:
+        workModeOf(modeText, WORK_MODES) ?? (primary.is_remote === true ? "remote" : undefined),
       department: str(l.department),
       employmentType: str(obj(l.type).name),
       postedAt: str(l.published_date),
@@ -128,6 +136,7 @@ export const breezy: Platform = {
         ...(str(posting.employmentType)
           ? { schemaEmploymentType: str(posting.employmentType) }
           : {}),
+        ...(str(modeText) ? { remoteType: str(modeText) } : {}),
         ...(str(obj(primary.remote_details).label)
           ? { remoteDetails: str(obj(primary.remote_details).label) }
           : {}),

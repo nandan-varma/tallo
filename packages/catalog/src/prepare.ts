@@ -24,9 +24,45 @@ const MAX_EXTRAS_BYTES = 4096;
 const placeName = (value: string | undefined): string | null =>
   value !== undefined && value.length <= 120 ? value : null;
 
+/**
+ * Strict ISO 8601 calendar date or instant: `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SS[.fraction](Z|+HH:MM|+HHMM)`.
+ * Returns epoch milliseconds, or undefined when the value is not one of those explicit formats or is not a real
+ * calendar date/time. No lenient parsing (no month names, no missing parts, no range rollover).
+ */
+export function isoToMs(value: string): number | undefined {
+  const match =
+    /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:?\d{2}))?$/.exec(
+      value,
+    );
+  if (!match) return undefined;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  )
+    return undefined;
+  if (match[4] === undefined) return date.valueOf();
+  const [hour, minute, second] = [Number(match[4]), Number(match[5]), Number(match[6])];
+  if (hour > 23 || minute > 59 || second > 59) return undefined;
+  const fraction = Number((match[7] ?? "").padEnd(3, "0").slice(0, 3));
+  let offsetMs = 0;
+  const zone = match[8]!;
+  if (zone !== "Z") {
+    const digits = zone.slice(1).replace(":", "");
+    const offsetHours = Number(digits.slice(0, 2));
+    const offsetMinutes = Number(digits.slice(2, 4));
+    if (offsetHours > 23 || offsetMinutes > 59) return undefined;
+    offsetMs = (zone[0] === "-" ? -1 : 1) * (offsetHours * 60 + offsetMinutes) * 60_000;
+  }
+  return date.valueOf() + ((hour * 60 + minute) * 60 + second) * 1000 + fraction - offsetMs;
+}
+
 const epoch = (iso: string | undefined): number | null => {
-  const ms = iso ? Date.parse(iso) : Number.NaN;
-  return Number.isFinite(ms) && ms >= 0 ? Math.floor(ms / 1000) : null;
+  const ms = iso === undefined ? undefined : isoToMs(iso);
+  return ms !== undefined && ms >= 0 ? Math.floor(ms / 1000) : null;
 };
 
 /**

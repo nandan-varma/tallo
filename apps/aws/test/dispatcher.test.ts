@@ -178,6 +178,43 @@ describe("dispatcher", () => {
     expect(state?.claimUntil).toBe(0);
   });
 
+  it("orders equal-due boards by numeric lastCompleteRunAt, not as strings", async () => {
+    const matched = { platform: "greenhouse", params: {}, status: "active", nextDueAt: 5 };
+    const rows: SourceRow[] = [
+      {
+        ...matched,
+        id: "greenhouse:newer",
+        key: "newer",
+        company: "Newer",
+        lastCompleteRunAt: 1_000,
+      },
+      {
+        ...matched,
+        id: "greenhouse:older",
+        key: "older",
+        company: "Older",
+        lastCompleteRunAt: 900,
+      },
+    ];
+    const batches: DispatchClaim[][] = [];
+    await runDispatch({
+      store: new MemoryStore(),
+      fetchSources: async () => rows,
+      sendBatch: async (batch) => {
+        batches.push(batch);
+        return [];
+      },
+      log: silentLogger,
+      now: () => nowMs,
+      maxBoards: 10,
+      budgetSeconds: 1000,
+    });
+    expect(batches[0]!.map((claim) => claim.sourceId)).toEqual([
+      "greenhouse:older",
+      "greenhouse:newer",
+    ]);
+  });
+
   it("derives a stable run id per source and UTC date", () => {
     expect(runIdFor("greenhouse:acme", "2026-12-14")).toBe(
       runIdFor("greenhouse:acme", "2026-12-14"),
