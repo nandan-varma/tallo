@@ -12,7 +12,18 @@
 | Mac      | all collection, by hand (`tallo sync`); no scheduled jobs                                 |
 
 Secrets: API `INGEST_TOKEN` (Wrangler secret). The web has none. The runner reads `apps/runner/.env`
-(`TALLO_API_URL`, `TALLO_INGEST_TOKEN`). Rotate with `openssl rand -hex 32`, `wrangler secret put`, update `.env`.
+(`TALLO_API_URL`, `TALLO_INGEST_TOKEN`, optional `TALLO_RUNNER_KEY`). Rotate with `openssl rand -hex 32`,
+`wrangler secret put`, update `.env`.
+
+**Per-IP limit and the runner key.** The zone's rate-limit rule blocks an IP for 10 s after 120 non-asset requests in
+10 s (the cost backstop). Without a key the runner paces itself to 10 requests a second to Tallo's API so it never trips
+it. With `TALLO_RUNNER_KEY` it sends `x-tallo-runner: <key>`, and the zone custom rule "Tallo runner" (action Skip,
+phase `http_ratelimit`, expression `http.host eq "tallo-api.nandan.fyi" and any(http.request.headers["x-tallo-runner"][*]
+eq "<key>")`) exempts those requests; the sweep's D1 guard sets the pace and a 100-a-second cap stops a runaway loop.
+Everyone else stays under the 120-in-10 s limit. Rotate: `openssl rand -hex 32` into `.env`, then edit the rule's
+expression in Security rules (or `cf rulesets rules edit`) to the new value, in that order or the same minute. A key
+the rule does not match gets the runner blocked 10 s at a time (the log shows `ingest pressure (HTTP 429)` from
+`tallo-api`): fix the key or remove it from `.env`, never raise the rule.
 
 ## Release
 
@@ -77,18 +88,21 @@ Boards tagged `"egress": "local"` (Amazon, Apple, Google, Meta, Netflix, four Wo
 platforms; they are only ever collected from the Mac.
 
 **Full sweep: `tallo sweep`.** One process, one lane per platform group (greenhouse, lever, ashby, smartrecruiters,
-workday, oracle-icims, small-ats, walmart, microsoft, apple, meta, big-sites), about 40 boards in flight in total, the Mac
-kept awake (`caffeinate`). For a single-host lane, `concurrency` is not what a source sees — `perHost` is, shared by the
-whole lane — it is how much ingest the lane may overlap: a board costs ~7 API round trips, so a catalog lane is limited
-by round trips, not by the source. A multi-host lane keeps as many boards running as it has distinct pods to talk to (Workday 30,
-Oracle and small ATS 6-8), because a board cannot exceed ~2 requests a second on its own: Workday pages 20 postings at a
-time and its detail fetches wait on the pod, so more boards in parallel - not a higher perHost - is what fills a pod. Each lane has its own queue, host limiter and settings (concurrency, ceiling, perHost, gapMs,
+workday, oracle-icims, small-ats, walmart, microsoft, apple, meta, big-sites), up to 80 boards in flight in total, the Mac
+kept awake (`caffeinate`). A freed slot goes to the least-served lane (fewest boards running for its concurrency). For a
+single-host lane, `concurrency` is not what a source sees — `perHost` is, shared by the whole lane — it is how much
+ingest the lane may overlap: a board costs ~7 API round trips, so a catalog lane is limited by round trips, not by the
+source (Greenhouse 24, Lever and Ashby 16, SmartRecruiters 12, small ATS 20). Workday holds 3 boards: it throttles the IP
+across its pods, and 14 at once drew hundreds of 429s (D22); Oracle runs 8. A multi-host lane's gap is every pod's floor,
+so it never goes above a pod's own 30 s cap. Each lane has its own queue, host limiter and settings (concurrency, ceiling, perHost, gapMs,
 paused, enabled), so a rate-limited host slows only its lane. The work list is computed once at start with the staleness
-horizon fixed then (`--stale-hours`, default 20): never-synced boards first, then the oldest completed run; boards done
-meanwhile are not repeated and boards that age out meanwhile are not added.
+horizon fixed then (`--stale-hours`, default 20, and `--heavy-stale-hours` for the heavy lanes, default 48): never-synced
+boards first, then the oldest completed run; boards done meanwhile are not repeated and boards that age out meanwhile
+are not added. A board whose last run failed or was partial waits out the server's back-off (`nextDueAt`: 1, 3, 6 h,
+then 24 h), and one that listed nothing for a week waits out the empty-board back-off.
 
 ```sh
-tallo sweep start --dry-run          # due boards per lane and the first few; collects nothing (refreshes freshness.json and boards-index.json)
+tallo sweep start --dry-run          # due boards per lane and the first few; collects nothing (refreshes freshness.json, boards-index.json and plan.json)
 tallo sweep start [lane ...]         # needs TALLO_API_URL / TALLO_INGEST_TOKEN; Ctrl-C or SIGTERM drains, twice kills
 tallo sweep status [--json]          # table + last 15 events (or status.json); safe any time
 tallo sweep set ashby concurrency=2 gapMs=500     # lane: concurrency ceiling perHost gapMs paused enabled
@@ -154,7 +168,7 @@ event, so a slow sweep can be read rather than guessed.
 
 **Pin and skip.** `boards.json` in the sweep dir (`{"pinned": ["greenhouse:aeu"], "skipped": ["lever:x"]}`) is read at pass start and again every 3 s with the control file: a skipped board is never run (dropped from the pass if still waiting), a pinned one runs first in its lane. Pinning orders boards; it does not make a fresh board due. A wrong file is ignored with an event.
 
-**Menu-bar app.** `apps/mac` is a macOS app that keeps passes running (pass, cooldown, pass, until you press Pause), shows how old the catalogue is, its lanes, ETA and budget, lets you pin, skip or collect a board, and holds the sweep when the Mac sleeps, goes offline or runs hot (it writes `control.json` as `tallo sweep pause` does). It adopts a sweep that is already running. Tools that need fresh data should rely on it rather than seed by hand. See `apps/mac/README.md`.
+**Menu-bar app.** `apps/mac` is a macOS app that keeps the catalogue fresh without running for the sake of it: it starts a pass when a batch of boards is due (light lanes every 24 h, heavy lanes such as Workday every 48 h; `--heavy-stale-hours`), planned from the `plan.json` a `sweep start --dry-run` writes, shows how old the catalogue is, its lanes, ETA and budget, lets you pin, skip or collect a board, and holds the sweep when the Mac sleeps, goes offline or runs hot (it writes `control.json` as `tallo sweep pause` does). It adopts a sweep that is already running. Tools that need fresh data should rely on it rather than seed by hand. See `apps/mac/README.md`.
 
 **Parallel runners on GitHub Actions.** `.github/workflows/sweep.yml` (started by hand: `gh workflow run sweep.yml -f platform=workday -f shards=12`) runs `tallo sync -p <platform> --shard i/n --skip-local-egress` as n parallel jobs, each on its own GitHub-hosted machine and IP, up to 6 hours each. A hash of the board id picks the shard, so each board is collected by one job, and `--stale-hours` makes a second dispatch resume where the first stopped. It needs the repository secrets `TALLO_API_URL` and `TALLO_INGEST_TOKEN` (set them with `gh secret set`; never commit them). Boards with `egress: local` stay on the Mac. The runs write through the same API, so Cloudflare usage is the same as a Mac sweep.
 

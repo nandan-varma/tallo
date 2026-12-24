@@ -1,7 +1,7 @@
 import Foundation
 
 /// Why the sweep is held. Any one of these is enough to keep it paused; it resumes when none is left.
-public enum PauseReason: String, CaseIterable, Codable, Sendable, Identifiable {
+public enum PauseReason: String, Codable, Sendable {
   /// You pressed Pause.
   case user
   /// The Mac is asleep (lid closed, Apple menu, idle sleep).
@@ -12,15 +12,17 @@ public enum PauseReason: String, CaseIterable, Codable, Sendable, Identifiable {
   case offline
   /// On battery, below the chosen level.
   case lowBattery
+  /// Low Power Mode is on: the owner asked the Mac to save energy.
+  case lowPowerMode
   /// The Mac is running hot.
   case hot
   /// The sweep held itself at its row budget.
   case budget
 
-  public var id: String { rawValue }
-
   /// Shown first when several apply: the most specific cause wins.
-  fileprivate static let priority: [PauseReason] = [.sleeping, .settling, .offline, .lowBattery, .hot, .budget, .user]
+  fileprivate static let priority: [PauseReason] = [
+    .sleeping, .settling, .offline, .lowBattery, .lowPowerMode, .hot, .budget, .user,
+  ]
 }
 
 /// The rules for when the app pauses by itself (not the button: that always works).
@@ -31,6 +33,8 @@ public struct PauseRules: Equatable, Codable, Sendable {
   /// Pause on battery below this percentage; resumes 5 points above it, or on power.
   public var batteryFloorPercent = 20
   public var pauseWhenHot = true
+  /// Pause while Low Power Mode is on.
+  public var pauseInLowPowerMode = true
   /// Seconds to wait after waking before resuming.
   public var settleAfterWake: TimeInterval = 10
 
@@ -47,12 +51,24 @@ public struct PauseCoordinator: Equatable, Sendable {
     case network(online: Bool)
     case battery(percent: Int, onPower: Bool)
     case thermal(hot: Bool)
+    case lowPowerMode(Bool)
     case budgetHeld(Bool)
     /// Time moving on, so a wake delay can end.
     case clock
   }
 
-  public var rules: PauseRules
+  /// Switching a rule off lifts the hold it caused at once; switching one on waits for the next event (the app
+  /// feeds the current state right after).
+  public var rules: PauseRules {
+    didSet {
+      if !rules.pauseOnSleep { reasons.subtract([.sleeping, .settling]) }
+      if !rules.pauseWhenOffline { reasons.remove(.offline) }
+      if !rules.pauseOnLowBattery { reasons.remove(.lowBattery) }
+      if !rules.pauseWhenHot { reasons.remove(.hot) }
+      if !rules.pauseInLowPowerMode { reasons.remove(.lowPowerMode) }
+      if !reasons.contains(.settling) { settlesAt = nil }
+    }
+  }
   public private(set) var reasons: Set<PauseReason> = []
   /// When the wake delay ends, while one is running.
   public private(set) var settlesAt: Date?
@@ -95,6 +111,8 @@ public struct PauseCoordinator: Equatable, Sendable {
       }
     case .thermal(let hot):
       set(.hot, rules.pauseWhenHot && hot)
+    case .lowPowerMode(let on):
+      set(.lowPowerMode, rules.pauseInLowPowerMode && on)
     case .budgetHeld(let held):
       set(.budget, held)
     case .clock:

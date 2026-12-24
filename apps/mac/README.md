@@ -11,9 +11,22 @@ app before it restarted) is adopted rather than started twice. The app and the r
 
 ## Keep refreshing
 
-On by default. When a pass ends and you have not pressed Pause, the app waits the cooldown (Settings, 30 minutes) and
-starts the next pass. A pass only takes boards older than the stale horizon (Settings, 20 hours), so a quiet pass is
-one list query and a few seconds. Pause means paused until Resume, across relaunches; it is saved apart from the
+On by default. A pass costs real requests to other people's job boards (a Greenhouse board is one request, a Workday
+board about 1,450), so the app never runs one just to run. It plans from `plan.json`, which the read-only look
+(`sweep start --dry-run`, one query to Tallo's own API, no job board touched) writes: for every lane, how many boards
+a pass would take at each hour from two days ago to two days ahead, by the runner's own rules. Settings > Schedule:
+
+- A board is refreshed once it is older than its interval: 24 hours on light lanes (Greenhouse, Lever, Ashby,
+  SmartRecruiters, small ATSs), 48 hours on heavy ones (Workday, Oracle and iCIMS, big employers' own sites). These
+  are the runner's `--stale-hours` and `--heavy-stale-hours`; a board is never collected sooner.
+- A pass starts once 200 boards are due, or once a due board has waited 12 hours, and never sooner than 30 minutes
+  after the last pass. Between passes the status line says when the next starts and why.
+- A board whose last run failed waits out the server's back-off (1, 3, 6 hours, then a day) instead of being retried
+  every pass, so a host that is refusing is not asked again and again.
+- Collect now (Boards window) runs at most 5 boards at once and never a board completed in the last hour.
+
+The plan is looked at again hourly while the app waits, and right after each pass. If the look fails, no pass starts
+by itself, and the popover says so. Pause means paused until Resume, across relaunches; it is saved apart from the
 automatic holds below, which are never saved and lift themselves. Stop and Quit leave the next launch to start again.
 
 The menu bar shows a state glyph and the age of the oldest board (`3h`, `2d`): when every board had last been
@@ -36,11 +49,31 @@ Boards on a platform no lane collects (a few, at the time of writing) are counte
 
 - Per lane (tap a lane): collect it or not, hold it for now, boards at once. These are `tallo sweep set` orders written
   to `control.json`, so they also hold for the next pass.
-- Per board (Boards window): search; filter by lane, stale, failed, pinned, skipped; sort by age. Pin runs the board first in its lane,
+- Popover: the main button is Pause, Resume or Start (Try Again after a failed start); beside it Stop while a pass runs
+  (Stop Now while it drains) or Refresh Now between passes (⌘R). A problem card carries the button that fixes it, such as
+  using a tallo checkout found in a usual place. ⌘B opens Boards, ⌘, Settings, ⌘Q quits.
+- Per board (Boards window): a table sortable by name, platform, lane, age and status; search; filter by lane, stale,
+  failed, pinned, skipped. Select several and right-click (or use the bar below) to pin, skip, copy IDs or collect
+  now (up to 5 boards at a time, each is its own runner process; double-click collects one). Pin runs the board first in its lane,
   now if a pass runs; Skip never runs it. They are saved in `boards.json` (`{"pinned": [...], "skipped": [...]}`), which the runner
   reads at the start of a pass and again with the control file every 3 seconds. Pin orders boards, it never makes a fresh board due.
   The run button collects one board now (`tallo sync --source <id>`) and shows how it went.
 - The row budget (Settings > Sweep) is `budget.maxRowsWritten` in the control file.
+
+## Running in the background
+
+The app is built to sit in the menu bar all day without being noticed:
+
+- It reads the sweep's files every 2 seconds only while the popover or the window is on screen and a pass runs, every
+  5 seconds while one of the two holds, and once a minute otherwise. While the Mac sleeps it does not read at all, and
+  it reads at once on wake. Reads are scheduled with a 20% tolerance so macOS can batch the wake-ups.
+- Sleep, wake, the network, Low Power Mode, heat and the battery all arrive as system notifications (the battery
+  through IOKit's power-source notification); no timer polls them.
+- The activity log is read only while the popover is open; the 2 MB board list only while the Boards window is open,
+  and only when the runner rewrote it.
+- The runner runs at utility quality of service and the read-only catalogue look at background, so macOS keeps them
+  on efficiency cores when it can and they never compete with your work.
+- The menu-bar label redraws when the minute or the state changes, nothing more: no animations, no timeline.
 
 ## Build and run
 
@@ -63,7 +96,8 @@ launch: both are for trying it without a real sweep.
 
 - `Sources/TalloSweepKit` (package, no UI): `SweepStatus` (reads `status.json` leniently), `ControlFile` (writes
   `control.json` the way the CLI does), `PauseCoordinator` (the pause rules as a pure state machine), `RefreshPolicy`
-  (when the next pass starts), `Freshness`, `BoardEntry`, `BoardChoices` and `PassRecord` (the catalogue files),
+  (when the next pass starts), `DuePlan` (how many boards come due per lane and hour), `PollCadence` (how often the
+  app reads the sweep's files), `Freshness`, `BoardEntry`, `BoardChoices` and `PassRecord` (the catalogue files),
   `SweepCommand` (the exact commands that start the runner), `SweepHealth`, `EventLog`, `SweepSettings`.
 - `App` (SwiftUI): `SweepModel` ties the pieces together; `SystemSignals` turns sleep, wake, network, battery and
   heat into events; `SweepProcess`, `KeepAwake`, `Notifier` and `LoginItem` wrap the system; the views are the menu bar
@@ -78,6 +112,7 @@ launch: both are for trying it without a real sweep.
 | The Mac sleeps (lid, Apple menu, idle) | on wake, after a short settle, once the network is back |
 | No network | when the network returns |
 | Battery below your floor (optional) | on power, or 5 points above the floor |
+| Low Power Mode is on | when it is turned off |
 | The Mac runs hot | when it cools |
 | The sweep holds itself at its row budget | never by itself: raise the budget in Settings |
 

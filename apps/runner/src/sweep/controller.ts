@@ -39,6 +39,8 @@ export interface SweepPaths {
   boards: string;
   /** One line per finished pass. */
   passes: string;
+  /** Hourly due counts per lane from a dry run, for the app. */
+  plan: string;
 }
 export const sweepPaths = (dir: string, control?: string): SweepPaths => ({
   control: control ?? join(dir, "control.json"),
@@ -49,6 +51,7 @@ export const sweepPaths = (dir: string, control?: string): SweepPaths => ({
   index: join(dir, "boards-index.json"),
   boards: join(dir, "boards.json"),
   passes: join(dir, "passes.jsonl"),
+  plan: join(dir, "plan.json"),
 });
 
 export interface Timing {
@@ -250,14 +253,19 @@ export class Sweep {
     }
   }
 
-  /** Start boards while there is room, one lane at a time so no lane starves another. */
+  /**
+   * Start boards while there is room, one per lane per round so no lane starves another. Each round goes to the
+   * least-served lanes first (fewest in flight for their concurrency): in a fixed order the first lanes would take
+   * every slot a finished board frees, and a lane further down would get none once the sweep is full.
+   */
   private pump(): void {
     const now = this.now();
     if (this.stopping || this.global.paused || this.budgetHeld || now < this.startsPausedUntil)
       return;
+    const share = (lane: Lane) => lane.inFlight.size / Math.max(1, lane.settings.concurrency);
     for (let started = true; started; ) {
       started = false;
-      for (const lane of this.lanes) {
+      for (const lane of [...this.lanes].sort((a, b) => share(a) - share(b))) {
         const s = lane.settings;
         if (this.inFlight() >= this.capacity) return;
         if (!s.enabled || s.paused || now < lane.cooldownUntil) continue;

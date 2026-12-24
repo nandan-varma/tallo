@@ -33,7 +33,9 @@ Work and decisions live in GitHub issues; this is only the map.
 - Oracle boards larger than 10,000 postings (Dollar General) are never reported complete, so they never close
   postings. Two Oracle boards (eeho, edel) end partial with "Short page". Partial runs never close postings.
 - Uber's careers API path is disallowed by its robots.txt, HirePro needs a captcha, and Eightfold tenants answer 403:
-  none of them is scraped.
+  none of them is scraped. Rippling's `ats.rippling.com` answers a Cloudflare challenge (403) to the runner from its
+  first request (seen 2026-12-24 on all 158 boards): the host breaker stops after 8 refusals, so a sweep spends 8
+  requests on it and skips the rest.
 - A first Walmart sync is about 15,300 requests, and about 7% of its sitemap ids are expired: those answer a
   job-not-found page and are dropped from the listing as `gone` (they close by absence), so the board can finish.
   Microsoft is about 2,600 requests.

@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
-import TalloSweepKit
 
-/// The window that opens from the menu bar.
+/// The window that opens from the menu bar: what the sweep is doing, how fresh the catalogue is, the one or two
+/// things to do about it, and the details below.
 struct PopoverView: View {
   @Bindable var model: SweepModel
   /// True when shown in its own window rather than the menu bar window.
@@ -14,11 +14,11 @@ struct PopoverView: View {
   var body: some View {
     VStack(spacing: 0) {
       ScrollView {
-        VStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
+          StatusHeader(model: model)
+          ProblemList(model: model, openSettings: showSettings)
           CatalogueCard(model: model)
           ControlBar(model: model)
-          keepRefreshing
-          ProblemList(model: model)
           PassCard(model: model)
           LaneList(model: model)
           EventList(events: model.events)
@@ -26,65 +26,68 @@ struct PopoverView: View {
         .padding(16)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { contentHeight = $0 }
       }
-      .scrollIndicators(.never)
+      .scrollIndicators(.automatic)
       .scrollBounceBehavior(.basedOnSize)
       // The window fits its content up to a limit, then scrolls.
       .frame(height: min(contentHeight, Self.maxContentHeight))
-      Divider().opacity(0.5)
+      Divider()
       footer
     }
-    .frame(width: 400)
+    .frame(width: 360)
+    // Reads quickly only while this is on screen; the app idles otherwise.
+    .onScreenChange { visible in visible ? model.viewerAppeared() : model.viewerDisappeared() }
   }
 
-  private static let maxContentHeight: CGFloat = 620
+  private static let maxContentHeight: CGFloat = 600
 
-  private var keepRefreshing: some View {
-    Toggle(isOn: $model.settings.keepRefreshing) {
-      VStack(alignment: .leading, spacing: 1) {
-        Text("Keep refreshing")
-        Text("Starts the next pass \(model.settings.cooldownMinutes) min after one ends.")
-          .font(.caption).foregroundStyle(.secondary)
-      }
-    }
-    .toggleStyle(.switch)
-    .padding(.horizontal, 4)
+  private func showSettings() {
+    NSApp.activate()
+    openSettings()
   }
 
   private var footer: some View {
-    HStack(spacing: 10) {
-      Button("Boards") {
+    HStack(spacing: 14) {
+      Button {
         NSApp.activate()
         openWindow(id: BoardsWindow.id)
-      }
-      .help("Choose which boards run, and collect one now")
-      Button("Settings") {
-        NSApp.activate()
-        openSettings()
-      }
-      Button("Log") { model.openLogs() }
-        .help("Open the log folder")
-      Spacer()
-      if !inWindow {
-        Button {
-          NSApp.activate()
-          openWindow(id: DashboardWindow.id)
-        } label: {
-          Image(systemName: "macwindow")
-        }
-        .help("Open in a window")
-        .accessibilityLabel("Open in a window")
-      }
-      Button {
-        QuitFlow.run(model: model)
       } label: {
-        Image(systemName: "power")
+        Label("Boards", systemImage: "list.bullet.rectangle")
       }
-      .help("Quit Tallo Sweep")
-      .accessibilityLabel("Quit")
+      .keyboardShortcut("b")
+      .help("Every board with its age: pin, skip or collect one now (⌘B)")
+      Button(action: showSettings) {
+        Label("Settings", systemImage: "gearshape")
+      }
+      .keyboardShortcut(",")
+      .help("Schedule, pausing rules, runner and notifications (⌘,)")
+      Spacer()
+      Menu("More actions", systemImage: "ellipsis.circle") {
+        Button("Refresh Now", systemImage: "arrow.clockwise") { model.start() }
+          .disabled(model.isActive || model.pause.reasons.contains(.user))
+        Button("Stop This Pass", systemImage: "stop") { model.stop() }
+          .disabled(!model.isActive)
+        Divider()
+        if !inWindow {
+          Button("Open in Window", systemImage: "macwindow") {
+            NSApp.activate()
+            openWindow(id: DashboardWindow.id)
+          }
+        }
+        Button("Show Sweep Files", systemImage: "folder") { model.openLogs() }
+      }
+      .labelStyle(.iconOnly)
+      .menuIndicator(.hidden)
+      .fixedSize()
+      .help("More actions")
+      Button("Quit", systemImage: "power") { QuitFlow.run(model: model) }
+        .labelStyle(.iconOnly)
+        .keyboardShortcut("q")
+        .help("Quit Tallo Sweep (⌘Q)")
     }
+    .labelStyle(.titleAndIcon)
     .buttonStyle(.borderless)
-    .controlSize(.regular)
-    .padding(.horizontal, 14)
+    .menuStyle(.borderlessButton)
+    .padding(.horizontal, 12)
     .padding(.vertical, 8)
   }
 }
@@ -98,10 +101,11 @@ enum QuitFlow {
       return
     }
     let alert = NSAlert()
-    alert.messageText = "A sweep is still running"
-    alert.informativeText = "You can leave it running in the background, or stop it first. It resumes where it left off either way."
+    alert.messageText = "A pass is still running"
+    alert.informativeText =
+      "Leave it running in the background, or stop it first. Either way the next pass picks up the boards it did not reach."
     alert.addButton(withTitle: "Quit and Keep Running")
-    alert.addButton(withTitle: "Stop Sweep and Quit")
+    alert.addButton(withTitle: "Stop Pass and Quit")
     alert.addButton(withTitle: "Cancel")
     NSApp.activate()
     switch alert.runModal() {

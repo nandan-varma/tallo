@@ -7,7 +7,7 @@ import type {
   SourceConfig,
 } from "@tallo/contracts";
 import { arr, isObject, num, obj, str } from "@tallo/contracts";
-import { describe, locations, rows, SchemaError } from "../kit.ts";
+import { describe, locations, PostingGone, rows, SchemaError } from "../kit.ts";
 
 /** Workday rejects any larger `limit` with HTTP 400 (checked live: 21, 50, 100, 200, 2000). */
 const PAGE = 20;
@@ -215,7 +215,15 @@ export const workday: Platform = {
   async detail(source, posting, ctx) {
     if (!posting.id.startsWith("/job/"))
       throw new SchemaError(`Unexpected Workday path: ${posting.id}`);
-    return (await ctx.http.getJson(`${parts(source).api}${posting.id}`)).data;
+    try {
+      return (await ctx.http.getJson(`${parts(source).api}${posting.id}`)).data;
+    } catch (error) {
+      // A posting withdrawn after the listing was read answers 404 (S21: "not found: Job_Posting_Anchor_ID=...")
+      // (checked live).
+      if ((error as { status?: unknown } | null)?.status === 404)
+        throw new PostingGone(`Workday posting ${posting.id} is gone (404)`);
+      throw error;
+    }
   },
 
   /** "Posted 3 Days Ago" changes daily; every other listing field is stable. */

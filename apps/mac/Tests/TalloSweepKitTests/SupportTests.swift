@@ -84,18 +84,18 @@ struct SweepCommandTests {
   }
 
   private var good: Set<String> {
-    let repo = NSString(string: "~/dev/web/tallo").expandingTildeInPath
+    let repo = NSString(string: "~/dev/tallo").expandingTildeInPath
     return [repo, repo + "/apps/runner/src/cli.ts", repo + "/apps/runner/.env", "/opt/homebrew/bin/node"]
   }
 
   @Test func buildsTheCommandTheRunnerExpects() throws {
     let command = try make(have: good).get()
     #expect(command.executable.path == "/opt/homebrew/bin/node")
-    #expect(command.workingDirectory.path.hasSuffix("/dev/web/tallo/apps/runner"))
+    #expect(command.workingDirectory.path.hasSuffix("/dev/tallo/apps/runner"))
     #expect(
       command.arguments == [
-        "--max-http-header-size=65536", "src/cli.ts", "sweep", "start", "--stale-hours", "20",
-        "--dir", "/tmp/sweep", "--no-caffeinate",
+        "--max-http-header-size=65536", "src/cli.ts", "sweep", "start", "--stale-hours", "24",
+        "--heavy-stale-hours", "48", "--dir", "/tmp/sweep", "--no-caffeinate",
       ])
     #expect(command.environment["TALLO_SWEEP_DIR"] == "/tmp/sweep")
   }
@@ -109,8 +109,8 @@ struct SweepCommandTests {
     ).get()
     #expect(
       command.arguments == [
-        "--max-http-header-size=65536", "src/cli.ts", "sweep", "start", "--stale-hours", "20",
-        "--dir", "/tmp/sweep", "--dry-run",
+        "--max-http-header-size=65536", "src/cli.ts", "sweep", "start", "--stale-hours", "24",
+        "--heavy-stale-hours", "48", "--dir", "/tmp/sweep", "--dry-run",
       ])
   }
 
@@ -150,7 +150,7 @@ struct SweepCommandTests {
   }
 
   @Test func saysWhichPartIsMissing() {
-    let repo = NSString(string: "~/dev/web/tallo").expandingTildeInPath
+    let repo = NSString(string: "~/dev/tallo").expandingTildeInPath
     guard case .failure(let noEnv) = make(have: [repo, repo + "/apps/runner/src/cli.ts", "/opt/homebrew/bin/node"])
     else {
       Issue.record("expected a failure")

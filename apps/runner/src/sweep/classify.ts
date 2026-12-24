@@ -51,11 +51,21 @@ export function classifyOutcome(outcome: Outcome): Verdict {
       ...(retry.retryAfterMs === undefined ? {} : { retryAfterMs: retry.retryAfterMs }),
     };
   }
-  const fatal = issues.find(
-    (i) =>
-      i.retryable === false || i.code === "schema" || i.code === "blocked" || i.code === "budget",
+  const permanent = (i: (typeof issues)[number]): Verdict => ({
+    kind: "permanent",
+    reason: `${i.code}: ${i.message.slice(0, 120)}`,
+  });
+  // Refused outright (not retryable, blocked by the egress guard, over budget): trying again changes nothing.
+  const refused = issues.find(
+    (i) => i.retryable === false || i.code === "blocked" || i.code === "budget",
   );
-  if (fatal) return { kind: "permanent", reason: `${fatal.code}: ${fatal.message.slice(0, 120)}` };
+  if (refused) return permanent(refused);
+  // A gap in the listing (a short page, a count that does not add up) is why the board did not finish, and the
+  // next try may page through it; a note about one unreadable row (Workday's skipped posting) must not overrule it.
+  const gap = issues.find((i) => i.code === "pagination");
+  if (gap) return { kind: "retryable", reason: gap.message.slice(0, 120) };
+  const schema = issues.find((i) => i.code === "schema");
+  if (schema) return permanent(schema);
   return {
     kind: "retryable",
     reason: issues[0]?.message.slice(0, 120) ?? "incomplete run",

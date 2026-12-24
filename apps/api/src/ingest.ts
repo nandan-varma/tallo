@@ -6,6 +6,7 @@ import {
   diffOrFinishSchema,
   diffSchema,
   finalizeSchema,
+  jdBatchSchema,
   jobsBatchSchema,
 } from "@tallo/contracts";
 import {
@@ -29,7 +30,40 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 
 const MAX_BLOB_BYTES = 25 * 1024 * 1024;
+/**
+ * A batch upload's body, and the most its descriptions may inflate to together. The runner sends at most 2 MB of
+ * gzip a batch (about 2.7 MB as base64); larger descriptions go one at a time through the PUT route.
+ */
+const MAX_BATCH_BODY_BYTES = 4 * 1024 * 1024;
+const MAX_BATCH_INFLATED_BYTES = MAX_BLOB_BYTES;
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
+
+function fromBase64(text: string): Uint8Array {
+  return Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0));
+}
+
+/**
+ * Whether `gz` inflates, within `limit` bytes, to text whose sha256 is `expected`, and how many bytes it inflated
+ * to either way (a batch charges every blob it inflated, matched or not). The text is inflated only up to the limit:
+ * a small gzip can inflate to far more.
+ */
+async function verifyJd(
+  gz: Uint8Array,
+  expected: string,
+  limit = MAX_BLOB_BYTES,
+): Promise<{ inflated: number; error?: { message: string; status: 400 | 413 } }> {
+  let text: Uint8Array | null;
+  try {
+    text = await gunzip(gz, limit);
+  } catch (error) {
+    if (error instanceof GunzipLimitError)
+      return { inflated: limit, error: { message: "Too large", status: 413 } };
+    text = null;
+  }
+  if (!text || (await sha256(text)) !== expected)
+    return { inflated: text?.byteLength ?? 0, error: { message: "Hash mismatch", status: 400 } };
+  return { inflated: text.byteLength };
+}
 
 /**
  * The request body as bytes, or null when it is over `max`. A declared length is refused before anything is read;
@@ -112,18 +146,41 @@ export function ingestRoutes({
   routes.put("/v1/blobs/jd/:hash", write, zValidator("param", z.object({ hash })), async (c) => {
     const bytes = await bodyBytes(c.req.raw, MAX_BLOB_BYTES);
     if (!bytes) return c.json({ error: "Too large" }, 413);
-    // The text is inflated only up to the same cap: a small gzip can inflate to far more.
-    let text: Uint8Array | null;
-    try {
-      text = await gunzip(bytes, MAX_BLOB_BYTES);
-    } catch (error) {
-      if (error instanceof GunzipLimitError) return c.json({ error: "Too large" }, 413);
-      text = null;
-    }
-    if (!text || (await sha256(text)) !== c.req.valid("param").hash)
-      return c.json({ error: "Hash mismatch" }, 400);
+    const { error } = await verifyJd(bytes, c.req.valid("param").hash);
+    if (error) return c.json({ error: error.message }, error.status);
     await blobs.put(jdKey(c.req.valid("param").hash), bytes);
     return c.body(null, 204);
+  });
+
+  /**
+   * Up to JD_BATCH_MAX descriptions in one request. Each is verified like a PUT, one at a time (its text is dropped
+   * before the next is inflated), and the batch together may inflate to at most MAX_BATCH_INFLATED_BYTES; past that
+   * the whole request is refused with 413 and nothing is stored. A description whose address does not match its text
+   * is not stored and is named in `rejected`; the rest of the batch is stored.
+   */
+  routes.post("/v1/blobs/jd", write, async (c) => {
+    const bytes = await bodyBytes(c.req.raw, MAX_BATCH_BODY_BYTES);
+    if (!bytes) return c.json({ error: "Too large" }, 413);
+    let parsed: ReturnType<typeof jdBatchSchema.safeParse>;
+    try {
+      parsed = jdBatchSchema.safeParse(JSON.parse(new TextDecoder().decode(bytes)));
+    } catch {
+      return c.json({ error: "Invalid JSON" }, 400);
+    }
+    if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
+    const accepted: { hash: string; gz: Uint8Array }[] = [];
+    const rejected: { hash: string; error: string }[] = [];
+    let budget = MAX_BATCH_INFLATED_BYTES;
+    for (const blob of parsed.data.blobs) {
+      const gz = fromBase64(blob.gz);
+      const { inflated, error } = await verifyJd(gz, blob.hash, budget);
+      budget -= inflated;
+      if (error?.status === 413) return c.json({ error: "Too large" }, 413);
+      if (error) rejected.push({ hash: blob.hash, error: error.message });
+      else accepted.push({ hash: blob.hash, gz });
+    }
+    await Promise.all(accepted.map((item) => blobs.put(jdKey(item.hash), item.gz)));
+    return c.json({ stored: accepted.length, rejected });
   });
 
   routes.post("/v1/runs/:id/jobs", write, zValidator("json", jobsBatchSchema), async (c) => {

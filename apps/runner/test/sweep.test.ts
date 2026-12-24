@@ -23,6 +23,7 @@ const board = (platform: string, key: string): SourceConfig => ({
 const def = (name: string, concurrency: number, gapMs = 0, floorMs?: number): LaneDef => ({
   name,
   platforms: [name],
+  heavy: false,
   settings: {
     concurrency,
     ceiling: concurrency,
@@ -489,6 +490,25 @@ describe("learned limits", () => {
     );
     expect(slow.settings.gapMs).toBe(4000);
   });
+
+  it("restores a multi-host lane's gap and its guard no slower than a host's cap", () => {
+    const lane = new Lane({ ...def("workday", 6, 250), multiHost: true }, [], tuning, () => {});
+    // What a burst of IP-wide 429s left behind (2026-12-24): a 2-minute gap would hold every pod to one request in
+    // 2 minutes, a day per Workday board.
+    lane.applyLearned(
+      {
+        at: 0,
+        perHost: 4,
+        gapMs: 120_000,
+        last429At: null,
+        perHostBad: null,
+        badGap: 60_000,
+        hosts: {},
+      },
+      1000,
+    );
+    expect(lane.settings.gapMs).toBe(tuning.hostGapCapMs);
+  });
 });
 
 describe("409 busy", () => {
@@ -699,6 +719,28 @@ describe("sweep", () => {
     expect(t.lane("a").settings.concurrency).toBe(1);
   });
 
+  it("gives a freed slot to the lane with the fewest boards in flight, not the first lane", async () => {
+    let release = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    // Lane a's boards hang; lane b's finish at once. With room for 4, b must keep its share.
+    const t = setup(
+      [def("a", 4), def("b", 4)],
+      { a: ["1", "2", "3", "4", "5"], b: ["1", "2", "3", "4", "5", "6"] },
+      async (source) => {
+        if (source.platform === "a") await held;
+        return ok;
+      },
+    );
+    t.control({ global: { maxInFlight: 4 } });
+    const run = t.sweep.run();
+    // In a fixed order lane a takes every slot b frees and b stalls with 4 left.
+    await until(() => t.lane("b").done === 6);
+    release();
+    expect(await run).toBe("finished");
+  });
+
   it("shrinks in-flight capacity and pauses starts when ingest answers 503", async () => {
     const t = setup([def("a", 1)], { a: ["1"] }, async () => ok);
     t.sweep.observeApi(503, 10, 40);
@@ -808,6 +850,36 @@ describe("settings and classification", () => {
     expect(
       classifyOutcome(
         outcome({ listingComplete: false, issues: [{ code: "schema", message: "bad json" }] }),
+      ).kind,
+    ).toBe("permanent");
+    // A skipped row is a note; the short page is why the listing is incomplete, and worth another try.
+    expect(
+      classifyOutcome(
+        outcome({
+          listingComplete: false,
+          issues: [
+            { code: "schema", message: "Workday posting without externalPath skipped" },
+            {
+              code: "pagination",
+              message: "Workday short page at offset 1000: received 4 of 610 jobs",
+            },
+          ],
+        }),
+      ),
+    ).toEqual({
+      kind: "retryable",
+      reason: "Workday short page at offset 1000: received 4 of 610 jobs",
+    });
+    // A refusal still wins over a gap: retrying a blocked board changes nothing.
+    expect(
+      classifyOutcome(
+        outcome({
+          listingComplete: false,
+          issues: [
+            { code: "pagination", message: "short page" },
+            { code: "blocked", message: "redirect off the allowlist" },
+          ],
+        }),
       ).kind,
     ).toBe("permanent");
   });

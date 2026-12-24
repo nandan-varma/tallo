@@ -2,7 +2,7 @@ import { prepareJob } from "@tallo/catalog";
 import type { CollectContext, HttpResponse, Json, JsonObject } from "@tallo/contracts";
 import { jobFactsSchema, obj } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
-import { apple, SchemaError } from "../src/index.ts";
+import { apple, PostingGone, SchemaError } from "../src/index.ts";
 import { drain, fixture, source } from "./helpers.ts";
 
 const src = source("apple", "careers");
@@ -129,6 +129,27 @@ describe("apple", () => {
     expect(apple.fingerprint?.({ ...first, postingTitle: "Renamed" })).not.toEqual(
       apple.fingerprint?.(first),
     );
+  });
+
+  it("treats a posting the API no longer has (404) as gone, and other failures as failures", async () => {
+    const failing = (status: number): CollectContext => ({
+      http: {
+        getJson: async () => {
+          throw Object.assign(new Error(`HTTP ${status}`), { status });
+        },
+        postJson: async () => {
+          throw new Error("unexpected postJson");
+        },
+        getText: async () => {
+          throw new Error("unexpected getText");
+        },
+      },
+      maxPostings: 1000,
+      record() {},
+    });
+    const posting = { id: "999999999999", listing: {} };
+    await expect(apple.detail?.(src, posting, failing(404))).rejects.toBeInstanceOf(PostingGone);
+    await expect(apple.detail?.(src, posting, failing(500))).rejects.toThrow("HTTP 500");
   });
 
   it("prepares a valid job fact row", async () => {

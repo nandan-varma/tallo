@@ -5,7 +5,7 @@ import type { Outcome } from "@tallo/collect";
 import type { SourceConfig } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
 import type { SourceState } from "../src/due.ts";
-import { planSweep } from "../src/sweep/board.ts";
+import { duePlan, planSweep } from "../src/sweep/board.ts";
 import { Sweep, sweepPaths, type Timing } from "../src/sweep/controller.ts";
 import {
   type BoardChoices,
@@ -30,6 +30,7 @@ const board = (platform: string, key: string): SourceConfig => ({
 const lanes: LaneDef[] = ["a", "b"].map((name) => ({
   name,
   platforms: [name],
+  heavy: false,
   settings: {
     concurrency: 1,
     ceiling: 1,
@@ -129,6 +130,28 @@ describe("catalogue freshness", () => {
     // a:fresh is pinned but not due (fresh): pinning orders boards, it never forces a run.
     expect(work.get("a")?.map((b) => b.id)).toEqual(["a:old", "a:week"]);
     expect(work.get("b")?.map((b) => b.id)).not.toContain("b:gone");
+  });
+
+  it("uses the heavy interval only for heavy lanes", () => {
+    const heavyLane: LaneDef = {
+      ...(lanes[0] as LaneDef),
+      name: "h",
+      platforms: ["workday"],
+      heavy: true,
+    };
+    const lightLane: LaneDef = { ...(lanes[0] as LaneDef), name: "g", platforms: ["greenhouse"] };
+    const configured = [board("workday", "w"), board("greenhouse", "g")];
+    const state = new Map<string, SourceState>([
+      ["workday:w", row(30 / 24)],
+      ["greenhouse:g", row(30 / 24)],
+    ]);
+    const work = planSweep(configured, state, [heavyLane, lightLane], {
+      staleHours: 24,
+      heavyStaleHours: 48,
+      now: NOW,
+    });
+    expect(work.get("h")?.map((b) => b.id)).toEqual([]);
+    expect(work.get("g")?.map((b) => b.id)).toEqual(["greenhouse:g"]);
   });
 
   it("reads boards.json and refuses a wrong shape", () => {
@@ -255,5 +278,109 @@ describe("a pass writes the freshness files", () => {
     expect(index.find((e) => e.source === "a:two")?.skipped).toBe(true);
     expect(index.find((e) => e.source === "a:four")?.pinned).toBe(true);
     expect(read(t.paths.freshness).skipped).toBe(1);
+  });
+});
+
+describe("duePlan", () => {
+  const heavyLane: LaneDef = {
+    ...(lanes[0] as LaneDef),
+    name: "h",
+    platforms: ["workday"],
+    heavy: true,
+  };
+  const lightLane: LaneDef = {
+    ...(lanes[0] as LaneDef),
+    name: "a",
+    platforms: ["a"],
+    heavy: false,
+  };
+  const emptyLane: LaneDef = {
+    ...(lanes[0] as LaneDef),
+    name: "empty",
+    platforms: ["empty"],
+    heavy: false,
+  };
+  const planLanes = [lightLane, heavyLane, emptyLane];
+  const nowSec = NOW / 1000;
+  const configured = [
+    board("a", "failed"),
+    board("a", "never"),
+    board("a", "skipped"),
+    board("a", "empty-backoff"),
+    board("workday", "heavy"),
+    board("zzz", "unlaned"),
+  ];
+  const state = new Map<string, SourceState>([
+    // Last run failed/partial, with a server back-off ending 5 h from now.
+    [
+      "a:failed",
+      row(10, {
+        id: "a:failed",
+        lastStatus: "partial",
+        nextDueAt: nowSec + 5 * 3600,
+      }),
+    ],
+    // Recently completed but empty for long enough to wait weekly: due when 7 days old (+24 h).
+    [
+      "a:empty-backoff",
+      row(6, {
+        id: "a:empty-backoff",
+        lastPostingsAt: ago(40),
+      }),
+    ],
+    ["a:skipped", row(30, { id: "a:skipped" })],
+    // Heavy board 30 h old: not due at stale 24, due at heavy 48.
+    ["workday:heavy", row(30 / 24, { id: "workday:heavy" })],
+    ["zzz:unlaned", row(100, { id: "zzz:unlaned" })],
+  ]);
+  const choices: BoardChoices = {
+    pinned: new Set(["a:empty-backoff"]),
+    skipped: new Set(["a:skipped"]),
+  };
+
+  it("matches planSweep at every hourly offset around now", () => {
+    const hours = 48;
+    const plan = duePlan(configured, state, planLanes, {
+      staleHours: 24,
+      heavyStaleHours: 48,
+      now: NOW,
+      choices,
+      hours,
+    });
+    expect(plan.updatedAt).toBe(new Date(NOW).toISOString());
+    expect(plan.staleHours).toBe(24);
+    expect(plan.heavyStaleHours).toBe(48);
+    expect(plan.hours).toBe(hours);
+    expect(Object.keys(plan.lanes)).toEqual(["a", "h", "empty"]);
+    expect(plan.lanes.empty).toEqual({
+      heavy: false,
+      dueAt: new Array(2 * hours + 1).fill(0),
+      waitedAt: new Array(2 * hours + 1).fill(0),
+    });
+    for (let i = 0; i < 2 * hours + 1; i++) {
+      const at = NOW + (i - hours) * 3_600_000;
+      const work = planSweep(configured, state, planLanes, {
+        staleHours: 24,
+        heavyStaleHours: 48,
+        now: at,
+        choices,
+      });
+      for (const lane of planLanes) {
+        expect(plan.lanes[lane.name]?.dueAt[i], `${lane.name} at index ${i}`).toBe(
+          work.get(lane.name)?.length ?? 0,
+        );
+      }
+    }
+    // Spot-check the interesting offsets.
+    expect(plan.lanes.a?.dueAt[hours]).toBe(1); // never-run only
+    expect(plan.lanes.a?.dueAt[hours + 5]).toBe(2); // failed (back-off ends) joins
+    expect(plan.lanes.a?.dueAt[hours + 24]).toBe(3); // empty-backoff joins
+    expect(plan.lanes.h?.dueAt[hours]).toBe(0);
+    expect(plan.lanes.h?.dueAt[hours + 18]).toBe(0); // 30 h old is still under 48 h
+    expect(plan.lanes.h?.dueAt[hours + 19]).toBe(1); // past 48 h
+    // Waits run per board: the never-run board has been due since the window began; the heavy one just joined.
+    expect(plan.lanes.a?.waitedAt[hours]).toBe(hours);
+    expect(plan.lanes.h?.waitedAt[hours + 19]).toBe(0);
+    expect(plan.lanes.h?.waitedAt[hours + 21]).toBe(2);
   });
 });

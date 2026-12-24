@@ -267,7 +267,7 @@ export class Lane {
       this.perHostWhy = `+1 after ${this.tuning.perHostCleanRequests} clean requests`;
       this.emit(`${this.name}: perHost ${before} -> ${s.perHost} (ceiling ${s.perHostCeiling})`);
     }
-    const floor = Math.max(this.gapFloor(), Math.ceil(this.badGap * 1.25));
+    const floor = this.clampGap(Math.ceil(this.badGap * 1.25));
     const gapBefore = s.gapMs;
     if (gapBefore > floor) {
       s.gapMs = Math.max(floor, Math.floor(gapBefore / 2));
@@ -317,6 +317,16 @@ export class Lane {
     this.perHostWhy = "ceiling set by owner";
   }
 
+  /** The slowest lane gap: for a multi-host lane it is every host's floor, so no more than a host's own cap. */
+  private gapCap(): number {
+    return this.multiHost ? this.tuning.hostGapCapMs : this.tuning.gapCapMs;
+  }
+
+  /** `gap` within the cap, but never under the lane's floor (its configured or ordered gap wins over the cap). */
+  private clampGap(gap: number): number {
+    return Math.max(this.gapFloor(), Math.min(this.gapCap(), gap));
+  }
+
   /** What to persist; null when the lane made no request this sweep. */
   snapshot(now: number): LearnedLane | null {
     if (this.requests === 0) return null;
@@ -340,8 +350,8 @@ export class Lane {
     const s = this.settings;
     s.perHost = Math.max(1, Math.min(l.perHost, s.perHostCeiling));
     // Either direction: a slower gap is the punishment that held, a faster one is a probe that paid off.
-    s.gapMs = Math.max(this.gapFloor(), l.gapMs);
-    if (l.badGap) this.badGap = l.badGap;
+    s.gapMs = this.clampGap(l.gapMs);
+    if (l.badGap) this.badGap = Math.min(this.gapCap(), l.badGap);
     if (l.perHostBad) {
       this.perHostBad = l.perHostBad;
       this.perHostBadAt = l.last429At ?? l.at;
@@ -479,7 +489,7 @@ export class Lane {
     this.lastDecrease = now;
     const s = this.settings;
     const gap = s.gapMs;
-    this.badGap = Math.max(this.badGap, gap);
+    this.badGap = Math.min(this.gapCap(), Math.max(this.badGap, gap));
     // Geometric backoff. Without Retry-After the host gives no hint, so start high and learn downwards.
     const next =
       retryAfterMs !== undefined
@@ -491,12 +501,14 @@ export class Lane {
     const perHostBefore = this.settings.perHost;
     if (fromHosts) {
       // Broad 429: slow the rate the whole lane may start requests at. Parallelism stays, so the pods that are fine
-      // keep working; a pod that complained has its own larger gap on top of this.
-      s.gapMs = Math.min(this.tuning.gapCapMs, Math.max(gap * 2, this.tuning.retryAfterGapMs));
+      // keep working; a pod that complained has its own larger gap on top of this. This gap is every host's floor,
+      // so it stops at the host cap: minutes per request per host would stall a Workday board (~1,450 requests)
+      // for a day, and the lane's board limit is what bounds an IP-wide throttle.
+      s.gapMs = this.clampGap(Math.max(gap * 2, this.tuning.retryAfterGapMs));
       this.applyLimits();
     } else {
       s.concurrency = Math.max(1, Math.floor(s.concurrency / 2));
-      s.gapMs = Math.min(this.tuning.gapCapMs, next);
+      s.gapMs = this.clampGap(next);
       this.applyLimits();
       this.lowerPerHost(now);
     }
@@ -522,7 +534,7 @@ export class Lane {
     const concurrency = Math.min(s.ceiling, s.concurrency + 1);
     if (now !== undefined && this.badGap > 0 && now - this.last429At >= this.tuning.badGapForgetMs)
       this.badGap = Math.floor(this.badGap / 2);
-    const floor = Math.max(this.gapFloor(), Math.ceil(this.badGap * 1.25));
+    const floor = this.clampGap(Math.ceil(this.badGap * 1.25));
     let gap = s.gapMs > floor ? Math.max(floor, Math.floor(s.gapMs / 2)) : s.gapMs;
     if (gap > this.baseGap && gap < 250) gap = Math.max(this.baseGap, floor);
     if (concurrency === s.concurrency && gap === s.gapMs) return;

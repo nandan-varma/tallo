@@ -40,7 +40,12 @@ public struct NextPassEstimate: Equatable, Sendable {
   public static let minimumBasis = 20
 
   public init(freshness: Freshness, last: PassRecord?) {
-    boards = freshness.dueNow
+    self.init(boards: freshness.dueNow, last: last)
+  }
+
+  /// For a pass of `boards` boards (from the plan).
+  public init(boards: Int, last: PassRecord?) {
+    self.boards = boards
     if let last, last.due >= Self.minimumBasis, boards > 0 {
       duration = last.duration * Double(boards) / Double(last.due)
     }
