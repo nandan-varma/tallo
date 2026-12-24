@@ -309,5 +309,4 @@ it("formats ranges and one-sided structured compensation without parsing prose",
   expect(formatPay([{ ...band, min: 150000, max: 180000 }])).toBe("USD 150,000–180,000 a year");
   expect(formatPay([{ ...band, min: 150000 }])).toBe("USD 150,000+ a year");
   expect(formatPay([{ ...band, max: 180000 }])).toBe("USD up to 180,000 a year");
-  expect(formatPay([{ ...band, min: 1, inferred: true }])).toBeNull();
 });

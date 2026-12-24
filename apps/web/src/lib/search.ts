@@ -115,7 +115,6 @@ export function postedAgo(iso: string, now = Date.now()): string | null {
 export function formatPay(compensation: Money[]): string | null {
   const band = compensation.find(
     (b) =>
-      !b.inferred &&
       b.component === "base" &&
       b.interval !== "once" &&
       b.interval !== "unknown" &&

@@ -19,7 +19,7 @@ import {
   STALE_HIDE_DAYS,
   titleTokens as tokenizeTitle,
 } from "@tallo/contracts";
-import { and, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { BlobStore } from "./blobs.ts";
 import { jdKey, rawKey } from "./blobs.ts";
@@ -840,107 +840,6 @@ export async function purgeClosed(
   limit = PURGE_CLOSED_DEFAULT_LIMIT,
 ): Promise<number> {
   return (await purgeClosedPage(db, { days, now, limit })).jobs;
-}
-
-/** Rows scanned per admin request when stripping historical inferred values. */
-export const INFERRED_BATCH = 500;
-
-export interface InferredCleanup {
-  dryRun: boolean;
-  /** Rows with the stored marker in this page. */
-  scanned: number;
-  /** Rows with inferred entries (or a stale `inferred` key) removed; previewed on a dry run. */
-  changed: number;
-  /** Id to pass as `after` for the next page; null when this page reached the end. */
-  next: number | null;
-}
-
-const INFERRED_MARKER = '%"inferred":%';
-
-/** Whether a stored `facts` object has any inferred pay or experience entry (or an `inferred` key on one). */
-const hasInferred = sql`(
-  EXISTS (
-    SELECT 1 FROM json_each(${jobs.facts}, '$.compensation') AS item
-    WHERE json_type(item.value) = 'object'
-      AND json_extract(item.value, '$.inferred') IS NOT NULL
-  ) OR EXISTS (
-    SELECT 1 FROM json_each(${jobs.facts}, '$.experience') AS item
-    WHERE json_type(item.value) = 'object'
-      AND json_extract(item.value, '$.inferred') IS NOT NULL
-  )
-)`;
-
-/**
- * Remove text-heuristic pay/experience entries from stored facts in place. Entries flagged `inferred: true` are
- * dropped (they were never source-stated); on kept entries any `inferred` key is removed. Facts are not part of any
- * index or trigger, so the write costs the changed row only. The scan is keyset-bounded by `after`/`limit`; an
- * optional `sources` list seeks the owning boards through `jobs_source_posting_idx` instead of scanning the catalog.
- */
-export function stripInferredFactsSql() {
-  const cleanedList = (path: "$.compensation" | "$.experience") => sql`json((
-    SELECT coalesce(
-      json_group_array(
-        CASE json_type(item.value)
-          WHEN 'object' THEN json(json_remove(item.value, '$.inferred'))
-          WHEN 'array' THEN json(item.value)
-          ELSE json_quote(item.value)
-        END
-        ORDER BY item.key
-      ),
-      json('[]')
-    )
-    FROM json_each(${jobs.facts}, ${path}) AS item
-    WHERE coalesce(json_extract(item.value, '$.inferred'), 0) != 1
-  ))`;
-  const pay = sql`CASE WHEN json_type(${jobs.facts}, '$.compensation') = 'array'
-    THEN json_set(${jobs.facts}, '$.compensation', ${cleanedList("$.compensation")})
-    ELSE ${jobs.facts} END`;
-  return sql`CASE WHEN json_type(${jobs.facts}, '$.experience') = 'array'
-    THEN json_set(${pay}, '$.experience', ${cleanedList("$.experience")})
-    ELSE ${pay} END`;
-}
-
-export async function stripInferredFacts(
-  db: Db,
-  {
-    dryRun = false,
-    after = 0,
-    limit = INFERRED_BATCH,
-    sources: sourceIds,
-  }: { dryRun?: boolean; after?: number; limit?: number; sources?: string[] } = {},
-): Promise<InferredCleanup> {
-  const bounded = Math.min(Math.max(Math.trunc(limit), 1), 1000);
-  const bySource =
-    sourceIds && sourceIds.length > 0 ? sql`${jobs.sourceId} IN ${jsonIds(sourceIds)}` : undefined;
-  const selected = await db
-    .select({ id: jobs.id })
-    .from(jobs)
-    .where(and(gt(jobs.id, after), sql`${jobs.facts} LIKE ${INFERRED_MARKER}`, bySource))
-    .orderBy(jobs.id)
-    .limit(bounded);
-  const ids = selected.map((row) => row.id);
-  let changed = 0;
-  if (ids.length > 0) {
-    if (dryRun) {
-      const [row] = await db
-        .select({ n: sql<number>`count(*)` })
-        .from(jobs)
-        .where(and(sql`${jobs.id} IN ${jsonIds(ids)}`, hasInferred));
-      changed = Number(row?.n ?? 0);
-    } else {
-      const updated = await db
-        .update(jobs)
-        .set({ facts: stripInferredFactsSql() })
-        .where(and(sql`${jobs.id} IN ${jsonIds(ids)}`, hasInferred));
-      changed = changedRows(updated, "strip inferred");
-    }
-  }
-  return {
-    dryRun,
-    scanned: selected.length,
-    changed,
-    next: selected.length === bounded ? (ids[ids.length - 1] ?? null) : null,
-  };
 }
 
 /** Record intent before uploading so an interrupted upload remains discoverable by cleanup. */

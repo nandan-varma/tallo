@@ -152,7 +152,6 @@ Quantities keep source semantics: "3+ years" is `{min: 3, kind: required}`, neve
 components keep currency, the interval the source states (never annualized), component type and region. Unknown stays
 NULL. Nothing is parsed from text: no heuristics in the database (see `decisions.md` D6). The one derived string is the
 result's `pay` line: the first base pay the source stated with a rate interval, e.g. "USD 90000-95000 per hour".
-`inferred` on a value marks text-parsed data; no platform sets it today and the pay line never uses it.
 
 ## API layout
 
