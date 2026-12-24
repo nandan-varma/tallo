@@ -12,11 +12,10 @@ import {
   memoryBlobs,
   meterD1,
   pruneRuns,
-  rawKey,
   retireSources,
   schema,
   sweepJdOrphans,
-  sweepRawOrphans,
+  sweepRawPacks,
   sweepScratch,
 } from "@tallo/db";
 import { eq } from "drizzle-orm";
@@ -173,7 +172,6 @@ it("starts and finalizes a run on a real D1 binding", async () => {
     emptyIsAuthoritative: true,
     requests: 1,
     finishedAt: now + 1,
-    rawKey: null,
     issues: [],
   });
   expect(finalized.status).toBe(200);
@@ -299,11 +297,10 @@ it("drains blob GC on real D1, deleting orphans and repairing missing referenced
   expect(await db.select().from(schema.blobGc)).toEqual([{ hash: missing, queuedAt: now }]);
 });
 
-it("retires a large board in pages on real D1 and deletes its raw packs on the final page", async () => {
-  const { db, blobs } = metered();
+it("retires a large board in pages on real D1 and removes history on the final page", async () => {
+  const { db } = metered();
   const now = Math.floor(Date.now() / 1000);
   const sourceId = "greenhouse:paged";
-  const pack = rawKey(sourceId, "run-pack");
   await db.insert(schema.sources).values({
     id: sourceId,
     platform: "greenhouse",
@@ -314,15 +311,13 @@ it("retires a large board in pages on real D1 and deletes its raw packs on the f
     status: "retiring",
   });
   await db.insert(schema.runs).values({
-    id: "run-pack",
+    id: "run-history",
     sourceId,
     runnerId: "mac",
     collectorVersion: "t",
     startedAt: now - 100,
     status: "complete",
-    rawKey: pack,
   });
-  await blobs.put(pack, new Uint8Array([9]));
   await seedJobs(
     Array.from({ length: 1005 }, (_, i) => ({
       sourceId,
@@ -331,23 +326,20 @@ it("retires a large board in pages on real D1 and deletes its raw packs on the f
     })),
   );
 
-  const first = await retireSources(db, [sourceId], { now, blobs });
+  const first = await retireSources(db, [sourceId], { now });
   expect(first).toMatchObject({ done: false, remaining: 5, jobs: 1000 });
-  expect(first.rawKeys).toEqual([]);
-  expect(await blobs.has(pack)).toBe(true);
   expect((await db.select().from(schema.sources))[0]?.status).toBe("retiring");
+  expect(await db.select().from(schema.runs)).toHaveLength(1);
 
-  const second = await retireSources(db, [sourceId], { now, blobs });
+  const second = await retireSources(db, [sourceId], { now });
   expect(second).toMatchObject({ done: true, remaining: 0, jobs: 5 });
-  expect(second.rawKeys).toEqual([pack]);
-  expect(await blobs.has(pack)).toBe(false);
   expect(await db.select().from(schema.sources)).toHaveLength(0);
   expect(await db.select().from(schema.runs)).toHaveLength(0);
   expect(await db.select().from(schema.jobs)).toHaveLength(0);
   expect(await db.select().from(schema.blobGc)).toHaveLength(1005);
 });
 
-it("sweeps jd and raw orphans through real D1 and the R2 wrapper", async () => {
+it("sweeps jd orphans through real D1 and the R2 wrapper", async () => {
   const { db, blobs } = metered();
   const now = Math.floor(Date.now() / 1000);
   const referencedJd = hash("6");
@@ -360,24 +352,33 @@ it("sweeps jd and raw orphans through real D1 and the R2 wrapper", async () => {
   expect(jd.counts).toMatchObject({ seen: 2, referenced: 1, orphans: 1, queued: 1 });
   expect(await blobs.has(jdKey(orphanJd))).toBe(true);
   expect((await db.select().from(schema.blobGc)).map((row) => row.hash)).toEqual([orphanJd]);
+});
 
-  const referencedRaw = rawKey("greenhouse:acme", "run-ref");
-  const orphanRaw = rawKey("greenhouse:acme", "run-orphan");
-  await blobs.put(referencedRaw, new Uint8Array(5));
-  await blobs.put(orphanRaw, new Uint8Array(5));
-  await db.insert(schema.runs).values({
-    id: "run-ref",
-    sourceId: "greenhouse:acme",
-    runnerId: "mac",
-    collectorVersion: "t",
-    startedAt: now - 8 * DAY,
-    status: "complete",
-    rawKey: referencedRaw,
+it("sweeps every raw/ object in R2 list pages on the real R2 binding, leaving jd/ alone", async () => {
+  const { blobs } = metered();
+  await blobs.put("raw/greenhouse:acme/run-a.ndjson.gz", new Uint8Array(4));
+  await blobs.put("raw/lever:other/run-b.ndjson.gz", new Uint8Array(6));
+  await blobs.put(jdKey(hash("a")), new Uint8Array(8));
+
+  const dry = await sweepRawPacks(blobs, { dryRun: true, limit: 1 });
+  expect(dry).toMatchObject({
+    dryRun: true,
+    counts: { seen: 1, deleted: 0 },
+    nextCursor: expect.any(String),
   });
-  const raw = await sweepRawOrphans(db, blobs, now + 8 * DAY, { limit: 100 });
-  expect(raw.counts).toMatchObject({ seen: 2, referenced: 1, orphans: 1, deleted: 1 });
-  expect(await blobs.has(orphanRaw)).toBe(false);
-  expect(await blobs.has(referencedRaw)).toBe(true);
+  expect(await blobs.has("raw/greenhouse:acme/run-a.ndjson.gz")).toBe(true);
+
+  const first = await sweepRawPacks(blobs, { dryRun: false, limit: 1 });
+  expect(first).toMatchObject({ counts: { seen: 1, deleted: 1 }, nextCursor: expect.any(String) });
+  const second = await sweepRawPacks(blobs, {
+    dryRun: false,
+    limit: 1,
+    cursor: first.nextCursor,
+  });
+  expect(second).toMatchObject({ counts: { seen: 1, deleted: 1 }, nextCursor: null });
+  expect(await blobs.has("raw/greenhouse:acme/run-a.ndjson.gz")).toBe(false);
+  expect(await blobs.has("raw/lever:other/run-b.ndjson.gz")).toBe(false);
+  expect(await blobs.has(jdKey(hash("a")))).toBe(true);
 });
 
 it("sweeps scratch pages with a persisted cursor on real D1", async () => {
@@ -532,49 +533,32 @@ it("applyJobs looks up blob_gc and valid references with json_each on real D1", 
   expect(checked).toEqual([jdKey(prepared.facts.jdHash), jdKey(prepared.facts.jdHash)]);
 });
 
-it("prunes superseded raw packs with a window query on real D1", async () => {
-  const { db, blobs } = metered();
+it("prunes expired runs on real D1 through the started_at index", async () => {
+  const { db } = metered();
   const now = Math.floor(Date.now() / 1000);
-  await db.insert(schema.sources).values({
-    id: "live",
-    platform: "lever",
-    key: "live",
-    company: "Live",
-    companySlug: "live",
-    params: {},
-  });
-  const ids = ["live-a", "live-b", "live-c", "live-d"];
-  for (const [i, id] of ids.entries()) {
-    const key = rawKey("live", id);
+  for (const [id, age] of [
+    ["old-a", 40],
+    ["old-b", 35],
+    ["recent-a", 10],
+    ["recent-b", 1],
+  ] as const)
     await db.insert(schema.runs).values({
       id,
       sourceId: "live",
       runnerId: "mac",
       collectorVersion: "t",
-      startedAt: now - (ids.length - i) * DAY,
+      startedAt: now - age * DAY,
       status: "complete",
-      rawKey: key,
     });
-    await blobs.put(key, new Uint8Array([i]));
-  }
 
   let pruned: Awaited<ReturnType<typeof pruneRuns>>;
   const cost = await measure(async () => {
-    pruned = await pruneRuns(db, blobs, now);
+    pruned = await pruneRuns(db, now);
   });
-  expect(pruned!).toEqual({ packs: 2, runs: 0 });
+  expect(pruned!).toEqual({ runs: 2 });
   expect(cost.statements).toBeGreaterThan(0);
-  expect(await blobs.has(rawKey("live", "live-a"))).toBe(false);
-  expect(await blobs.has(rawKey("live", "live-b"))).toBe(false);
-  expect(await blobs.has(rawKey("live", "live-c"))).toBe(true);
-  expect(await blobs.has(rawKey("live", "live-d"))).toBe(true);
-  const rows = await db
-    .select({ id: schema.runs.id, rawKey: schema.runs.rawKey })
-    .from(schema.runs);
-  expect(
-    rows
-      .filter((row) => row.rawKey !== null)
-      .map((row) => row.id)
-      .sort(),
-  ).toEqual(["live-c", "live-d"]);
+  expect((await db.select().from(schema.runs)).map((row) => row.id).sort()).toEqual([
+    "recent-a",
+    "recent-b",
+  ]);
 });

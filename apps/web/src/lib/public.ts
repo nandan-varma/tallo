@@ -224,8 +224,9 @@ async function outcomeOf(pathAndQuery: string, deps: PublicDeps): Promise<Outcom
   if (deps.cache && storable(response)) {
     try {
       await deps.cache.put(key, response.clone());
-    } catch {
-      // A failed store only costs the next request its cache hit.
+    } catch (error) {
+      // A failed store only costs the next request its cache hit; leave a trace for the operator.
+      console.error("edge cache store failed", error);
     }
   }
   return { response, cache: deps.cache ? "miss" : "none", cost };

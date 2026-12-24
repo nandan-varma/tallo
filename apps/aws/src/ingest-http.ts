@@ -102,7 +102,7 @@ export function createHttpIngest(options: HttpIngestOptions): Ingest {
     diffOrFinish: (
       runId: string,
       postings: { id: string; hash: string }[],
-      finish: Omit<Finalize, "seenIds" | "rawKey">,
+      finish: Omit<Finalize, "seenIds">,
     ) =>
       json<{ changed: string[]; finalized?: FinalizeResult }>(
         "POST",
@@ -137,11 +137,6 @@ export function createHttpIngest(options: HttpIngestOptions): Ingest {
       });
       return applyResultSchema.parse(body);
     },
-
-    putRaw: (runId: string, gz: Uint8Array) =>
-      request("PUT", `v1/runs/${runId}/raw`, { bytes: gz })
-        .then((r) => r.json() as Promise<{ key: string }>)
-        .then((r) => r.key),
 
     finalize: (runId: string, body: Finalize) =>
       json<FinalizeResult>("POST", `v1/runs/${runId}/finalize`, body),

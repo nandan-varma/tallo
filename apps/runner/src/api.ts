@@ -154,7 +154,7 @@ export function createApi(
     diffOrFinish: (
       runId: string,
       postings: { id: string; hash: string }[],
-      finish: Omit<Finalize, "seenIds" | "rawKey">,
+      finish: Omit<Finalize, "seenIds">,
     ) =>
       client
         .post(`v1/runs/${runId}/diff-or-finish`, { json: { postings, finish } })
@@ -193,11 +193,6 @@ export function createApi(
         })
         .json()
         .then((body) => applyResultSchema.parse(body)),
-    putRaw: (runId: string, gz: Uint8Array) =>
-      client
-        .put(`v1/runs/${runId}/raw`, { body: gz as Uint8Array<ArrayBuffer> })
-        .json<{ key: string }>()
-        .then((r) => r.key),
     finalize: (runId: string, body: Finalize) =>
       client.post(`v1/runs/${runId}/finalize`, { json: body }).json<FinalizeResult>(),
     dedupeRebuild: (full: boolean, after?: string) =>
@@ -227,8 +222,8 @@ export function createApi(
       client.post("v1/admin/maintenance/blob-gc", { json: body }).json<MaintenancePage>(),
     maintenanceJdOrphans: (body: { dryRun: boolean; limit?: number; cursor?: string | null }) =>
       client.post("v1/admin/maintenance/jd-orphans", { json: body }).json<MaintenancePage>(),
-    maintenanceRawOrphans: (body: { dryRun: boolean; limit?: number; cursor?: string | null }) =>
-      client.post("v1/admin/maintenance/raw-orphans", { json: body }).json<MaintenancePage>(),
+    maintenanceRawPacks: (body: { dryRun: boolean; limit?: number; cursor?: string | null }) =>
+      client.post("v1/admin/maintenance/raw-packs", { json: body }).json<MaintenancePage>(),
     maintenanceScratch: (body: { dryRun: boolean; limit?: number; cursor?: string | null }) =>
       client.post("v1/admin/maintenance/scratch", { json: body }).json<MaintenancePage>(),
   };

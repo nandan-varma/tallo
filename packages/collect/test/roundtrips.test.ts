@@ -64,7 +64,6 @@ function server(opts: { conditional: boolean }) {
       for (const j of ready) hashes.set(j.postingId, j.sourceHash);
       return { applied: ready.length, missingBlobs, invalid: [], bounded: [] };
     }),
-    putRaw: note("raw", async () => "raw/key"),
     finalize: note("finalize", finalize),
     diffOrFinish: note("diff+finalize", async (id, postings, finish) => {
       const changed = diffNow(postings);
@@ -74,7 +73,6 @@ function server(opts: { conditional: boolean }) {
         finalized: await finalize(id, {
           ...finish,
           seenIds: postings.map((p) => p.id),
-          rawKey: null,
         }),
       };
     }),
@@ -106,7 +104,6 @@ describe("ingest round trips per board", () => {
       "jobs",
       ...Array(n).fill("putJd"),
       "jobs",
-      "raw",
       "finalize",
     ]);
     expect(outcome.changed).toBeGreaterThan(0);
@@ -116,12 +113,12 @@ describe("ingest round trips per board", () => {
     expect(new Set(s.uploadedCalls[1])).toEqual(s.blobs);
   });
 
-  it("changed postings whose descriptions are stored: start, diff, jobs, raw, finalize", async () => {
+  it("changed postings whose descriptions are stored: start, diff, jobs, finalize", async () => {
     const s = server({ conditional: false });
     await s.run("run-trips-0001");
     s.hashes.clear(); // every fingerprint differs, every description is already stored
     const { calls } = await s.run("run-trips-0002");
-    expect(calls).toEqual(["start", "diff+finalize", "jobs", "raw", "finalize"]);
+    expect(calls).toEqual(["start", "diff+finalize", "jobs", "finalize"]);
   });
 
   it("an unchanged listing (no 304): start, diff+finalize", async () => {
@@ -134,7 +131,6 @@ describe("ingest round trips per board", () => {
       detailsComplete: true,
       notModified: false,
       changed: 0,
-      rawKey: null,
     });
     expect(after.outcome.seenIds.length).toBeGreaterThan(0);
   });

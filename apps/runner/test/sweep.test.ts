@@ -44,7 +44,6 @@ const outcome = (over: Partial<Outcome> = {}): Outcome =>
     emptyIsAuthoritative: false,
     requests: 1,
     finishedAt: 0,
-    rawKey: null,
     issues: [],
     boardNotFound: false,
     notModified: false,
@@ -1616,12 +1615,13 @@ describe("settings and classification", () => {
   });
 
   it("estimates cost from the run result", () => {
-    expect(
-      estimateCost({ applied: 10, closed: 2, descriptions: 10, rawPacks: 1, firstRun: true }),
-    ).toEqual({ rows: 8 + 200 + 10, r2Puts: 11 });
-    expect(
-      estimateCost({ applied: 10, closed: 0, descriptions: 3, rawPacks: 1, firstRun: false }).rows,
-    ).toBe(38);
+    expect(estimateCost({ applied: 10, closed: 2, descriptions: 10, firstRun: true })).toEqual({
+      rows: 8 + 200 + 10,
+      r2Puts: 10,
+    });
+    expect(estimateCost({ applied: 10, closed: 0, descriptions: 3, firstRun: false }).rows).toBe(
+      38,
+    );
   });
 });
 

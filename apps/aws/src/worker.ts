@@ -220,7 +220,6 @@ function observeIngest(
     missingBlobs: (hashes) => base.missingBlobs(hashes),
     putJd: (hash, gz) => base.putJd(hash, gz),
     applyJobs: (runId, jobs, uploaded) => base.applyJobs(runId, jobs, uploaded),
-    putRaw: (runId, gz) => base.putRaw(runId, gz),
     finalize: async (runId, body) => {
       const result = await base.finalize(runId, body);
       context.setFinalizeResult(result);
@@ -445,13 +444,12 @@ export async function handleMessage(
         return finish(source, runId, runDate, plan.startedAt, outcome, nextSlices);
       }
       if (!planStored) await savePlan(scratchOf(objects), plan);
-      const { rawTail: _rawTail, ...withoutTail } = next;
       await runtime.queue.send({
         kind: "slice",
         runId,
         runDate,
         sourceId: source.id,
-        progress: withoutTail,
+        progress: next,
         slices: nextSlices,
       });
       await markSlice(store, source.id, runId, next.offset, nowSec());

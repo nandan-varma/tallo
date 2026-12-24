@@ -56,7 +56,7 @@ export interface Housekeeping {
   /** Deletes up to `limit` closed jobs and returns how many it deleted. */
   purgeClosed(limit: number): Promise<number>;
   blobGc(limit: number): Promise<HousekeepingBlobGc>;
-  pruneRuns(): Promise<{ packs: number; runs: number }>;
+  pruneRuns(): Promise<{ runs: number }>;
   /** Lists up to `pages` R2 pages of `work/` scratch. */
   scratchGc(pages: number): Promise<HousekeepingScratch>;
   /**
@@ -137,7 +137,7 @@ export async function housekeeping(
       "pruneRuns",
       async () => {
         const result = await ops.pruneRuns();
-        return { counts: { packs: result.packs, runs: result.runs }, budget: false };
+        return { counts: { runs: result.runs }, budget: false };
       },
     ],
     [

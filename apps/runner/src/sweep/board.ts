@@ -23,13 +23,12 @@ export function estimateCost(usage: {
   applied: number;
   closed: number;
   descriptions: number;
-  rawPacks: number;
   firstRun: boolean;
 }): Cost {
   const perPosting = usage.firstRun ? ROWS_NEW : ROWS_CHANGED;
   return {
     rows: ROWS_RUN + usage.applied * perPosting + usage.closed * ROWS_CLOSED,
-    r2Puts: usage.descriptions + usage.rawPacks,
+    r2Puts: usage.descriptions,
   };
 }
 
@@ -192,7 +191,7 @@ export async function withErrorText<T>(call: () => Promise<T>): Promise<T> {
 /** The real board runner: `syncSource` through the lane's limiter, watching the lane's responses. */
 export function createBoardRunner(deps: BoardDeps): RunBoard {
   return async (source, lane) => {
-    const usage = { applied: 0, closed: 0, descriptions: 0, rawPacks: 0 };
+    const usage = { applied: 0, closed: 0, descriptions: 0 };
     const laneFetch: typeof fetch = async (input, init) => {
       const host = hostOf(input);
       if (host) lane.noteHost(source, host);
@@ -215,11 +214,6 @@ export function createBoardRunner(deps: BoardDeps): RunBoard {
       putJd: async (hash, gz) => {
         await withErrorText(() => deps.api.putJd(hash, gz));
         usage.descriptions++;
-      },
-      putRaw: async (runId, gz) => {
-        const key = await withErrorText(() => deps.api.putRaw(runId, gz));
-        usage.rawPacks++;
-        return key;
       },
       finalize: async (runId, body) => {
         const result = await deps.api.finalize(runId, body);

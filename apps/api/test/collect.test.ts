@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { gunzip } from "@tallo/catalog";
 import type { CollectMessage } from "@tallo/collect";
 import type { SourceConfig } from "@tallo/contracts";
 import { memoryBlobs, registerSources, schema, sourceConfig, startRun } from "@tallo/db";
@@ -163,13 +162,12 @@ describe("the cron claim", () => {
 describe("handleCollect", () => {
   // (The named-collect path ignores the kill switch; see the admin tests.)
   it("collects a board end to end, logs one line, and schedules the next run", async () => {
-    const { env, db, blobs, messages, logs } = harness();
+    const { env, db, messages, logs } = harness();
     await registerSources(db, [stripe], new Set());
     await handleCollect({ kind: "start", sourceId: stripe.id, runId: "run-cloud-0001" }, env);
     expect(messages).toHaveLength(0);
     expect(await dueOf(db, stripe.id)).toBe(T + 7 * DAY);
     expect(await db.select().from(schema.jobs)).toHaveLength(2);
-    expect(blobs.keys().some((k) => k.startsWith("raw/greenhouse:stripe/"))).toBe(true);
     expect(logs).toEqual([
       expect.objectContaining({
         source: stripe.id,
@@ -219,15 +217,6 @@ describe("handleCollect", () => {
         },
       };
     }
-    const rawLines = async (blobs: ReturnType<typeof memoryBlobs>) => {
-      const key = blobs.keys().find((k) => k.startsWith("raw/greenhouse:stripe/"))!;
-      const gz = (await blobs.get(key))!;
-      const text = new TextDecoder().decode(await gunzip(gz));
-      return text
-        .split("\n")
-        .filter(Boolean)
-        .map((l) => JSON.parse(l) as { id: string });
-    };
 
     it("a run that finishes in one slice writes and deletes no plan or raw part", async () => {
       const h = harness();
@@ -238,8 +227,6 @@ describe("handleCollect", () => {
       expect(s.puts).toEqual([]);
       expect(s.deletes).toEqual([]);
       expect(h.blobs.keys().filter((k) => k.startsWith("work/"))).toEqual([]);
-      // The raw pack is still stored, with every posting.
-      expect((await rawLines(h.blobs)).length).toBe(2);
       expect(h.logs.at(-1)).toMatchObject({ outcome: "complete", changed: 2 });
     });
 
@@ -265,8 +252,6 @@ describe("handleCollect", () => {
       expect(s.puts.filter((k) => k.endsWith("plan.json"))).toHaveLength(1);
       expect(h.blobs.keys().filter((k) => k.startsWith("work/"))).toEqual([]);
       expect(s.deletes).toContain("work/run-cloud-0011/plan.json");
-      // The raw pack holds every posting, the early parts and the in-memory last one.
-      expect((await rawLines(h.blobs)).map((l) => l.id).sort()).toHaveLength(2);
       const [run] = await h.db
         .select({ status: schema.runs.status })
         .from(schema.runs)
@@ -495,7 +480,6 @@ describe("admin routes", () => {
     expect(await preview.json()).toEqual({
       sources: [stripe.id],
       jobs: 0,
-      rawKeys: [],
       orphanJdHashes: [],
       dryRun: true,
     });
@@ -527,7 +511,6 @@ describe("admin routes", () => {
     expect(await res.json()).toEqual({
       sources: [stripe.id],
       jobs: 0,
-      rawKeys: [],
       orphanJdHashes: [],
       dryRun: false,
     });

@@ -1,9 +1,9 @@
-import { NEGATIVE_CACHE_CONTROL, PUBLIC_COST_HEADER } from "@tallo/contracts";
+import { JOB_CACHE_CONTROL, NEGATIVE_CACHE_CONTROL, PUBLIC_COST_HEADER } from "@tallo/contracts";
 import { type D1Like, jdKey, meterD1, schema } from "@tallo/db";
 import { d1Like } from "@tallo/db/testing";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { type Blobs, type Db, SOURCE, seed, setup } from "./fixtures.ts";
 import { INGEST } from "./support.ts";
@@ -25,7 +25,7 @@ describe("GET /v1/jobs/:id", () => {
     const response = await app(db, blobs).request(`/v1/jobs/${id}`);
 
     expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("public, max-age=300, s-maxage=3600");
+    expect(response.headers.get("cache-control")).toBe(JOB_CACHE_CONTROL);
     const body = await json(response);
     expect(body).toMatchObject({
       id: String(id),
@@ -142,6 +142,47 @@ describe("GET /v1/jobs/:id", () => {
     const { db, blobs } = setup();
     const response = await app(db, blobs).request("/health");
     expect(response.headers.get("x-tallo-cost")).toBeNull();
+  });
+
+  it("caches immutable description blobs at the edge, reading R2 once per hash", async () => {
+    const { db, blobs } = setup();
+    const id = await seed(db, blobs, {
+      postingId: "1",
+      title: "Data Engineer",
+      description: "cached description",
+    });
+    const store = new Map<string, Response>();
+    const cache = {
+      match: async (request: Request) => store.get(request.url)?.clone(),
+      put: async (request: Request, response: Response) => {
+        store.set(request.url, response);
+      },
+    };
+    vi.stubGlobal("caches", { default: cache });
+    try {
+      let gets = 0;
+      const counted = {
+        ...blobs,
+        get: async (key: string) => {
+          gets++;
+          return blobs.get(key);
+        },
+      };
+      const server = app(db, counted);
+      expect((await server.request(`/v1/jobs/${id}`)).status).toBe(200);
+      expect(gets).toBe(1);
+      expect(store.size).toBe(1);
+      const [key, stored] = [...store.entries()][0]!;
+      expect(key).toMatch(/^https:\/\/tallo\.nandan\.fyi\/__jd\/[0-9a-f]{64}$/);
+      expect(stored.headers.get("cache-control")).toContain("max-age=2592000");
+
+      const second = await server.request(`/v1/jobs/${id}/description?offset=0`);
+      expect(second.status).toBe(200);
+      expect((await json(second)).description).toBe("cached description");
+      expect(gets).toBe(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("answers a null description, not a guess, when its blob is gone", async () => {

@@ -92,7 +92,6 @@ export function meterIngest(ingest: Ingest, m: TimingMeter): Ingest {
     missingBlobs: wrap("uploadMs", (h) => ingest.missingBlobs(h)),
     putJd: wrap("uploadMs", (h, gz) => ingest.putJd(h, gz)),
     applyJobs: wrap("uploadMs", (r, j, u) => ingest.applyJobs(r, j, u)),
-    putRaw: wrap("uploadMs", (r, gz) => ingest.putRaw(r, gz)),
     finalize: wrap("finalizeMs", (r, b) => ingest.finalize(r, b)),
   };
   return metered;

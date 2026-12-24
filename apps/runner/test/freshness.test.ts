@@ -195,7 +195,6 @@ const ok = {
     emptyIsAuthoritative: false,
     requests: 1,
     finishedAt: 0,
-    rawKey: null,
     issues: [],
     boardNotFound: false,
     notModified: false,

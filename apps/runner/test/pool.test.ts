@@ -36,7 +36,7 @@ describe("cpu pool", () => {
     const viaPool = await pool.prepare(source, posting, "h1");
     const inThread = await inThreadCpu.prepare(source, posting, "h1");
     expect(viaPool.facts).toEqual(inThread.facts);
-    expect(viaPool.line).toBe(inThread.line);
+    expect(viaPool.notes).toEqual(inThread.notes);
     expect(Array.from(viaPool.jd)).toEqual(Array.from(inThread.jd));
   });
 

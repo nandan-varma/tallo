@@ -4,7 +4,7 @@ import type { EdgeCache } from "@/lib/public";
 /** The public status page path whose rendered HTML is kept at the edge. */
 export const STATUS_PATH = "/status";
 
-/** How long the edge keeps the rendered page. The snapshot behind it changes hourly; the page shows its as-of time. */
+/** How long the edge keeps the rendered page. The snapshot behind it changes every 4 hours; the page shows its as-of time. */
 export const STATUS_HTML_TTL_SECONDS = 12 * 3600;
 
 /** Browsers keep the page for a minute; the edge keeps it half a day and may revalidate it for a day. */

@@ -99,7 +99,6 @@ export const finalizeSchema = z.object({
   emptyIsAuthoritative: z.boolean(),
   requests: z.number().int().nonnegative(),
   finishedAt: epoch,
-  rawKey: z.string().max(300).nullable(),
   issues: z.array(issueSchema).max(50),
   /**
    * The listing failed because the board does not exist: HTTP 404 on the first request. Counts toward
@@ -124,11 +123,10 @@ export type FinalizeInput = z.input<typeof finalizeSchema>;
 
 /**
  * Diff and, when nothing changed, finalize, in one call. `finish` is the finalize body the run would send
- * if the diff comes back empty; the ids it would carry as `seenIds` are the diffed postings, and there is
- * no raw pack (nothing was mapped).
+ * if the diff comes back empty; the ids it would carry as `seenIds` are the diffed postings.
  */
 export const diffOrFinishSchema = diffSchema.extend({
-  finish: finalizeSchema.omit({ seenIds: true, rawKey: true }),
+  finish: finalizeSchema.omit({ seenIds: true }),
 });
 
 export interface FinalizeResult {
@@ -175,14 +173,12 @@ export const RETIRE_MAX_SOURCES = 10;
 export const RETIRE_MAX_ROWS = 5000;
 
 /**
- * What a retirement did (or, for a dry run, would do). `rawKeys` are the retiring sources' own run
- * packs; `orphanJdHashes` are descriptions no catalog row references any more. Both are audit and
- * cleanup candidates, not deletion instructions: retention owns R2.
+ * What a retirement did (or, for a dry run, would do). `orphanJdHashes` are descriptions no catalog row
+ * references any more: audit and cleanup candidates, not deletion instructions: retention owns R2.
  */
 export interface RetireResult {
   sources: string[];
   jobs: number;
-  rawKeys: string[];
   orphanJdHashes: string[];
   dryRun: boolean;
 }

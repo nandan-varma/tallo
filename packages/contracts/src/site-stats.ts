@@ -1,10 +1,10 @@
 import { z } from "zod";
 
 /**
- * The numbers behind the /status page. One snapshot, computed by the API's hourly cron (the catalog part once a day)
- * and stored as a single row, so a page view never reads the catalog: the web Worker fetches that one row and keeps it
- * at the edge for an hour, and the rendered page for longer. Figures are exact counts of what the catalog holds, as of
- * `asOf` / `catalogAsOf`.
+ * The numbers behind the /status page. One snapshot, computed by the API's scheduled cron (every 4 hours, the catalog
+ * part once a week) and stored as a single row, so a page view never reads the catalog: the web Worker fetches that one
+ * row and keeps it at the edge for an hour, and the rendered page for longer. Figures are exact counts of what the
+ * catalog holds, as of `asOf` / `catalogAsOf`.
  */
 export const SITE_STATS_TTL_SECONDS = 3600;
 export const SITE_STATS_CACHE_CONTROL = `public, max-age=${SITE_STATS_TTL_SECONDS}, s-maxage=${SITE_STATS_TTL_SECONDS}, stale-while-revalidate=86400`;

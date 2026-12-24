@@ -20,9 +20,9 @@ export interface StatusSummary {
 export const LISTED_1D_FLOOR = 0.7;
 
 /**
- * The API's hourly housekeeping refreshes the snapshot, and sweeps run often enough that the newest board run is
- * minutes or a couple of hours old. Six hours catches a stalled cron or collector long before postings hide at 14
- * days, while leaving room for the one-hour edge cache around the snapshot.
+ * The API's housekeeping refreshes the snapshot every 4 hours (the catalog recount is weekly), and sweeps run often
+ * enough that the newest board run is minutes or a couple of hours old. Six hours catches a stalled cron or collector
+ * long before postings hide at 14 days, while leaving room for the one-hour edge cache around the snapshot.
  */
 export const MAX_AGE_SECONDS = 6 * 3600;
 

@@ -19,15 +19,16 @@ import {
   STALE_HIDE_DAYS,
   titleTokens as tokenizeTitle,
 } from "@tallo/contracts";
-import { and, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, isNotNull, lt, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { BlobStore } from "./blobs.ts";
-import { jdKey, rawKey } from "./blobs.ts";
+import { jdKey } from "./blobs.ts";
 import type { Db } from "./db.ts";
 import { batch, CHUNK, changedRows, chunks, jsonIds, nowSeconds } from "./db.ts";
 import { regroup, regroupSource } from "./dedupe.ts";
 import { IngestError } from "./ingest-error.ts";
 import { enqueueBlobGcStatements } from "./maintenance.ts";
+import { runsInsert } from "./runs-columns.ts";
 import { blobGc, companies, jobs, runs, sources, titleTokens } from "./schema.ts";
 
 const RUN_LEASE_SECONDS = 2 * 60 * 60;
@@ -53,7 +54,20 @@ export async function reviveSources(db: Db, ids: string[]): Promise<string[]> {
 }
 
 async function run(db: Db, runId: string) {
-  const row = (await db.select().from(runs).where(eq(runs.id, runId)).limit(1))[0];
+  const row = (
+    await db
+      .select({
+        sourceId: runs.sourceId,
+        status: runs.status,
+        added: runs.added,
+        changed: runs.changed,
+        closed: runs.closed,
+        reopened: runs.reopened,
+      })
+      .from(runs)
+      .where(eq(runs.id, runId))
+      .limit(1)
+  )[0];
   if (!row) throw new IngestError(404, `Unknown run ${runId}`);
   return row;
 }
@@ -68,7 +82,9 @@ export async function startRun(db: Db, input: CreateRun, now = nowSeconds()): Pr
         .where(eq(sources.id, input.source.id))
         .limit(1)
     )[0];
-  const existing = (await db.select().from(runs).where(eq(runs.id, input.runId)).limit(1))[0];
+  const existing = (
+    await db.select({ id: runs.id }).from(runs).where(eq(runs.id, input.runId)).limit(1)
+  )[0];
   if (existing) return { validator: (await stored())?.validator ?? null };
   const sourceRow = await stored();
   if (sourceRow?.status === "retiring")
@@ -102,7 +118,9 @@ export async function startRun(db: Db, input: CreateRun, now = nowSeconds()): Pr
       .insert(sources)
       .values({ id: source.id, ...fields })
       .onConflictDoUpdate({ target: sources.id, set: fields }),
-    db.insert(runs).values({
+    // Insert-only view omits the legacy raw_key/raw_uploaded columns, relying on DB defaults while the
+    // deployed API still reads them.
+    db.insert(runsInsert).values({
       id: input.runId,
       sourceId: source.id,
       runnerId: input.runnerId,
@@ -159,7 +177,7 @@ export async function diffOrFinish(
   db: Db,
   runId: string,
   postings: { id: string; hash: string }[],
-  finish: Omit<FinalizeInput, "seenIds" | "rawKey">,
+  finish: Omit<FinalizeInput, "seenIds">,
   now = nowSeconds(),
 ): Promise<{ changed: string[]; finalized?: FinalizeResult }> {
   const changed = await diff(db, runId, postings);
@@ -167,7 +185,7 @@ export async function diffOrFinish(
   const finalized = await finalize(
     db,
     runId,
-    { ...finish, seenIds: postings.map((p) => p.id), rawKey: null },
+    { ...finish, seenIds: postings.map((p) => p.id) },
     now,
   );
   return { changed, finalized };
@@ -195,7 +213,7 @@ export async function applyJobs(
   options: { uploaded?: readonly string[] } = {},
 ): Promise<ApplyResult> {
   const { sourceId, status } = await run(db, runId);
-  // Like a raw pack, a job write belongs to a run that is still collecting: a reaped or finalized run takes none.
+  // A job write belongs to a run that is still collecting: a reaped or finalized run takes none.
   if (status !== "running") throw new IngestError(409, "Run is not running");
   const source = (await db.select().from(sources).where(eq(sources.id, sourceId)).limit(1))[0];
   if (!source) throw new IngestError(404, `Unknown source ${sourceId}`);
@@ -603,7 +621,6 @@ export async function finalize(
         seen: fin.notModified ? null : fin.seenIds.length,
         closed: closureApplied ? closed : null,
         reopened: closureApplied ? reopened : null,
-        rawKey: current.rawKey ?? fin.rawKey,
         issues: fin.issues,
       })
       .where(eq(runs.id, runId)),
@@ -870,44 +887,15 @@ export async function purgeClosed(
   return (await purgeClosedPage(db, { days, now, limit })).jobs;
 }
 
-/** Record intent before uploading so an interrupted upload remains discoverable by cleanup. */
-export async function storeRawPack(
-  db: Db,
-  blobs: BlobStore,
-  runId: string,
-  bytes: Uint8Array,
-): Promise<string> {
-  const current = await run(db, runId);
-  const key = rawKey(current.sourceId, current.id);
-  await db.update(runs).set({ rawKey: key, rawUploaded: 0 }).where(eq(runs.id, runId));
-  await blobs.put(key, bytes);
-  await db.update(runs).set({ rawUploaded: 1 }).where(eq(runs.id, runId));
-  return key;
-}
-
 /**
- * Keep two finalized raw packs per source. Their rows stay as blob references even
- * after 30 days; all other expired runs (including abandoned runs) are removed.
- * Delete blobs before clearing references so a failed delete can be retried.
+ * Delete runs older than the retention window (30 days), at most 1,000 per call. Operational
+ * history only; the catalog's descriptions live in R2 and are never referenced by run rows.
  */
-export async function pruneRuns(
-  db: Db,
-  blobs: BlobStore,
-  now = nowSeconds(),
-): Promise<{ packs: number; runs: number }> {
-  const obsolete = await obsoleteRuns(db, now);
-  for (const page of chunks(obsolete, CHUNK)) {
-    // R2 deletes are free; one batched call keeps the Worker subrequest count low (obsoleteRuns caps at 1,000).
-    for (const part of chunks(page, 1000)) await blobs.deleteMany(part.map((row) => row.rawKey!));
-    await db
-      .update(runs)
-      .set({ rawKey: null })
-      .where(sql`${runs.id} IN ${jsonIds(page.map((row) => row.id))}`);
-  }
+export async function pruneRuns(db: Db, now = nowSeconds()): Promise<{ runs: number }> {
   const expired = await db
     .select({ id: runs.id })
     .from(runs)
-    .where(and(lt(runs.startedAt, now - RUN_RETENTION_SECONDS), isNull(runs.rawKey)))
+    .where(lt(runs.startedAt, now - RUN_RETENTION_SECONDS))
     .limit(1000);
   for (const ids of chunks(
     expired.map((row) => row.id),
@@ -915,71 +903,10 @@ export async function pruneRuns(
   )) {
     await db.delete(runs).where(sql`${runs.id} IN ${jsonIds(ids)}`);
   }
-  return { packs: obsolete.length, runs: expired.length };
+  return { runs: expired.length };
 }
 
 const RUN_RETENTION_SECONDS = 30 * 86400;
-
-/**
- * The two selects of `obsoleteRuns`. Packs to delete: those past the two newest per source, and those of runs
- * abandoned or never uploaded, once they are 30 days old. Two index-driven selects, not one OR: the age branch
- * seeks runs_started_idx and the superseded branch reads only runs_pack_idx. The predicates match that partial
- * index's WHERE exactly (literals, not parameters), so SQLite can use it.
- */
-export function obsoleteRunQueries(db: Db, now: number) {
-  const aged = db
-    .select({ id: runs.id, rawKey: runs.rawKey })
-    .from(runs)
-    .where(
-      and(
-        isNotNull(runs.rawKey),
-        sql`(${runs.status} = 'running' OR ${runs.rawUploaded} = 0)`,
-        lt(runs.startedAt, now - RUN_RETENTION_SECONDS),
-      ),
-    )
-    .limit(1000);
-  // One pass over runs_pack_idx: rank each source's finalized packs and take all but the two newest.
-  const ranked = db
-    .select({
-      id: runs.id,
-      rawKey: runs.rawKey,
-      packRank:
-        sql<number>`row_number() OVER (PARTITION BY ${runs.sourceId} ORDER BY ${runs.startedAt} DESC, ${runs.id} DESC)`.as(
-          "pack_rank",
-        ),
-    })
-    .from(runs)
-    .where(
-      sql`${runs.rawKey} IS NOT NULL AND ${runs.rawUploaded} = 1 AND ${runs.status} != 'running'`,
-    );
-  const superseded = db
-    .select({ id: sql<number>`ranked.id`, rawKey: sql<string | null>`ranked.raw_key` })
-    .from(sql`${ranked} AS ranked`)
-    .where(sql`ranked.pack_rank > 2`)
-    .limit(1000);
-  // Retired boards (no `sources` row) keep no packs: after 30 days all their packs and runs are
-  // obsolete like any other expired history. Existing boards still keep their two newest packs.
-  const retired = db
-    .select({ id: runs.id, rawKey: runs.rawKey })
-    .from(runs)
-    .where(
-      and(
-        isNotNull(runs.rawKey),
-        sql`${runs.rawUploaded} = 1 AND ${runs.status} != 'running'`,
-        lt(runs.startedAt, now - RUN_RETENTION_SECONDS),
-        sql`${runs.sourceId} NOT IN (SELECT id FROM ${sources})`,
-      ),
-    )
-    .limit(1000);
-  return [aged, superseded, retired] as const;
-}
-
-/** Packs to delete, at most 1,000 (see `obsoleteRunQueries`). */
-export async function obsoleteRuns(db: Db, now: number) {
-  const [aged, superseded, retired] = await Promise.all(obsoleteRunQueries(db, now));
-  const byId = new Map([...aged, ...superseded, ...retired].map((row) => [row.id, row]));
-  return [...byId.values()].slice(0, 1000);
-}
 
 const RETIRE_PAGE_JOBS = 1000;
 
@@ -988,21 +915,6 @@ export interface RetirePageResult extends RetireResult {
   done?: boolean;
   /** Remaining jobs across the requested sources after a page. */
   remaining?: number;
-}
-
-/** Every own raw-pack key of the requested sources (deduplicated). */
-async function retireRawKeys(db: Db, sourceIds: string[]): Promise<string[]> {
-  const rows = await db
-    .select({ id: runs.id, sourceId: runs.sourceId, rawKey: runs.rawKey })
-    .from(runs)
-    .where(sql`${runs.sourceId} IN ${jsonIds(sourceIds)}`);
-  return [
-    ...new Set(
-      rows.flatMap((r) =>
-        r.rawKey !== null && r.rawKey === rawKey(r.sourceId, r.id) ? [r.rawKey] : [],
-      ),
-    ),
-  ];
 }
 
 /** Dry-run totals over every remaining job/hash of the requested sources, paged by source. */
@@ -1042,18 +954,12 @@ async function retireTotals(db: Db, sourceIds: string[]) {
   }
   return {
     jobs: jobCount,
-    rawKeys: await retireRawKeys(db, sourceIds),
     orphanJdHashes: [...hashes].filter((h) => !referenced.has(h)),
   };
 }
 
 /** One bounded page (≤1,000 jobs) of a retirement that is over the legacy cap. */
-async function retirePage(
-  db: Db,
-  blobs: BlobStore | undefined,
-  sourceIds: string[],
-  now: number,
-): Promise<RetirePageResult> {
+async function retirePage(db: Db, sourceIds: string[], now: number): Promise<RetirePageResult> {
   const rows = await db
     .select({ id: jobs.id, jdHash: jobs.jdHash, key: jobs.dedupeKey })
     .from(jobs)
@@ -1090,7 +996,6 @@ async function retirePage(
     for (const row of kept) referenced.add(row.hash);
   }
   const orphanJdHashes = hashes.filter((h) => !referenced.has(h));
-  let removedRawKeys: string[] = [];
   const statements: BatchItem<"sqlite">[] = [];
   let deleteIndex = -1;
   if (hasMore) {
@@ -1125,7 +1030,6 @@ async function retirePage(
         .where(sql`${sources.id} IN ${jsonIds(sourceIds)}`),
     );
   } else {
-    removedRawKeys = await retireRawKeys(db, sourceIds);
     if (deleteIds.length > 0)
       statements.push(
         db
@@ -1157,24 +1061,6 @@ async function retirePage(
   const results = (await batch(db, statements)) as unknown[];
   const deleted = deleteIndex >= 0 ? changedRows(results[deleteIndex], "retire delete") : 0;
   if (keys.length > 0) await regroup(db, keys, now - STALE_HIDE_DAYS * 86400);
-  if (!hasMore && blobs && removedRawKeys.length > 0) {
-    // Raw packs are removed only after the D1 batch commits. If this R2 delete fails, the run
-    // rows are already gone, so the packs become unreferenced raw orphans that `sweepRawOrphans`
-    // deletes after 7 days; retirement itself is complete.
-    try {
-      for (const part of chunks(removedRawKeys, 1000)) await blobs.deleteMany(part);
-    } catch (error) {
-      console.error(
-        JSON.stringify({
-          job: "retire-raw-packs",
-          event: "delete-failed",
-          sources: sourceIds,
-          keys: removedRawKeys.length,
-          error: (error instanceof Error ? error.message : String(error)).slice(0, 300),
-        }),
-      );
-    }
-  }
   let remaining = 0;
   if (hasMore) {
     const [row] = await db
@@ -1186,7 +1072,6 @@ async function retirePage(
   return {
     sources: sourceIds,
     jobs: deleted,
-    rawKeys: removedRawKeys,
     orphanJdHashes,
     dryRun: false,
     done: !hasMore,
@@ -1196,20 +1081,16 @@ async function retirePage(
 
 /**
  * Explicit operator retirement, after removing reviewed boards from sources/. Small sources keep
- * historical runs and all R2 objects for audit (cleanup is retention's job, see `pruneRuns`).
+ * historical runs for audit (cleanup is retention's job, see `pruneRuns`).
  * Sources over `RETIRE_MAX_ROWS` jobs or runs (or already marked `retiring`) retire through bounded
  * pages of ≤1,000 jobs (`done:false, remaining`), with the source marked `retiring` while pages
- * remain; the final page removes the source row, run history and raw packs. Re-calling continues/is
- * idempotent; dryRun reports the full remaining totals without writing.
+ * remain; the final page removes the source row and run history. Re-calling continues/is idempotent;
+ * dryRun reports the full remaining totals without writing.
  */
 export async function retireSources(
   db: Db,
   requested: string[],
-  {
-    dryRun = false,
-    now = nowSeconds(),
-    blobs,
-  }: { dryRun?: boolean; now?: number; blobs?: BlobStore } = {},
+  { dryRun = false, now = nowSeconds() }: { dryRun?: boolean; now?: number } = {},
 ): Promise<RetirePageResult> {
   const ids = [...new Set(requested)];
   if (ids.length > RETIRE_MAX_SOURCES)
@@ -1217,17 +1098,16 @@ export async function retireSources(
   const resultWith = (
     sourceIds: string[],
     jobCount: number,
-    rawKeys: string[],
     orphanJdHashes: string[],
-  ): RetireResult => ({ sources: sourceIds, jobs: jobCount, rawKeys, orphanJdHashes, dryRun });
-  if (ids.length === 0) return resultWith([], 0, [], []);
+  ): RetireResult => ({ sources: sourceIds, jobs: jobCount, orphanJdHashes, dryRun });
+  if (ids.length === 0) return resultWith([], 0, []);
   const selected = await db
     .select({ id: sources.id, status: sources.status })
     .from(sources)
     .where(sql`${sources.id} IN ${jsonIds(ids)}`);
   const sourceIds = selected.map((s) => s.id).sort();
   // Unknown and already-retired ids are idempotent; only boards still in the catalog are acted on.
-  if (sourceIds.length === 0) return resultWith([], 0, [], []);
+  if (sourceIds.length === 0) return resultWith([], 0, []);
   const running = await db
     .select({ id: runs.id, sourceId: runs.sourceId })
     .from(runs)
@@ -1240,11 +1120,11 @@ export async function retireSources(
     );
   const midRetirement = selected.some((s) => s.status === "retiring");
   let removed: { id: number; hash: string; key: string | null }[] = [];
-  let history: { sourceId: string; id: string; rawKey: string | null }[] = [];
+  let history: { id: string }[] = [];
   let overCap = midRetirement;
   if (!midRetirement) {
     history = await db
-      .select({ sourceId: runs.sourceId, id: runs.id, rawKey: runs.rawKey })
+      .select({ id: runs.id })
       .from(runs)
       .where(sql`${runs.sourceId} IN ${jsonIds(sourceIds)}`)
       .orderBy(runs.startedAt, runs.id)
@@ -1263,14 +1143,13 @@ export async function retireSources(
       return {
         sources: sourceIds,
         jobs: totals.jobs,
-        rawKeys: totals.rawKeys,
         orphanJdHashes: totals.orphanJdHashes,
         dryRun: true,
         done: false,
         remaining: totals.jobs,
       };
     }
-    return retirePage(db, blobs, sourceIds, now);
+    return retirePage(db, sourceIds, now);
   }
   const hashes = [...new Set(removed.map((j) => j.hash))];
   const referenced = new Set<string>();
@@ -1289,14 +1168,6 @@ export async function retireSources(
   const result = resultWith(
     sourceIds,
     removed.length,
-    // Only this source's own pack path: a foreign or hand-written key is not source-owned.
-    [
-      ...new Set(
-        history.flatMap((r) =>
-          r.rawKey !== null && r.rawKey === rawKey(r.sourceId, r.id) ? [r.rawKey] : [],
-        ),
-      ),
-    ],
     hashes.filter((h) => !referenced.has(h)),
   );
   if (dryRun) return result;

@@ -22,7 +22,7 @@ after their terminal run row reaches the lake. Marts stay in R2.
   concurrency/interval policies in `packages/collect/src/policy.ts`.
 - `packages/collect/src/engine.ts` is the shared collector: `begin` (start run, list, fingerprint,
   diff) → `advance` (detail + map + prepare changed postings, upload descriptions, apply jobs, slices)
-  → `complete` (raw pack, finalize/closure). It talks to an `Ingest` interface with an in-memory
+  → `complete` (finalize/closure). It talks to an `Ingest` interface with an in-memory
   `Scratch` store.
 - `apps/runner`: Mac CLI (`tallo sync`, `tallo sweep`, `tallo verify`, ...). It calls the Tallo
   ingest API at `TALLO_API_URL` with `TALLO_INGEST_TOKEN`; `apps/runner/src/api.ts` is the HTTP
@@ -36,10 +36,9 @@ after their terminal run row reaches the lake. Marts stay in R2.
 - **The existing load path** is the ingest protocol in `apps/api/src/ingest.ts`:
   `POST /v1/runs` → `POST /v1/runs/:id/diff` or `/diff-or-finish` → `POST /v1/runs/:id/jobs`
   (batches ≤ 200; `jobsBatchSchema` in `packages/contracts/src/ingest.ts`; the engine sends 100)
-  + `PUT /v1/blobs/jd/:hash` → `PUT /v1/runs/:id/raw` → `POST /v1/runs/:id/finalize`.
+  + `PUT /v1/blobs/jd/:hash` → `POST /v1/runs/:id/finalize`.
   The server runs `packages/db/src/ingest.ts` (`startRun`, `diff`, `diffOrFinish`, `applyJobs`,
-  `finalize`) against D1, keeps descriptions in R2 `jd/<sha256>` and raw packs in
-  `raw/<source>/<run>.ndjson.gz`. Closure only from complete listings and after 2 consecutive
+  `finalize`) against D1, keeps descriptions in R2 `jd/<sha256>`. Closure only from complete listings and after 2 consecutive
   complete absences; failed/partial runs never close. The protocol is idempotent on `runId`; one
   running run per source (409 busy).
 - `GET /v1/sources` (ingest token) returns every D1 source with its scheduling state

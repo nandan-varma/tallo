@@ -7,7 +7,7 @@
 | Web      | Worker `tallo-web` at https://tallo.nandan.fyi (pages, public `/v1/*` proxy, `/llms.txt`) |
 | API      | Worker `tallo-api` at https://tallo-api.nandan.fyi (ingest + admin; public reads refused) |
 | Database | D1 `tallo` (001b036c-2e15-45c8-9284-edb9d374b849)                                         |
-| Blobs    | R2 `tallo-blobs` (private): descriptions `jd/<sha256>`, raw packs `raw/<source>/<run>`    |
+| Blobs    | R2 `tallo-blobs` (private): descriptions `jd/<sha256>`                                    |
 | Queue    | `tallo-collect` (dead letters: `tallo-collect-dlq`), Durable Object `HostGate` (cloud collector, off) |
 | Mac      | default collection, by hand (`tallo sync`) or the menu-bar sweep; no Mac scheduled jobs   |
 
@@ -36,9 +36,24 @@ what this commit generates (the web Worker prerenders it, so a web deploy is wha
 (`engineer`, `manager`, `analyst`, a company, a remote search, a date sort) is not a 200 in 8 seconds, or when the
 API host answers public reads. A short run of 503 "Database busy" right after a deploy is retried; a lasting one fails the release.
 
+**Raw-pack rollout order.** The API no longer has `PUT /v1/runs/:id/raw`: a legacy runner or AWS Lambda that still
+uploads a raw pack gets Hono's plain `404 Not Found`, stores nothing, and this release never reads or writes
+`runs.raw_key`/`runs.raw_uploaded`/`runs_pack_idx`. Those legacy columns and index stay in the schema for the currently
+deployed API while migration `0029` (which only drops `jobs_sort_at_idx`) runs before the deploy; the column drop is a
+separate follow-up branch (`perf/drop-raw-columns`) that merges only after this release is live. An old Mac runner
+catches the failed upload in `complete()`, applies the run's jobs, then finalizes it `partial` with an "Upload failed"
+issue (no closure; the board backs off). A deployed old AWS Lambda throws before finalize on that SQS delivery; SQS
+retries it (3 receives, then the dead-letter queue) and a run left `running` is marked `partial` by the hourly reaper
+after its 2 h lease. Old finalize bodies carrying `rawKey: null` are still accepted (Zod strips the unknown field), but
+new clients cannot finalize against the old API because old `finalizeSchema` requires `rawKey`. Deploy the API +
+migration `0029` first, then update the Mac runner and redeploy the AWS Lambdas in the same window, and only then run
+`tallo maintenance raw-packs` to delete the legacy `raw/` objects.
+
 Schema changes: edit `packages/db/src/schema.ts`, run `pnpm --filter @tallo/db exec drizzle-kit generate`, never edit
 generated SQL (FTS is a custom migration). Migrations are forward-only and applied before the API is deployed, so write
-them additive (new column or index) and make the old code tolerate them. `wrangler d1 migrations list tallo --remote` shows what is pending.
+them additive (new column or index) and make the old code tolerate them. **A release never drops a column (or index it
+reads) that the currently deployed code reads; drops ship one release later.** `wrangler d1 migrations list tallo
+--remote` shows what is pending.
 
 The API deploys with `cf deploy` from `apps/api/cloudflare.config.ts`. The Worker was created that way and `wrangler deploy`
 refuses it ("last deployed using the declarative `exports` flow"). `apps/api/wrangler.json` is the single configuration source for local
@@ -55,7 +70,8 @@ API over a service binding. Everything else under `/v1` is 404 there. `tallo-api
   (4+ titles or 3+ companies, `isHeavySearch` in `packages/contracts`). A wide search already in the edge cache does not
   spend the heavy budget, so repeating a question is free; only new wide ones are limited. A caller never has to give up
   a good answer: 429 says to use fewer, more specific titles.
-- Edge cache: 200 answers for the lifetimes the API sets (search 15 min, postings and discovery 1 h). The cache key spells
+- Edge cache: 200 answers for the lifetimes the API sets (search 1 h, postings, descriptions and discovery 6 h;
+  immutable description blobs are also cached inside the API Worker for 30 days). The cache key spells
   a question one way (lowercase words, single spaces, no repeated values, sorted), so `Manager` and `manager` share an entry; closed and hidden
   postings 60 s, unknown ids 1 h. Parameter errors are never cached.
 - Logs: invocation logs are off on both Workers (`observability.logs.invocation_logs: false`); only warning/error logs are kept, and the proxy writes no per-request info line, so Workers Logs stays well under its daily cap.
@@ -214,11 +230,11 @@ runs log a `progress` line every 30 seconds (`done`, `total`, `perMinute`), so a
 
 ### Retire a board
 
-Delete it from `sources/*.json`, then `tallo retire <platform:key>` (it removes the catalog rows, keeps run history and R2
-objects). It refuses a board that is still configured. Sources over the 5,000-job/run cap retire in pages: `tallo retire`
+Delete it from `sources/*.json`, then `tallo retire <platform:key>` (it removes the catalog rows and queues orphan
+descriptions to blob GC; run history is kept until the 30-day prune). It refuses a board that is still configured. Sources over the 5,000-job/run cap retire in pages: `tallo retire`
 loops `{done:false, remaining}` calls of ≤1,000 jobs; while pages remain the source has status `retiring` (not
 claimed/collected, not revived/finalized, skipped by `register`, hidden from search and stats). The final page removes
-the source row, run history and raw packs. `--dry-run` reports the remaining totals without writing.
+the source row and run history. `--dry-run` reports the remaining totals without writing.
 
 ### Retention
 
@@ -226,12 +242,10 @@ Hourly (`:17`, one invocation; no extra crons): reap stuck runs, repair boards s
 `PURGE_JOBS_PER_RUN` (2,000) closed 30+ days jobs in D1 batches of ≤1,000 (each batch atomically deletes its page and
 queues each distinct `jd_hash` still unreferenced into `blob_gc`; no R2 work), drain up to `BLOB_GC_PER_RUN` (3,000)
 queued hashes older than 1 h (reference check via `jobs_jd_hash_idx`, read/delete/re-check, restore on the rare ingest
-race, and repair a referenced-missing hash by clearing `source_hash`), prune run history (two newest raw packs per
-**existing** source; retired sources' packs and runs go after 30 days), sweep up to `SCRATCH_PAGES_PER_RUN` R2 pages of
+race, and repair a referenced-missing hash by clearing `source_hash`), prune run history (runs older than 30 days,
+at most 1,000 per hourly pass), sweep up to `SCRATCH_PAGES_PER_RUN` R2 pages of
 `work/` scratch older than 24 h whose run is not `running` (cursor kept in `scratch_state`), regroup duplicates (up to 4
 pages), and upsert one `housekeeping_runs` row with a JSON summary of every step (outcome, error, counts, timing).
-Pack pruning ranks each source's finalized packs in one window query over `runs_pack_idx` (all but the two newest per
-existing source, plus aged/abandoned and retired sources' packs).
 Duplicates are one canonical row (`dup_of`); the hidden-source rule is 14 days. The three knobs sit in
 `apps/api/src/housekeeping.ts`. `writeCost` measures ~4.04 changed rows + 8 opened index entries per purged job (job row,
 5 real job indexes, FTS trigger shadow rows, one `blob_gc` row + its primary-key index; partial indexes overcount), and GC
@@ -244,8 +258,11 @@ One-off maintenance (operator-run, ingest token; bounded pages per call, dry-run
 tallo maintenance status
 tallo maintenance purge --dry-run --pages 1          # preview closed >30d catch-up
 tallo maintenance purge --pages 10 --limit 5000      # same code as hourly purge
-tallo maintenance orphans --dry-run --pages 1        # jd/ unreferenced + raw/ >7d unreferenced
-tallo maintenance orphans --pages 100                # jd/ orphans -> blob_gc; old raw/ orphans deleted
+tallo maintenance orphans --dry-run --pages 1        # jd/ unreferenced (queued to blob_gc)
+tallo maintenance orphans --pages 100                # jd/ orphans -> blob_gc
+tallo maintenance raw-packs --dry-run --pages 1      # preview legacy raw/ packs (no deletes)
+tallo maintenance raw-packs --dry-run --pages 30     # full preview of legacy raw/ packs
+tallo maintenance raw-packs --pages 30               # one-off: delete every legacy raw/ pack
 tallo maintenance gc --dry-run --pages 1             # blob_gc hashes queued >1 h
 tallo maintenance gc --pages 100                     # delete unreferenced descriptions
 tallo maintenance scratch --dry-run --pages 1        # work/ older than 24 h, run not running
@@ -253,7 +270,10 @@ tallo maintenance scratch --pages 10
 ```
 
 `orphans` lists `jd/` (1000-key pages) and queues unreferenced hashes to `blob_gc` (they wait the 1 h delay, then
-`gc` or the hourly step deletes them), and lists `raw/` deleting objects older than 7 days with no `runs.raw_key`.
+`gc` or the hourly step deletes them). `raw-packs` is a one-off legacy cleanup, run only after the no-more-raw-packs
+code is deployed: it lists the `raw/` prefix in pages of up to 1,000 objects (R2 list is Class A,
+deletes are free) and deletes every object in each page; it writes no D1 rows. `--pages` defaults to 1, so pass enough
+pages for the backlog (about 22 for 21k packs) and re-run until a dry run reports `seen: 0` / `nextCursor: null`.
 `tallo maintenance status` shows the persisted last hourly steps, `blob_gc` backlog (ready/total), closed >30d
 backlog, scratch cursor, and regroup `checked_at` age/cursor.
 
@@ -261,21 +281,22 @@ backlog, scratch cursor, and regroup `checked_at` age/cursor.
 
 `https://tallo.nandan.fyi/status` shows catalog size (open jobs, boards, platforms), freshness (share of boards
 listed in the last day and week) and per-platform health (boards, open jobs, 7-day listing share, failing boards).
-All counts are exact. The API's hourly cron (`refreshSiteStats`) stores them in one row of `site_snapshot`: boards,
-freshness and health every hour (about 30k rows read), and the catalog count (every open job, once, paged by id,
-about 1.5M rows) when the stored one is 24 hours old, which also adds the day's history point. That is roughly 50M
-rows read a month, far inside the plan's 25B. A page view served from the edge HTML cache costs one Worker request and
+The snapshot is computed by the API's hourly scheduled cron via `refreshSiteStats`, which refreshes boards, freshness
+and health every 4 hours (about 30k rows read) and recounts the catalog (every open job, once, paged by id, about 1.5M
+rows) weekly. The daily history point uses the last catalog count between weekly recounts. That is roughly a tenth of
+the earlier hourly/daily site-stats reads, well inside the plan's 25B rows a month. A page view served from the edge HTML cache costs one Worker request and
 no API or D1 work. On a miss, the web Worker asks the internal route `GET /v1/site-stats` (one row; refused on the
 API's own host like the other public reads, not in `PUBLIC_PATHS`, `llms.txt` or OpenAPI; 503 until the first cron
 run), keeps that JSON at the edge for an hour, renders the page and keeps the HTML at the edge for 12 hours
 (`STATUS_HTML_TTL_SECONDS` in `apps/web/src/lib/status-cache.ts`) with `s-maxage` and `stale-while-revalidate`.
 The page shows the snapshot's as-of time rather than relative labels, so a cached page stays true. A failed refresh
-leaves the last row in place (logged as `job: "site-stats"`). To refresh by hand, run the hourly cron from the
-dashboard. Change the numbers in `packages/db/src/site-stats.ts`.
+leaves the last row in place (logged as `job: "site-stats"`). To refresh by hand, post
+`/v1/admin/site-stats/refresh` or run the scheduled cron from the dashboard. Change the numbers in
+`packages/db/src/site-stats.ts`.
 
 `GET /status.json` returns the headline fields (`asOf`, `boards`, `freshness.listed1d`, `listed7d`, `newestRunAt`)
 for `scripts/liveness.ts`, which fails the daily `liveness` workflow when fewer than 70% of boards listed in the last
-day or the hourly snapshot / newest collection run is more than 6 hours old. It shares the one-hour edge cache with
+day or the snapshot / newest collection run is more than 6 hours old. It shares the one-hour edge cache with
 the page and is not part of the `/v1` public API.
 
 ## Weekly check (five minutes)
@@ -290,7 +311,7 @@ the page and is not part of the `/v1` public API.
    re-fetch (a platform `version` bump), a large purge/gc catch-up, or a stuck retry loop: look at `runs` for repeated
    partials and `tallo maintenance status` for the step counts.
 4. `tallo sources --dead`: boards confirmed gone (a 404 on the board's own API) are removed from `sources/*.json` and
-   retired with `tallo retire <platform:key>`; retired sources' run packs and rows are pruned 30 days later.
+   retired with `tallo retire <platform:key>`; retired sources' run history is pruned 30 days later.
 
 ## Backup and restore
 
@@ -299,7 +320,7 @@ D1 Time Travel (30 days) is the primary backup. `scripts/backup-d1.sh run` also 
 
 Restore: record the bookmark (`wrangler d1 time-travel info tallo --json`), then
 `wrangler d1 time-travel restore tallo --bookmark <id>`. From an export: create a scratch D1, apply migrations, import the
-SQL, then `INSERT INTO jobs_fts(jobs_fts) VALUES ('rebuild')`. Descriptions and raw packs live in R2 and are not in the export.
+SQL, then `INSERT INTO jobs_fts(jobs_fts) VALUES ('rebuild')`. Descriptions live in R2 and are not in the export.
 The catalog can also be rebuilt by a full collection pass.
 
 ## Troubleshooting

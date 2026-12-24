@@ -1,4 +1,4 @@
-import { gunzip, gzip, PREPARE_VERSION } from "@tallo/catalog";
+import { PREPARE_VERSION } from "@tallo/catalog";
 import type {
   ApplyResult,
   CollectContext,
@@ -37,17 +37,16 @@ export interface Ingest {
   diff(runId: string, postings: { id: string; hash: string }[]): Promise<string[]>;
   /**
    * Diff, and when no posting changed also finalize with `finish` (as `finalize` would, plus the diffed ids
-   * as `seenIds`, no raw pack). Required on both adapters; large listings use the separate diff endpoint.
+   * as `seenIds`). Required on both adapters; large listings use the separate diff endpoint.
    */
   diffOrFinish(
     runId: string,
     postings: { id: string; hash: string }[],
-    finish: Omit<Finalize, "seenIds" | "rawKey">,
+    finish: Omit<Finalize, "seenIds">,
   ): Promise<{ changed: string[]; finalized?: FinalizeResult }>;
   missingBlobs(hashes: string[]): Promise<string[]>;
   putJd(hash: string, gz: Uint8Array): Promise<unknown>;
   applyJobs(runId: string, jobs: JobFacts[], uploaded?: string[]): Promise<ApplyResult>;
-  putRaw(runId: string, gz: Uint8Array): Promise<string>;
   finalize(runId: string, body: Finalize): Promise<FinalizeResult>;
 }
 
@@ -79,7 +78,7 @@ export interface EngineOptions {
   now?: () => number;
   /** Parallel detail fetches. Default: the platform's policy concurrency. */
   detailConcurrency?: number;
-  /** Where hashing, map, prepare and gzip run. Default: this thread. The runner passes a thread pool. */
+  /** Where hashing, map and prepare run. Default: this thread. The runner passes a thread pool. */
   cpu?: Cpu;
   /** Largest response body a request may return. Default: the HTTP client's (64 MB). The Worker lowers it. */
   maxResponseBytes?: number;
@@ -122,17 +121,10 @@ export interface Progress {
   detailsComplete: boolean;
   /** Listings whose posting the source no longer has: dropped from `seenIds`, so the posting closes as absent. */
   gone: string[];
-  /** Scratch keys of the raw-pack parts written so far, in order. */
-  rawParts: string[];
 }
 
-/**
- * What `advance` returns. `rawTail` is this slice's raw part, held in memory instead of written to
- * scratch, and is set only when the slice finished the run (no postings left): `complete` takes it
- * as the last part. A slice that leaves work behind writes its part to scratch and leaves this unset.
- * It never goes into a queue message.
- */
-export type Advanced = Progress & { rawTail?: Uint8Array };
+/** What `advance` returns: the updated progress counters for the next slice or `complete`. */
+export type Advanced = Progress;
 
 export type Outcome = Finalize & {
   changed: number;
@@ -143,12 +135,6 @@ export type Outcome = Finalize & {
 /** Issues kept on the run row. */
 export const ISSUE_CAP = 50;
 
-/**
- * The raw pack is replay evidence, uploaded in one request that the API caps at 25 MiB. A pack over this size
- * (a first Walmart sync is well past it) is left out, with an issue, so the run still finalizes: failing the run
- * at the upload would throw away every fetch it just made.
- */
-export const MAX_RAW_PACK_BYTES = 24 * 1024 * 1024;
 /** Postings with a bounded field reported per slice: enough to see the pattern, not enough to hide other issues. */
 const MAX_BOUND_REPORTS = 5;
 const BATCH = 100;
@@ -161,7 +147,6 @@ export const emptyProgress = (): Progress => ({
   issues: [],
   detailsComplete: true,
   gone: [],
-  rawParts: [],
 });
 
 /**
@@ -179,7 +164,6 @@ const rawValidator = (stored: string | null, platform: { version: number }) =>
     : undefined;
 
 export const planKey = (runId: string) => `work/${runId}/plan.json`;
-const rawPartKey = (runId: string, offset: number) => `work/${runId}/raw-${offset}.ndjson.gz`;
 
 export async function savePlan(scratch: Scratch, plan: Plan): Promise<void> {
   await scratch.put(planKey(plan.runId), new TextEncoder().encode(JSON.stringify(plan)));
@@ -308,7 +292,6 @@ export async function begin(
       emptyIsAuthoritative: false,
       requests: counter.requests,
       finishedAt: clock(options),
-      rawKey: null,
       issues: issues.slice(0, ISSUE_CAP),
       boardNotFound,
       notModified: false,
@@ -385,7 +368,7 @@ export async function begin(
         "synced",
       );
       return {
-        finished: { ...finish, seenIds: postings.map((p) => p.id), rawKey: null, changed: 0 },
+        finished: { ...finish, seenIds: postings.map((p) => p.id), changed: 0 },
       };
     }
   } else changedIds = new Set(await ingest.diff(runId, postings));
@@ -416,7 +399,7 @@ export async function begin(
 
 /**
  * Fetch, map and prepare the changed postings from `progress.offset`, then upload their
- * descriptions, apply the jobs, and write this slice's raw part. `stop` is checked before each
+ * descriptions and apply the jobs. `stop` is checked before each
  * posting starts: once it returns true no new posting starts, and the returned offset says where
  * the next slice resumes. Postings are started in order, so the started ones are a prefix.
  * Throws when the upload or apply fails; the caller leaves the run running (the reaper closes it).
@@ -443,7 +426,6 @@ export async function advance(
   // 3. Details only for changed postings, then map and prepare (on the cpu hook).
   // 4. Upload and apply as postings are ready, in batches, so uploading overlaps fetching.
   const cpu = options.cpu ?? inThreadCpu;
-  const lines: string[] = [];
   const ready: { facts: JobFacts; jd: Uint8Array }[] = [];
   const uploads = new PQueue({ concurrency: 8 });
   // Batches are applied one at a time, in order; at most MAX_QUEUED wait, which bounds memory.
@@ -523,13 +505,15 @@ export async function advance(
               }
             : posting;
           const done = await cpu.prepare(plan.source, full, hash);
-          options.onPrepared?.(plan.source, {
-            postingId: posting.id,
-            hash,
-            raw: done.line.endsWith("\n") ? done.line.slice(0, -1) : done.line,
-            facts: done.facts,
-          });
-          lines.push(done.line);
+          // Raw evidence is only serialized for a consumer such as the AWS lake; ordinary ingest skips it.
+          if (options.onPrepared) {
+            options.onPrepared(plan.source, {
+              postingId: posting.id,
+              hash,
+              raw: JSON.stringify(full),
+              facts: done.facts,
+            });
+          }
           ready.push({ facts: done.facts, jd: done.jd });
           // A bounded field is not a failed posting: report the first few, never fail the batch.
           if (done.notes?.length && boundedReports++ < MAX_BOUND_REPORTS)
@@ -563,39 +547,19 @@ export async function advance(
   await applied;
   if (failure) throw failure.error;
 
-  const rawParts = [...progress.rawParts];
   const offset = progress.offset + started;
-  let rawTail: Uint8Array | undefined;
-  if (lines.length) {
-    // One newline-terminated line per posting, so parts join into valid ndjson.
-    const part = await timed(options.meter, "cpuMs", () =>
-      gzip(new TextEncoder().encode(lines.join(""))),
-    );
-    if (offset >= plan.changed.length) {
-      // The run ends here: `complete` runs in this invocation, so the bytes need no round trip.
-      rawTail = part;
-    } else {
-      const key = rawPartKey(plan.runId, progress.offset);
-      await options.scratch.put(key, part);
-      rawParts.push(key);
-    }
-  }
   return {
     offset,
     requests: counter.requests,
     issues: issues.slice(0, ISSUE_CAP),
     detailsComplete,
     gone,
-    rawParts,
-    ...(rawTail ? { rawTail } : {}),
   };
 }
 
 /**
- * Close the run once every changed posting has been attempted. The raw pack is the slice parts
- * (those in scratch, then `progress.rawTail` if the last slice kept its part in memory),
- * recompressed as one gzip stream. `planStored` says whether a plan was written to scratch (a run that
- * finished in its first slice never wrote one, so there is nothing to delete).
+ * Close the run once every changed posting has been attempted. `planStored` says whether a plan was
+ * written to scratch (a run that finished in its first slice never wrote one, so there is nothing to delete).
  */
 export async function complete(
   options: EngineOptions,
@@ -605,23 +569,6 @@ export async function complete(
 ): Promise<Outcome> {
   if (progress.offset < plan.changed.length)
     throw new Error(`Run ${plan.runId} has ${plan.changed.length - progress.offset} postings left`);
-  let rawKey: string | null = null;
-  if (progress.rawParts.length || progress.rawTail) {
-    const parts: Uint8Array[] = [];
-    for (const key of progress.rawParts) {
-      const bytes = await options.scratch.get(key);
-      if (!bytes) throw new Error(`Missing raw part ${key}`);
-      parts.push(bytes);
-    }
-    if (progress.rawTail) parts.push(progress.rawTail);
-    const packed = await timed(options.meter, "cpuMs", () => regzip(parts));
-    if (packed.byteLength > MAX_RAW_PACK_BYTES) {
-      progress.issues.push({
-        code: "budget",
-        message: `Raw pack of ${Math.round(packed.byteLength / 1048576)} MiB is over the ${MAX_RAW_PACK_BYTES / 1048576} MiB upload limit; not stored`,
-      });
-    } else rawKey = await options.ingest.putRaw(plan.runId, packed);
-  }
   const gone = new Set(progress.gone);
   const body: Finalize = {
     seenIds: gone.size ? plan.seenIds.filter((id) => !gone.has(id)) : plan.seenIds,
@@ -630,7 +577,6 @@ export async function complete(
     emptyIsAuthoritative: plan.listing.emptyIsAuthoritative,
     requests: progress.requests,
     finishedAt: clock(options),
-    rawKey,
     issues: progress.issues.slice(0, ISSUE_CAP),
     boardNotFound: false,
     notModified: plan.listing.notModified === true,
@@ -639,8 +585,6 @@ export async function complete(
       : null,
   };
   const outcome = await finishRun(options.ingest, plan.runId, body, plan.changed.length);
-  // Only after the run is closed: a retry of a failed finalize must still find its parts.
-  for (const key of progress.rawParts) await options.scratch.delete(key);
   if (planStored) await options.scratch.delete(planKey(plan.runId));
   options.log.info(
     {
@@ -696,7 +640,6 @@ async function collectMetered(
       emptyIsAuthoritative: false,
       requests: begun.progress.requests,
       finishedAt: clock(options),
-      rawKey: null,
       issues: [
         ...begun.progress.issues,
         { code: "http" as const, message: `Upload failed: ${message(error)}`, ...failureOf(error) },
@@ -705,21 +648,4 @@ async function collectMetered(
       notModified: false,
     });
   }
-}
-
-/**
- * One gzip stream holding the parts' text, in order. Gzip members do not concatenate into a valid
- * stream for every reader (DecompressionStream rejects trailing members), so each part is inflated
- * and fed through a single compressor: one part of text is in memory at a time.
- */
-async function regzip(parts: Uint8Array[]): Promise<Uint8Array> {
-  if (parts.length === 1) return parts[0]!;
-  const compressor = new CompressionStream("gzip");
-  const writer = compressor.writable.getWriter();
-  const feed = (async () => {
-    for (const part of parts) await writer.write(new Uint8Array(await gunzip(part)));
-    await writer.close();
-  })();
-  const [bytes] = await Promise.all([new Response(compressor.readable).arrayBuffer(), feed]);
-  return new Uint8Array(bytes);
 }

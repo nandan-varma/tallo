@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { companiesQuery, variantsQuery } from "../src/index.ts";
 import { queryPlan, testDb } from "../src/testing.ts";
@@ -6,6 +7,23 @@ import { queryPlan, testDb } from "../src/testing.ts";
 const scans = (plan: string[]) => plan.filter((step) => /^SCAN\b/.test(step));
 
 describe("query plans", () => {
+  it("keeps only the jobs indexes its queries need", async () => {
+    const db = testDb();
+    const rows = await db
+      .select({ name: sql<string>`name` })
+      .from(sql`sqlite_master`)
+      .where(sql`type = 'index' AND tbl_name = 'jobs' AND name NOT LIKE 'sqlite_%'`)
+      .orderBy(sql`name`);
+    expect(rows.map((row) => row.name)).toEqual([
+      "jobs_closed_idx",
+      "jobs_dedupe_idx",
+      "jobs_dup_of_idx",
+      "jobs_jd_hash_idx",
+      "jobs_source_posting_idx",
+      "jobs_updated_idx",
+    ]);
+  });
+
   it("listVariants seeks the canonical row and its siblings by index, never a scan", async () => {
     const db = testDb();
     const plan = await queryPlan(db, variantsQuery(db, { id: 7, dupOf: null }));

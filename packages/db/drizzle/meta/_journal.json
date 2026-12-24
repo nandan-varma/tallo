@@ -204,6 +204,13 @@
       "when": 1798142548398,
       "tag": "0028_flowery_hobgoblin",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1798149758077,
+      "tag": "0029_complete_mandroid",
+      "breakpoints": true
     }
   ]
 }

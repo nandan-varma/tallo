@@ -39,7 +39,7 @@ pnpm workspace, TypeScript everywhere, no build step (Node runs `.ts`; Wrangler/
    transactions: multi-statement writes go through `batch()`; never bind more than ~100 params
    (use `json_each` for id lists).
 4. **The database stays lean.** No descriptions, no raw payloads in D1. Description text is gzip in R2
-   (`jd/<sha256>`); raw source payloads are per-run packs (`raw/<source>/<run>.ndjson.gz`).
+   (`jd/<sha256>`); raw source payloads are not stored.
 5. **No personal data exists.** The catalog and the site hold only what sources state; nothing is stored per
    person.
 6. **Source config is trusted.** Never fetch a user-supplied URL. Every request passes the platform's

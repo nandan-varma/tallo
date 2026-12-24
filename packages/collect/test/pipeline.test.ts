@@ -57,7 +57,6 @@ function ingestFor(events: string[], over: Partial<Ingest> = {}) {
             finalized: await this.finalize(runId, {
               ...finish,
               seenIds: postings.map((p) => p.id),
-              rawKey: null,
             }),
           };
     },
@@ -69,7 +68,6 @@ function ingestFor(events: string[], over: Partial<Ingest> = {}) {
       applied.push(jobs.length);
       return { applied: jobs.length, ...{ invalid: [], bounded: [] }, missingBlobs: [] };
     },
-    putRaw: async () => "raw/key",
     finalize: async (_r, body) => {
       finalized.push(body);
       return { status: "complete", closureApplied: false, closed: 0, reopened: 0 };

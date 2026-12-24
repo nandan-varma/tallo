@@ -10,7 +10,6 @@ it("posts an explicit retirement request and returns the audit result", async ()
     return Response.json({
       sources: ["greenhouse:old"],
       jobs: 3,
-      rawKeys: ["raw/greenhouse:old/run-1.ndjson.gz"],
       orphanJdHashes: ["a".repeat(64)],
       dryRun: true,
     });
@@ -28,7 +27,6 @@ it("posts an explicit retirement request and returns the audit result", async ()
   expect(result).toEqual({
     sources: ["greenhouse:old"],
     jobs: 3,
-    rawKeys: ["raw/greenhouse:old/run-1.ndjson.gz"],
     orphanJdHashes: ["a".repeat(64)],
     dryRun: true,
   });

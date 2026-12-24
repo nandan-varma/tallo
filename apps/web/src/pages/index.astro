@@ -28,7 +28,8 @@ if (spec) {
   ) {
     try {
       page = await runSearch(spec, offset, deps);
-    } catch {
+    } catch (error) {
+      console.error("search page failed", error);
       failed = true;
     }
   } else {

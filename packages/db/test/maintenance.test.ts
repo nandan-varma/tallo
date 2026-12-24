@@ -15,7 +15,6 @@ import {
   memoryBlobs,
   purgeClosed,
   purgeClosedPage,
-  rawKey,
   reapStaleRuns,
   registerSources,
   retireSources,
@@ -23,7 +22,6 @@ import {
   schema,
   startRun,
   sweepJdOrphans,
-  sweepRawOrphans,
   sweepScratch,
 } from "../src/index.ts";
 import { inspectJobs, queryPlan, testDb } from "../src/testing.ts";
@@ -506,7 +504,6 @@ describe("retiring source state", () => {
         emptyIsAuthoritative: true,
         requests: 1,
         finishedAt: NOW + 1,
-        rawKey: null,
         issues: [],
       },
       NOW + 1,
@@ -519,7 +516,6 @@ describe("retiring source state", () => {
     await seedRetiring();
     await job({ sourceId: source.id, postingId: "r1", jdHash: hash("a") });
     await job({ sourceId: source.id, postingId: "r2", jdHash: hash("b") });
-    const pack = rawKey(source.id, "run-old");
     await db.insert(schema.runs).values({
       id: "run-old",
       sourceId: source.id,
@@ -527,31 +523,26 @@ describe("retiring source state", () => {
       collectorVersion: "t",
       startedAt: NOW - 10,
       status: "complete",
-      rawKey: pack,
     });
-    await blobs.put(pack, new Uint8Array([1]));
 
     const dry = await retireSources(db, [source.id], { dryRun: true, now: NOW });
     expect(dry).toMatchObject({
       sources: [source.id],
       jobs: 2,
-      rawKeys: [pack],
       done: false,
       remaining: 2,
     });
     expect((await sourceRow())?.status).toBe("retiring");
 
-    const result = await retireSources(db, [source.id], { now: NOW, blobs });
+    const result = await retireSources(db, [source.id], { now: NOW });
     expect(result).toMatchObject({
       sources: [source.id],
       jobs: 2,
-      rawKeys: [pack],
       done: true,
       remaining: 0,
     });
     expect(await sourceRow()).toBeUndefined();
     expect(await db.select().from(schema.runs)).toHaveLength(0);
-    expect(await blobs.has(pack)).toBe(false);
   });
 });
 
@@ -681,36 +672,5 @@ describe("orphan sweeps", () => {
     expect(real.counts).toMatchObject({ orphans: 1, queued: 1 });
     expect(await db.select().from(schema.blobGc)).toEqual([{ hash: orphan, queuedAt: NOW }]);
     expect(blobs.keys().sort()).toEqual([jdKey(orphan), jdKey(referenced)].sort());
-  });
-
-  it("raw sweep deletes only old unreferenced objects", async () => {
-    clock = NOW - 8 * DAY;
-    const oldOrphan = rawKey("greenhouse:acme", "run-orphan");
-    const oldReferenced = rawKey("greenhouse:acme", "run-ref");
-    await blobs.put(oldOrphan, new Uint8Array(3));
-    await blobs.put(oldReferenced, new Uint8Array(2));
-    await db.insert(schema.runs).values({
-      id: "run-ref",
-      sourceId: "greenhouse:acme",
-      runnerId: "mac",
-      collectorVersion: "t",
-      startedAt: NOW - 8 * DAY,
-      status: "complete",
-      rawKey: oldReferenced,
-    });
-    clock = NOW;
-    const fresh = rawKey("greenhouse:acme", "run-fresh");
-    await blobs.put(fresh, new Uint8Array(1));
-
-    const dry = await sweepRawOrphans(db, blobs, NOW, { dryRun: true, limit: 100 });
-    expect(dry).toMatchObject({
-      counts: { seen: 3, old: 2, referenced: 1, orphans: 1, deleted: 0 },
-      bytes: 3,
-    });
-    expect(blobs.keys()).toHaveLength(3);
-
-    const real = await sweepRawOrphans(db, blobs, NOW, { dryRun: false, limit: 100 });
-    expect(real.counts).toMatchObject({ orphans: 1, deleted: 1 });
-    expect(blobs.keys().sort()).toEqual([fresh, oldReferenced].sort());
   });
 });
