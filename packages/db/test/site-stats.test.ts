@@ -168,6 +168,29 @@ describe("refreshSiteStats", () => {
     expect(stats.topEmployers.map((e) => e.name)).toEqual(["Acme"]);
   });
 
+  it("honors the scheduled refresh cap and the catalog recount interval", async () => {
+    const db = testDb();
+    await db.insert(schema.sources).values(source("a", "greenhouse", "Acme", 1));
+    await db.insert(schema.jobs).values(job(1, "greenhouse:a"));
+    const options = { minIntervalSeconds: 4 * 3600 - 900, catalogEverySeconds: 7 * DAY };
+    const first = await refreshSiteStats(db, NOW, options);
+    expect(first.openJobs).toBe(1);
+
+    await db.insert(schema.jobs).values(job(2, "greenhouse:a"));
+    expect(await refreshSiteStats(db, NOW + 3600, options)).toEqual(first);
+    expect(await refreshSiteStats(db, NOW + 3 * 3600, options)).toEqual(first);
+    // The fourth hourly tick may land a second early; the 15-minute margin still refreshes.
+    const refreshed = await refreshSiteStats(db, NOW + 4 * 3600 - 1, options);
+    expect(refreshed.asOf).toBe(NOW + 4 * 3600 - 1);
+    expect(refreshed.openJobs).toBe(1);
+    expect(refreshed.catalogAsOf).toBe(NOW);
+
+    const weekly = await refreshSiteStats(db, NOW + 7 * DAY, options);
+    expect(weekly.openJobs).toBe(2);
+    expect(weekly.catalogAsOf).toBe(NOW + 7 * DAY);
+    expect(weekly.history.map((point) => point.openJobs)).toEqual([1, 2]);
+  });
+
   it("reads the catalog once a day and a page view reads one row", async () => {
     const db = testDb();
     await refreshSiteStats(db, NOW);

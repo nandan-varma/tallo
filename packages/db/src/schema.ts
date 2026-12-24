@@ -1,6 +1,7 @@
 import { type SiteStats, TIERS } from "@tallo/contracts";
 import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { runColumns } from "./runs-columns.ts";
 
 /** One configured recruiting surface. Mirrors the repo's source config; written when a run starts. */
 export const sources = sqliteTable(
@@ -107,8 +108,8 @@ export const scratchState = sqliteTable("scratch_state", {
 });
 
 /**
- * The /status page's numbers: one row (`id` 1), replaced by the hourly cron (site-stats.ts). `catalog_at` is when the
- * expensive catalog count last ran, so the cron repeats it only about once a day.
+ * The /status page's numbers: one row (`id` 1), replaced by the scheduled cron (site-stats.ts). `catalog_at` is when the
+ * expensive catalog count last ran, so the cron repeats it about once a week.
  */
 export const siteSnapshot = sqliteTable("site_snapshot", {
   id: integer().primaryKey(),
@@ -121,33 +122,19 @@ export const siteSnapshot = sqliteTable("site_snapshot", {
 export const runs = sqliteTable(
   "runs",
   {
-    id: text().primaryKey(),
-    sourceId: text("source_id").notNull(),
-    runnerId: text("runner_id").notNull(),
-    collectorVersion: text("collector_version").notNull(),
-    startedAt: integer("started_at").notNull(),
-    finishedAt: integer("finished_at"),
-    status: text({ enum: ["running", "complete", "partial"] }).notNull(),
-    requests: integer(),
-    seen: integer(),
-    added: integer().notNull().default(0),
-    changed: integer().notNull().default(0),
-    closed: integer(),
-    reopened: integer(),
+    ...runColumns(),
+    // Legacy raw-pack columns stay for the deployed API during this release; this release's code never
+    // reads or writes them. A follow-up release drops the columns after this code is live.
     rawKey: text("raw_key"),
     rawUploaded: integer("raw_uploaded").notNull().default(1),
-    issues: text({ mode: "json" }).$type<
-      { code: string; message: string; url?: string; postingId?: string }[]
-    >(),
   },
   (t) => [
     index("runs_source_idx").on(t.sourceId, t.startedAt),
-    // Retention reads runs by age (expired history, abandoned packs). Without it each hourly prune scans every run.
+    // Retention reads runs by age (expired history). Without it each hourly prune scans every run.
     index("runs_started_idx").on(t.startedAt),
     // Only unfinished runs: what the lease reaper and the status scan read. A handful of rows instead of the table.
     index("runs_running_idx").on(t.startedAt).where(sql`${t.status} = 'running'`),
-    // Only the finalized, uploaded packs: the rows retention ranks per source. A partial index keeps the
-    // ranking off the rows that have no pack (most of the table) and costs one entry per pack.
+    // Legacy raw-pack ranking index, kept while the deployed API still ranks packs; unused by this release.
     index("runs_pack_idx")
       .on(t.sourceId, t.startedAt, t.id)
       .where(sql`${t.rawKey} IS NOT NULL AND ${t.rawUploaded} = 1 AND ${t.status} != 'running'`),
@@ -156,7 +143,7 @@ export const runs = sqliteTable(
 
 /**
  * Lean, hot catalog row: facts and blob references only. The description lives in object
- * storage (`jd_hash`); raw source payloads live in run packs.
+ * storage (`jd_hash`); raw source payloads are not retained.
  */
 export const jobs = sqliteTable(
   "jobs",
@@ -211,8 +198,8 @@ export const jobs = sqliteTable(
     index("jobs_jd_hash_idx").on(t.jdHash),
     // The 30-day purge selects closed rows only; open rows (the vast majority) are not indexed.
     index("jobs_closed_idx").on(t.closedAt).where(sql`${t.closedAt} IS NOT NULL`),
-    // Date sorts (`recent`, `posted`) read in sort_at order, tie-broken by id. The posted filter also uses it.
-    index("jobs_sort_at_idx").on(t.sortAt, t.id),
+    // No sort_at index: the date sorts (`recent`, `posted`) read the bounded FTS window and sort it in SQLite;
+    // EXPLAIN QUERY PLAN never used jobs_sort_at_idx, so it only cost an index write per new job and date change.
   ],
 );
 

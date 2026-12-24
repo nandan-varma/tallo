@@ -4,13 +4,16 @@ import { loadSiteStats } from "@/lib/site-stats";
 import { statusSummary } from "@/lib/status-summary";
 
 // The status snapshot as JSON for scripts/liveness.ts. It shares the one-hour edge cache with /status, so a daily
-// check costs at most one row read (via GET /v1/site-stats over the service binding), and it is refreshed hourly
-// rather than the page's 12-hour HTML cache.
+// check costs at most one row read (via GET /v1/site-stats over the service binding); the snapshot refreshes every
+// 4 hours while the page's HTML is cached for 12 hours.
 export const GET: APIRoute = async () => {
   const stats = await loadSiteStats({
     upstream: upstreamFetch,
     cache: edgeCache(),
-  }).catch(() => null);
+  }).catch((error: unknown) => {
+    console.error("status.json snapshot failed", error);
+    return null;
+  });
   if (!stats) {
     return new Response(JSON.stringify({ error: "unavailable" }), {
       status: 503,

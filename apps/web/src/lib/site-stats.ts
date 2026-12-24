@@ -7,7 +7,7 @@ import {
 import type { EdgeCache } from "@/lib/public";
 
 /**
- * The snapshot behind /status, through the edge cache. The API stores it hourly, so a miss is a one-row read: an entry
+ * The snapshot behind /status, through the edge cache. The API stores it every 4 hours, so a miss is a one-row read: an entry
  * is served for an hour from when it was fetched, an older one (up to a week) when the API cannot answer.
  */
 const KEY = `${PUBLIC_ORIGIN}/__site-stats`;
@@ -25,7 +25,8 @@ const read = async (response: Response | undefined): Promise<SiteStats | null> =
   if (!response?.ok) return null;
   try {
     return siteStatsSchema.parse(await response.json());
-  } catch {
+  } catch (error) {
+    console.error("site-stats read failed", error);
     return null;
   }
 };
@@ -36,7 +37,10 @@ export async function loadSiteStats({
   now = () => Date.now() / 1000,
 }: SiteStatsDeps): Promise<SiteStats | null> {
   const request = new Request(KEY);
-  const hit = await cache?.match(request).catch(() => undefined);
+  const hit = await cache?.match(request).catch((error: unknown) => {
+    console.error("site-stats cache read failed", error);
+    return undefined;
+  });
   const cached = await read(hit?.clone());
   const fetchedAt = Number(hit?.headers.get(FETCHED_AT));
   if (cached && now() - fetchedAt < SITE_STATS_TTL_SECONDS) return cached;
@@ -54,11 +58,12 @@ export async function loadSiteStats({
             },
           }),
         )
-        .catch(() => undefined);
+        .catch((error: unknown) => console.error("site-stats cache write failed", error));
       return fresh;
     }
-  } catch {
-    // The API is down: fall through to the stale snapshot, if any.
+  } catch (error) {
+    // The API is down: log it and fall through to the stale snapshot, if any.
+    console.error("site-stats refresh failed", error);
   }
   return cached;
 }

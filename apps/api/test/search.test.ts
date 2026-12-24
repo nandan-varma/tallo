@@ -1,4 +1,4 @@
-import type { SearchSpec } from "@tallo/contracts";
+import { SEARCH_CACHE_CONTROL, type SearchSpec } from "@tallo/contracts";
 import { schema } from "@tallo/db";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
@@ -353,7 +353,7 @@ describe("GET /v1/search", () => {
     const response = await get(app, "title=data+engineer");
 
     expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("public, max-age=60, s-maxage=900");
+    expect(response.headers.get("cache-control")).toBe(SEARCH_CACHE_CONTROL);
     const body = (await response.json()) as { results: { id: string; applyUrl: string }[] };
     expect(body.results).toEqual([
       expect.objectContaining({

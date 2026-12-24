@@ -49,6 +49,10 @@ export interface Env {
 }
 
 /** Defaults apply only when absent; malformed production settings must be visible. */
+/** The /status snapshot is recomputed every 4h (its page is cached 12h, JSON 1h; liveness fails past 6h); the catalog count weekly. 15m of margin keeps an early tick on every fourth hour. */
+const SITE_STATS_REFRESH_SECONDS = 4 * 3600 - 900;
+const SITE_STATS_CATALOG_SECONDS = 7 * 24 * 3600;
+
 const intVar = (raw: string | undefined, fallback: number): number => {
   if (raw === undefined) return fallback;
   const n = Number(raw);
@@ -66,7 +70,8 @@ const collectEnv = (env: Env): CollectEnv => ({
   sliceSubrequests: intVar(env.COLLECT_SLICE_SUBREQUESTS, DEFAULT_SLICE_SUBREQUESTS),
   sliceMs: intVar(env.COLLECT_SLICE_MS, DEFAULT_SLICE_MS),
   version: "worker-1",
-  log: (line) => console.log(JSON.stringify(line)),
+  // Workers Logs only keeps errors; cloud collection outcomes are visible in run rows and maintenance/status.
+  log: () => {},
 });
 
 const deps = (env: Env) => ({
@@ -94,7 +99,8 @@ export default {
    * The five-minute cron claims due boards and enqueues them while COLLECT_ENABLED is "1"; when it
    * is off the tick returns before reading any binding or setting. The hourly one does housekeeping:
    * mark runs abandoned by a killed collector as partial, purge closed jobs and drain blob GC, prune
-   * old packs, sweep scratch, regroup duplicate postings, repair stranded schedules and store /status.
+   * old runs, sweep scratch, regroup duplicate postings, repair stranded schedules and store /status
+   * (the snapshot itself refreshes every 4h, the catalog recount weekly).
    */
   async scheduled(event: ScheduledController, env: Env) {
     if (event.cron === COLLECT_CRON) {
@@ -110,7 +116,7 @@ export default {
         // Default 30 days and the wall clock; `limit` bounds the D1 writes this invocation spends.
         purgeClosed: (limit) => purgeClosed(db, undefined, undefined, limit),
         blobGc: (limit) => drainBlobGc(db, blobs, undefined, { limit }),
-        pruneRuns: () => pruneRuns(db, blobs),
+        pruneRuns: () => pruneRuns(db),
         scratchGc: (pages) => sweepScratch(db, blobs, undefined, { pages }),
         regroupPage: (after) => rebuildDuplicates(db, undefined, { after }),
       },
@@ -119,7 +125,10 @@ export default {
     );
     // The /status snapshot: one stored row, the catalog count inside it repeated about daily. Its failure is not
     // the housekeeping's, and the page keeps the last stored row.
-    await refreshSiteStats(db).catch((error) =>
+    await refreshSiteStats(db, undefined, {
+      minIntervalSeconds: SITE_STATS_REFRESH_SECONDS,
+      catalogEverySeconds: SITE_STATS_CATALOG_SECONDS,
+    }).catch((error) =>
       console.error(
         JSON.stringify({
           job: "site-stats",

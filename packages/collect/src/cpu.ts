@@ -2,14 +2,12 @@ import { PREPARE_VERSION, prepareJob, sha256, stableStringify } from "@tallo/cat
 import type { JobFacts, RawPosting, SourceConfig } from "@tallo/contracts";
 import { platformFor } from "@tallo/platforms";
 
-/** One posting after map and prepare: wire facts, the gzipped description, and its raw ndjson line. */
+/** One posting after map and prepare: wire facts, the gzipped description and any bounded-field notes. */
 export interface PreparedPosting {
   facts: JobFacts;
   jd: Uint8Array;
   /** Fields nulled or cut to fit the wire contract; the engine reports them as an issue. */
   notes: string[];
-  /** `JSON.stringify(posting)` plus a newline: one line of the run's raw pack. */
-  line: string;
 }
 
 /**
@@ -41,6 +39,6 @@ export const inThreadCpu: Cpu = {
     const mapped = platformFor(source).map(posting, source);
     if (!mapped.title) throw new Error("Posting has no title");
     const { facts, jd, notes } = await prepareJob(mapped, source, hash);
-    return { facts, jd, notes, line: `${JSON.stringify(posting)}\n` };
+    return { facts, jd, notes };
   },
 };

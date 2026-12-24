@@ -342,9 +342,7 @@ maintenancePageOptions(
 maintenancePageOptions(
   maintenance
     .command("orphans")
-    .description(
-      "Sweep unreferenced jd/ descriptions (queued to blob GC) and old raw/ packs (deleted)",
-    ),
+    .description("Sweep unreferenced jd/ descriptions (queued to blob GC)"),
 ).action(async (opts) => {
   const api = maintenanceApi();
   const dryRun = Boolean(opts.dryRun);
@@ -353,8 +351,18 @@ maintenancePageOptions(
   await maintenancePages("jd-orphans", pages, (cursor) =>
     api.maintenanceJdOrphans({ dryRun, limit, cursor }),
   );
-  await maintenancePages("raw-orphans", pages, (cursor) =>
-    api.maintenanceRawOrphans({ dryRun, limit, cursor }),
+});
+
+maintenancePageOptions(
+  maintenance
+    .command("raw-packs")
+    .description("One-off: delete all legacy raw/ run packs (paged R2 list; dry-run first)"),
+).action(async (opts) => {
+  const api = maintenanceApi();
+  const dryRun = Boolean(opts.dryRun);
+  const limit = (opts.limit as number | undefined) ?? 1000;
+  await maintenancePages("raw-packs", opts.pages as number, (cursor) =>
+    api.maintenanceRawPacks({ dryRun, limit, cursor }),
   );
 });
 

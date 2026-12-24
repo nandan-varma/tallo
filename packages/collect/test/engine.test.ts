@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
-import { gunzip } from "@tallo/catalog";
 import type { Finalize, JobFacts, SourceConfig } from "@tallo/contracts";
 import { createHostLimiter } from "@tallo/http";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   advance,
   begin,
@@ -55,7 +54,6 @@ function fakeIngest(over: Partial<Ingest> = {}) {
             finalized: await this.finalize(runId, {
               ...finish,
               seenIds: postings.map((p) => p.id),
-              rawKey: null,
             }),
           };
     },
@@ -65,10 +63,6 @@ function fakeIngest(over: Partial<Ingest> = {}) {
     applyJobs: async (_runId, jobs) => {
       calls.applied.push(...jobs);
       return { applied: jobs.length, ...{ invalid: [], bounded: [] }, missingBlobs: [] };
-    },
-    putRaw: async (_runId, gz) => {
-      calls.raw.push(gz);
-      return "raw/greenhouse:stripe/run.ndjson.gz";
     },
     finalize: async (_runId, body) => {
       calls.finalize.push(body);
@@ -101,7 +95,6 @@ describe("collectSource", () => {
     expect(result).toMatchObject({ listingComplete: true, detailsComplete: true, changed: 2 });
     expect(calls.finalize).toHaveLength(1);
     expect(calls.applied).toHaveLength(2);
-    expect(calls.raw).toHaveLength(1);
   });
 
   it("drops a posting the source no longer has instead of failing the board", async () => {
@@ -176,8 +169,8 @@ describe("timings", () => {
     expect(t.diffMs).toBeGreaterThanOrEqual(24);
     expect(t.finalizeMs).toBeGreaterThanOrEqual(9);
     expect(t.uploadMs).toBeGreaterThanOrEqual(14);
-    // start, diff, jobs, raw, finalize: no blob check (204 applies first and only checks missing descriptions).
-    expect(t.ingestCalls).toBeGreaterThanOrEqual(5);
+    // start, diff, jobs, finalize: no blob check (204 applies first and only checks missing descriptions).
+    expect(t.ingestCalls).toBeGreaterThanOrEqual(4);
     expect(t.bytesIn).toBeGreaterThan(0);
     const parts = t.listMs + t.diffMs + t.detailMs + t.cpuMs + t.uploadMs + t.finalizeMs;
     expect(parts).toBeLessThanOrEqual(wall + 5);
@@ -208,24 +201,38 @@ describe("timings", () => {
   });
 });
 
-describe("an oversized raw pack", () => {
-  it("is left out with an issue, and the run still finalizes", async () => {
-    const { ingest, calls } = fakeIngest();
-    const opts = options(ingest);
-    const begun = await begin(opts, { ...meta, source, startedAt: 1 });
-    if (!("plan" in begun)) throw new Error("listing failed");
-    const progress = await advance(opts, begun.plan, begun.progress);
-    // Random bytes do not compress, so a 30 MiB gzip member stays over the limit when it is recompressed.
-    const big = new Uint8Array(30 * 1024 * 1024);
-    for (let at = 0; at < big.length; at += 65536)
-      crypto.getRandomValues(big.subarray(at, Math.min(at + 65536, big.length)));
-    const stream = new Blob([big]).stream().pipeThrough(new CompressionStream("gzip"));
-    progress.rawTail = new Uint8Array(await new Response(stream).arrayBuffer());
-    await complete(opts, begun.plan, progress, { planStored: false });
-    expect(calls.raw).toHaveLength(0);
-    expect(calls.finalize[0]?.rawKey).toBeNull();
-    expect(calls.finalize[0]?.issues.some((i) => /over the 24 MiB/.test(i.message))).toBe(true);
-  }, 60000);
+describe("onPrepared evidence", () => {
+  it("serializes raw postings only when onPrepared is set", async () => {
+    const { ingest } = fakeIngest();
+    const rawPostings = (calls: unknown[][]) =>
+      calls.filter(
+        ([value]) =>
+          typeof value === "object" && value !== null && "id" in value && "listing" in value,
+      );
+    const spy = vi.spyOn(JSON, "stringify");
+    try {
+      await collectSource(source, meta, options(ingest));
+      expect(rawPostings(spy.mock.calls)).toHaveLength(0);
+
+      spy.mockClear();
+      const entries: { postingId: string; raw: string }[] = [];
+      await collectSource(source, meta, {
+        ...options(ingest),
+        onPrepared: (_src, entry) => void entries.push(entry),
+      });
+      expect(rawPostings(spy.mock.calls)).toHaveLength(2);
+      expect(entries).toHaveLength(2);
+      for (const entry of entries) {
+        const parsed = JSON.parse(entry.raw) as { id: string; listing: unknown };
+        expect(parsed).toEqual(
+          expect.objectContaining({ id: entry.postingId, listing: expect.any(Object) }),
+        );
+        expect(entry.raw).toBe(JSON.stringify(JSON.parse(entry.raw)));
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe("bounded fields and rejected postings", () => {
@@ -262,7 +269,7 @@ describe("bounded fields and rejected postings", () => {
 });
 
 describe("slices", () => {
-  it("resumes from the offset a stopped slice returns, and the raw pack holds every posting", async () => {
+  it("resumes from the offset a stopped slice returns and clears its plan once closed", async () => {
     const { ingest, calls } = fakeIngest();
     const scratch = memoryScratch();
     const opts = options(ingest, scratch);
@@ -275,7 +282,6 @@ describe("slices", () => {
     let checks = 0;
     const first = await advance(opts, plan, begun.progress, () => checks++ >= 1);
     expect(first.offset).toBe(1);
-    expect(first.rawParts).toHaveLength(1);
     await expect(complete(opts, plan, first)).rejects.toThrow(/1 postings left/);
 
     const second = await advance(opts, plan, first);
@@ -284,15 +290,7 @@ describe("slices", () => {
     expect(outcome).toMatchObject({ listingComplete: true, detailsComplete: true, changed: 2 });
     expect(calls.applied).toHaveLength(2);
 
-    // Two raw parts, concatenated into one gzip stream that reads back as both postings.
-    expect(calls.raw).toHaveLength(1);
-    const lines = new TextDecoder()
-      .decode(await gunzip(calls.raw[0]!))
-      .split("\n")
-      .filter(Boolean);
-    expect(lines).toHaveLength(2);
-    expect(JSON.parse(lines[0]!)).toHaveProperty("listing");
-    // The parts are gone from scratch once the run is closed.
+    // The plan is gone from scratch once the run is closed.
     expect(await scratch.get(`work/${meta.runId}/plan.json`)).toBeNull();
   });
 
@@ -338,7 +336,7 @@ describe("slices", () => {
     const begun = await begin(opts, { ...meta, source, startedAt: 1 });
     if (!("plan" in begun)) throw new Error("listing failed");
     const none = await advance(opts, begun.plan, emptyProgress(), () => true);
-    expect(none).toMatchObject({ offset: 0, rawParts: [] });
+    expect(none).toMatchObject({ offset: 0 });
     expect(calls.applied).toHaveLength(0);
   });
 });

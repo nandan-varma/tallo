@@ -1,5 +1,4 @@
 import {
-  type Advanced,
   advance,
   batchedGate,
   begin,
@@ -30,7 +29,6 @@ import {
   jdKey,
   sourceConfig,
   startRun,
-  storeRawPack,
 } from "@tallo/db";
 import { createHostLimiter, type HostLimiter, podKey } from "@tallo/http";
 
@@ -98,7 +96,6 @@ function directIngest(db: Db, blobs: BlobStore): Ingest {
         undefined,
         uploaded === undefined ? undefined : { uploaded },
       ),
-    putRaw: (runId, gz) => storeRawPack(db, blobs, runId, gz),
     finalize: (runId, body) => finalize(db, runId, body),
   };
 }
@@ -114,9 +111,6 @@ function metered<A extends unknown[], R>(meter: Meter, fn: (...args: A) => R) {
     return fn(...args);
   };
 }
-
-/** A queue message carries the counters only; the in-memory raw tail is never set on a continuing slice. */
-const withoutTail = ({ rawTail: _tail, ...progress }: Advanced): Progress => progress;
 
 const outcomeOf = (o: Outcome) =>
   o.boardNotFound
@@ -168,7 +162,6 @@ export async function handleCollect(msg: CollectMessage, env: CollectEnv): Promi
       missingBlobs: metered(meter, direct.missingBlobs),
       putJd: metered(meter, direct.putJd),
       applyJobs: metered(meter, direct.applyJobs),
-      putRaw: metered(meter, direct.putRaw),
       finalize: metered(meter, direct.finalize),
     },
     scratch,
@@ -261,7 +254,7 @@ async function resume(
       kind: "slice",
       sourceId: plan.source.id,
       runId: plan.runId,
-      progress: withoutTail(next),
+      progress: next,
     });
     return line({
       ...fields,

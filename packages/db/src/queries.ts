@@ -527,7 +527,7 @@ export const runsSearchSchema = z.object({
 });
 type RunsSearch = z.infer<typeof runsSearchSchema>;
 
-/** Operational run history, newest first. Raw pack keys stay internal. */
+/** Operational run history, newest first. */
 export async function listRuns(db: Db, input: RunsSearch) {
   const where = input.attention
     ? or(eq(runs.status, "partial"), sql`json_array_length(${runs.issues}) > 0`)

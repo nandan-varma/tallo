@@ -1,0 +1,1 @@
+DROP INDEX `jobs_sort_at_idx`;

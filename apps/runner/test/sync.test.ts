@@ -80,7 +80,6 @@ describe("syncSource end to end", () => {
     });
     expect(result).toMatchObject({ listingComplete: true, detailsComplete: true, changed: 2 });
     expect(blobs.keys().filter((k) => k.startsWith("jd/")).length).toBeGreaterThan(0);
-    expect(blobs.keys().some((k) => k.startsWith("raw/greenhouse:stripe/"))).toBe(true);
     // The fixture's two listings are one posting in two locations (same title and JD): one card,
     // both listings kept as variants.
     const { results } = await read(app, "/v1/search?title=revenue+accounting");

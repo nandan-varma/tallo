@@ -11,7 +11,7 @@ Not planned: accounts, any per-person data, AI in the product, SEO work, vector 
 
 ## Boundaries
 
-1. **Source evidence**: what a source returned (raw payloads, per run, short retention).
+1. **Source evidence**: what a source returned (fetched and mapped during the run; not stored).
 2. **Catalog**: normalized jobs with what each source stated. Lean rows in D1.
 3. **Read surface**: the API's job reads and the web search pages, both over the catalog only.
 
@@ -26,8 +26,8 @@ A _source_ is one configured board (`platform:key`). A _platform_ module impleme
 - `fingerprint?(listing)`: the part of a listing that signals a real change (Workday drops "Posted 3 days ago").
 - `map(raw, source)`: pure conversion to `MappedJob`.
 
-Everything the source returns is kept in `RawPosting {id, listing, detail}` and shipped to R2 as the run's
-raw pack. `tallo verify <source>` dry-runs a source and lists fields `map` never reads.
+The collector holds what a source returns in `RawPosting {id, listing, detail}` while mapping it to catalog facts;
+raw payloads are not stored after the run. `tallo verify <source>` dry-runs a source and lists fields `map` never reads.
 
 `packages/http` is the only network code: https only, host allowlist per platform, private-address block,
 redirect re-checks, response size caps, retries with `Retry-After`, per-host concurrency/interval.
@@ -66,8 +66,8 @@ switched off by default (`COLLECT_ENABLED=0`); its `*/5` cron is deployed only w
   dead-letter queue `tallo-collect-dlq`). It calls the same engine as the runner (`begin`, `advance`, `complete` in
   `packages/collect/src/engine.ts`) with the D1 and R2 bindings instead of HTTP.
 - **Slices**: a board's detail work is cut into slices of at most 100 postings and 800 subrequests (wall time 5 minutes).
-  A slice that stops early puts a `slice` message back on the queue with its progress (offset, counters, raw part keys).
-  The plan (listing and diff) and the raw parts live in R2 under `work/<run>/` only for runs that continue past one
+  A slice that stops early puts a `slice` message back on the queue with its progress (offset, counters).
+  The plan (listing and diff) lives in R2 under `work/<run>/` only for runs that continue past one
   slice; a run that finishes in its first slice writes no scratch. Closure happens only in the final
   slice, and only from a complete listing. A slice that throws is retried from the same offset, so a retry repeats the
   same postings. A run that is never finished stays `running` until the hourly reaper marks it partial. A reaped run counts as a failed run for its board
@@ -113,17 +113,15 @@ is reaped as partial (nothing closes). Such a board is collected by the Mac runn
    runner paces itself to 10 a second; a description of 2 MB or more goes alone through `PUT /v1/blobs/jd/:hash`.
    Callers that omit `uploaded` keep the older per-hash R2 HEAD check. `POST /v1/blobs/check`
    stays for other callers; the engine no longer uses it.
-5. (Detail, map and prepare of the changed postings run before step 4; see 3.)
-6. `PUT /v1/runs/:id/raw` the run's raw pack of changed postings.
-7. `POST /v1/runs/:id/finalize` with every listed id and completeness flags. Server applies closure.
+5. `POST /v1/runs/:id/finalize` with every listed id and completeness flags. Server applies closure.
 
 **One call for an unchanged board.** `POST /v1/runs/:id/diff-or-finish` takes `{postings, finish}`: `finish` is the
-finalize body (without `seenIds` and `rawKey`) the run would send if nothing changed. The server diffs; if the
-diff is empty it runs the ordinary `finalize` with `seenIds` = the diffed ids and no raw pack, and answers
-`{changed: [], finalized}`; otherwise it answers `{changed}` and the run stays open. Same closure rules, same
-idempotence on `runId` (a replay finds the run finished and returns its result). `diff` and `finalize` remain.
+finalize body (without `seenIds`) the run would send if nothing changed. The server diffs; if the diff is empty it
+runs the ordinary `finalize` with `seenIds` = the diffed ids and answers `{changed: [], finalized}`; otherwise it
+answers `{changed}` and the run stays open. Same closure rules, same idempotence on `runId` (a replay finds the run
+finished and returns its result). `diff` and `finalize` remain.
 A 304 board costs two calls (start, finalize): start must come first because it returns the validator the listing
-request needs. An unchanged board writes no raw pack (a pack exists only when postings were mapped).
+request needs.
 
 Runs are recorded (`runs` table: runner id, collector version, counts, issues) so it is always clear
 what ran where and when. Failures finalize the run as `partial`; nothing is inferred from them.
@@ -151,7 +149,7 @@ what ran where and when. Failures finalize the run as `partial`; nothing is infe
 - `jobs_fts`: FTS5 over title, company, location (external-content, trigger-maintained). No descriptions.
 
 Location display text is bounded to 500 characters; city/region values over 120 characters stay NULL
-in indexed columns. Full location values remain in `facts.locations` and raw evidence. This keeps
+in indexed columns. Full location values remain in `facts.locations` and the source description. This keeps
 malformed source place fields from rejecting otherwise valid job batches.
 
 Quantities keep source semantics: "3+ years" is `{min: 3, kind: required}`, never a range or midpoint. Pay
@@ -185,8 +183,8 @@ The same search also takes `sort`: `recent` and `posted` order every open locati
 date, else first seen), `posted` adds `posted_at IS NOT NULL`, and `added` orders by `id`; all three skip the bm25
 candidate cut and the duplicate collapse. Two structured filters, `country` and `postedWithin`, apply to every sort and
 are bound into the cursor checksum: `country` keeps rows whose source stated one of the codes (null never matches; no
-inference from text), and `postedWithin` bounds `sort_at`, the same value `recent` orders by. Neither adds an index. `jobs_sort_at_idx (sort_at, id)` serves the two date orders and the posted
-filter; `added` uses the primary key. `relevance` remains the default. Search sits behind these query functions;
+inference from text), and `postedWithin` bounds `sort_at`, the same value `recent` orders by. Neither adds an index;
+date sorts sort the bounded FTS candidate window (D23 dropped the unused `jobs_sort_at_idx`). `added` uses the primary key. `relevance` remains the default. Search sits behind these query functions;
 vector/context search would be another implementation of the same query surface.
 
 ## Cost (10 daily users, ~300k stored jobs)
@@ -218,11 +216,12 @@ postings, not with the catalog. The one-off backfill is about 0.94M writes, roug
 | Work                                                                    | Before                                                                                                  | After                                                                                                           |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | Hourly regroup window (`jobs_updated_idx`, canonicals, crossed sources) | 3 hourly passes read each changed row (3-hour look-back)                                                | About 1.5 passes per changed row: the window starts at the last pass (`regroup_state`) less 30 minutes          |
-| Hourly prune, `runs`                                                    | three full scans of `runs` per hour (the superseded ranking, the superseded select, the expired select) | index seeks on `runs_started_idx` and one window pass over `runs_pack_idx` (about 2 packs per source, about 18k entries) |
+| Hourly prune, `runs`                                                    | three full scans of `runs` per hour (the superseded ranking, the superseded select, the expired select) | one index seek on `runs_started_idx` for expired runs |
 
 The prune row is the one that grows: `runs` keeps every run for 30 days (about 9k a day, so about 270k rows at steady state),
 which made the old hourly prune about 3 × 270k reads per hour (estimate; about 78k per hour at the 26k rows measured on
-October 28, 2026). The regroup row is about half of the window-driven reads, and the same cursor bounds the crossed-source
+October 28, 2026). The current prune reads only expired rows through `runs_started_idx` and deletes at most 1,000 per
+hourly pass. The regroup row is about half of the window-driven reads, and the same cursor bounds the crossed-source
 band (sources that stopped listing), which was read three times too. The `sources` scan (8,894 boards) is still read each hour.
 Estimates from the query plans and row counts; re-check with `EXPLAIN QUERY PLAN` on production after the migrations.
 
@@ -254,7 +253,8 @@ also counts index entries; these numbers are relative, not D1 billing.
 | Purge of 99 closed postings       | 3.4 / 5.9             | 3.0 / 5.9            | Reads change, see below; the index metric does not show the new entries |
 
 Per posting in production terms: an open new job writes the source/posting, dedupe, updated_at and `jd_hash` index entries
-(about 4 real entries), where it wrote 5 before (feed and company indexes are gone). A first absence writes no index entry.
+(about 4 real entries), where it wrote 5 before (feed and company indexes are gone, and `jobs_sort_at_idx` was dropped
+in D23). A first absence writes no index entry.
 The purge is the cost that goes up: each purged row now also leaves a `jd_hash` entry and a `closed_at` entry
 (about 2 more index entries per purged row). In exchange, a purge pass no longer reads the whole table.
 

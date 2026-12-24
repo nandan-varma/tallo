@@ -11,7 +11,7 @@ import { jobs, runs, siteSnapshot, sources as sources_ } from "./schema.ts";
 const TOP_EMPLOYERS = 15;
 const TOP_COUNTRIES = 12;
 const DAY = 86400;
-/** The catalog count is repeated once a day; the cheap live part runs on every hourly refresh. */
+/** The catalog count is repeated once a day by default; the production schedule passes 7 days. */
 const CATALOG_EVERY = 24 * 3600;
 /** Job ids per catalog query: keeps each statement short and the number of statements small. */
 const PAGE = 10_000;
@@ -34,27 +34,35 @@ type Catalog = Omit<
 >;
 
 /**
- * The /status numbers. `refreshSiteStats` (the API's hourly cron) is the only thing that reads the catalog for them:
- * - every run: `sources` (~9k rows) and the runs of the last 7 days (~19k rows): boards, freshness, health.
- * - about once a day: every open job once, paged by id in 10,000-row pages (about 100 light queries instead of a few heavy ones, so a busy D1 can serve ingest in between), grouped in SQL: open jobs,
- *   employers, platforms, countries, work mode, pay and posted-date shares. Exact counts, no sampling.
+ * The /status numbers. `refreshSiteStats` (the API's scheduled cron) is the only thing that reads the catalog for them:
+ * - each refresh (every 4 hours in production): `sources` (~9k rows) and the runs of the last 7 days (~19k rows):
+ *   boards, freshness, health.
+ * - about once a week in production (24h default for callers): every open job once, paged by id in 10,000-row pages
+ *   (about 100 light queries instead of a few heavy ones, so a busy D1 can serve ingest in between), grouped in SQL:
+ *   open jobs, employers, platforms, countries, work mode, pay and posted-date shares. Exact counts, no sampling.
  * The result is one row; `readSiteStats` is a single-row read, which is all a page view ever costs the database.
  */
 export async function refreshSiteStats(
   db: Db,
   now = Math.floor(Date.now() / 1000),
-  { force = false }: { force?: boolean } = {},
+  {
+    force = false,
+    minIntervalSeconds = 0,
+    catalogEverySeconds = CATALOG_EVERY,
+  }: { force?: boolean; minIntervalSeconds?: number; catalogEverySeconds?: number } = {},
 ): Promise<SiteStats> {
   const previous = await readSiteStats(db);
+  if (!force && previous && now - previous.asOf < minIntervalSeconds) return previous;
   const sources = await readSources(db);
   const live = await liveStats(db, sources, now);
-  const reuse = !force && previous && now - previous.catalogAsOf < CATALOG_EVERY ? previous : null;
+  const reuse =
+    !force && previous && now - previous.catalogAsOf < catalogEverySeconds ? previous : null;
   const catalog = reuse ?? (await catalogStats(db, sources, now));
   const stats: SiteStats = {
     ...catalog,
     ...live,
     asOf: now,
-    history: reuse ? reuse.history : withToday(previous?.history ?? [], catalog, live, now),
+    history: withToday(previous?.history ?? [], catalog, live, now),
   };
   const row = { computedAt: now, catalogAt: stats.catalogAsOf, body: stats };
   await db

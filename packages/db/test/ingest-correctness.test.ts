@@ -47,7 +47,6 @@ const fin = (seenIds: string[], over = {}) => ({
   emptyIsAuthoritative: false,
   requests: 1,
   finishedAt: 1,
-  rawKey: null,
   issues: [],
   boardNotFound: false,
   ...over,

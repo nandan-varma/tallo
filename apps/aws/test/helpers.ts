@@ -125,7 +125,6 @@ export class FakeIngest implements Ingest {
   readonly runs = new Map<string, RunState>();
   readonly jobs = new Map<string, Map<string, JobFacts>>();
   readonly blobs = new Map<string, Uint8Array>();
-  readonly raws = new Map<string, Uint8Array>();
   busy = false;
   finalizeCalls = 0;
 
@@ -170,14 +169,13 @@ export class FakeIngest implements Ingest {
   async diffOrFinish(
     runId: string,
     postings: { id: string; hash: string }[],
-    finish: Omit<Finalize, "seenIds" | "rawKey">,
+    finish: Omit<Finalize, "seenIds">,
   ): Promise<{ changed: string[]; finalized?: FinalizeResult }> {
     const changed = this.changed(runId, postings);
     if (changed.length > 0) return { changed };
     const finalized = await this.finalize(runId, {
       ...finish,
       seenIds: postings.map((p) => p.id),
-      rawKey: null,
     });
     return { changed: [], finalized };
   }
@@ -205,11 +203,6 @@ export class FakeIngest implements Ingest {
       applied++;
     }
     return { applied, missingBlobs: [...missing], invalid: [], bounded: [] };
-  }
-
-  async putRaw(runId: string, gz: Uint8Array): Promise<string> {
-    this.raws.set(runId, gz);
-    return `raw/${runId}.ndjson.gz`;
   }
 
   async finalize(runId: string, body: Finalize): Promise<FinalizeResult> {

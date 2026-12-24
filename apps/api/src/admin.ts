@@ -14,7 +14,7 @@ import {
   retireSources,
   reviveSources,
   sweepJdOrphans,
-  sweepRawOrphans,
+  sweepRawPacks,
   sweepScratch,
 } from "@tallo/db";
 import { platformFor } from "@tallo/platforms";
@@ -107,7 +107,7 @@ export function adminRoutes({
 
   routes.post("/v1/admin/sources/retire", write, zValidator("json", retireSchema), async (c) => {
     const { sources, dryRun } = c.req.valid("json");
-    return c.json(await retireSources(db, sources, { dryRun, blobs }));
+    return c.json(await retireSources(db, sources, { dryRun }));
   });
 
   /**
@@ -121,8 +121,8 @@ export function adminRoutes({
   });
 
   /**
-   * Store the /status snapshot now instead of at the next hourly cron. `force=1` also recounts the whole catalog (about
-   * 1.5M rows read) even when the stored count is under a day old; without it the stored count is reused.
+   * Store the /status snapshot now instead of at the next scheduled cron. `force=1` also recounts the whole catalog
+   * even when the stored count is under a week old; without it the stored count is reused.
    */
   routes.post("/v1/admin/site-stats/refresh", write, async (c) => {
     const stats = await refreshSiteStats(db, undefined, { force: c.req.query("force") === "1" });
@@ -202,15 +202,15 @@ export function adminRoutes({
     },
   );
 
-  /** One bounded page of `raw/` objects older than 7 days with no `runs.raw_key` reference. */
+  /** One-off: delete legacy `raw/` run packs (paged R2 list; no D1 writes). Dry-run first. */
   routes.post(
-    "/v1/admin/maintenance/raw-orphans",
+    "/v1/admin/maintenance/raw-packs",
     write,
     zValidator("json", maintenancePageSchema),
     async (c) => {
       const { dryRun, limit, cursor } = c.req.valid("json");
       return c.json(
-        await sweepRawOrphans(db, blobs, undefined, {
+        await sweepRawPacks(blobs, {
           dryRun,
           limit: limit ?? 1000,
           cursor: cursor ?? null,

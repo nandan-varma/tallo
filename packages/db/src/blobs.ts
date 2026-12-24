@@ -25,8 +25,6 @@ export interface BlobStore {
 }
 
 export const jdKey = (hash: string): string => `jd/${hash}`;
-export const rawKey = (sourceId: string, runId: string): string =>
-  `raw/${sourceId}/${runId}.ndjson.gz`;
 export const SCRATCH_PREFIX = "work/";
 
 /**

@@ -62,7 +62,6 @@ async function startAndFinish(
       emptyIsAuthoritative: true,
       requests: 1,
       finishedAt: over.finishedAt ?? T,
-      rawKey: null,
       issues: [],
       boardNotFound: over.boardNotFound ?? false,
     },

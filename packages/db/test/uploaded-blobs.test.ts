@@ -205,7 +205,6 @@ describe("uploaded descriptions skip R2 HEADs", () => {
       emptyIsAuthoritative: false,
       requests: 1,
       finishedAt: T,
-      rawKey: null,
       issues: [],
       boardNotFound: false,
       notModified: false,

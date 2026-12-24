@@ -116,7 +116,6 @@ describe("applyJobs on a run that is no longer running", () => {
       emptyIsAuthoritative: false,
       requests: 1,
       finishedAt: T + 1,
-      rawKey: null,
       issues: [],
       boardNotFound: false,
     });

@@ -10,6 +10,7 @@ import {
   PUBLIC_API_VERSION,
   PUBLIC_COST_HEADER,
   PUBLIC_MAX_URL_CHARS,
+  PUBLIC_ORIGIN,
   type PublicCompanyList,
   type PublicDescriptionResponse,
   type PublicError,
@@ -41,10 +42,49 @@ import { Hono } from "hono";
 import type { z } from "zod";
 import { locationOf, postedOf, searchPage, seenAt } from "./search.ts";
 
-/** Reads a posting's description from its gzipped blob in R2; null when the blob is gone. */
+/** The Workers edge cache, when the binding is available (undefined under Node tests). */
+interface BlobEdgeCache {
+  match(request: Request): Promise<Response | undefined>;
+  put(request: Request, response: Response): Promise<void>;
+}
+const blobCache = (): BlobEdgeCache | undefined =>
+  (globalThis as { caches?: { default?: BlobEdgeCache } }).caches?.default;
+
+/**
+ * Reads a posting's description from its gzipped blob in R2; null when the blob is gone.
+ * Descriptions are content-addressed by sha256 and immutable, so a fetched blob is also kept in
+ * the API Worker's edge cache for 30 days: repeated reads of the same description (or another
+ * posting sharing it) cost no R2 GET, and the HTML/JSON cache headers still govern the public pages.
+ */
 const descriptionReader = (blobs: BlobStore) => async (jdHash: string) => {
-  const blob = await blobs.get(jdKey(jdHash));
-  return blob ? new TextDecoder().decode(await gunzip(blob)) : null;
+  const cache = blobCache();
+  // Under the public origin so the cache key belongs to the zone; Cache API is keyed by this URL.
+  const key = new Request(`${PUBLIC_ORIGIN}/__jd/${jdHash}`);
+  const cached = await cache?.match(key).catch((error: unknown) => {
+    console.error("description cache read failed", error);
+    return undefined;
+  });
+  let blob: Uint8Array | null;
+  if (cached) {
+    blob = new Uint8Array(await cached.arrayBuffer());
+  } else {
+    blob = await blobs.get(jdKey(jdHash));
+    if (!blob) return null;
+    if (cache) {
+      await cache
+        .put(
+          key,
+          new Response(blob.slice(), {
+            headers: {
+              "content-type": "application/octet-stream",
+              "cache-control": "public, max-age=2592000, immutable",
+            },
+          }),
+        )
+        .catch((error: unknown) => console.error("description cache write failed", error));
+    }
+  }
+  return new TextDecoder().decode(await gunzip(blob));
 };
 
 /** Names of the query parameters that repeat in the URL. Every other parameter takes one value. */
@@ -464,7 +504,7 @@ export function publicRoutes({
   });
 
   // Internal: the /status page's snapshot, read by the web Worker over its service binding. Not in PUBLIC_PATHS,
-  // llms.txt or the OpenAPI document. The hourly cron stores it (refreshSiteStats); this is a one-row read.
+  // llms.txt or the OpenAPI document. The scheduled cron stores it (refreshSiteStats); this is a one-row read.
   routes.get("/v1/site-stats", hidden, async (c) => {
     const stats = await readSiteStats(db);
     if (!stats) return c.json({ error: "not_ready" }, 503);

@@ -2,6 +2,16 @@
 
 Short ADR-style log. Newest first. Add an entry when a choice would otherwise be re-litigated.
 
+**D23. The `jobs` table keeps only the six indexes a query actually uses (2026-12-24).** Every `jobs` insert writes
+all of them and D1 bills index entries in `rows_written`, so the seven-index set was write amplification. Dropped
+`jobs_sort_at_idx (sort_at, id)` via migration `0029_complete_mandroid.sql`: `EXPLAIN QUERY PLAN` showed the date sorts (`recent`, `posted`) already seek the
+FTS rowids and sort the bounded `DATE_SORT_WINDOW` rows in a temp b-tree; the index was never selected. Kept:
+`jobs_source_posting_idx` (unique upsert target, source-scoped reads, stale regroup), `jobs_dedupe_idx` (open rows by
+group key in `regroup` and full rebuild), `jobs_dup_of_idx` (variants, ranked siblings, regroup duplicates),
+`jobs_updated_idx` (hourly regroup window), `jobs_jd_hash_idx` (purge/GC/apply reference check), and
+`jobs_closed_idx` (30-day purge). A 100-new-posting local write-cost run drops from 797 to 697 index entries with rows
+unchanged; the remaining indexes are each needed to avoid a `jobs` scan.
+
 **D22. The Mac sweep is limited by the job boards, not by Tallo's own API (2026-12-24).** The zone's cost backstop
 (120 requests in 10 s per IP) stalled every lane on 429s from `tallo-api`. Kept the rule; instead the runner sends a
 secret `x-tallo-runner` key that a zone Skip rule exempts (runbook), batches job descriptions into
@@ -30,7 +40,8 @@ date else first seen). Both apply to every sort mode and are bound into the curs
 a filter. Country matches only rows whose source stated a code: coverage is partial (about 74% overall; some large
 boards state only free text), rows with null never match, and no country, date, pay or work mode is inferred from
 location or description text. `postedWithin` reads the same `sort_at` as `recent`, so a first-seen fallback counts in
-the window; `posted` still lists only stated dates. No index is added: the window uses `jobs_sort_at_idx`. `llms.txt`
+the window; `posted` still lists only stated dates. No index is added: the window uses `jobs_sort_at_idx` (that
+index was dropped in D23 once EXPLAIN showed the date sorts never selected it). `llms.txt`
 now carries pretty-printed, schema-valid example responses (its size ceiling rose from 12 KB to 30 KB), linked
 endpoints, a zero-result recovery path, the remote work-mode rule and a field-availability section; nullable response
 fields carry the same caveat as their OpenAPI descriptions.
@@ -42,7 +53,7 @@ deliberately mixed and documented meaning; `posted` never substitutes first-seen
 for title/company and the same visibility and place/remote filters, but skip the 2000-candidate bm25 cut. They also do
 not collapse duplicate locations: each open location is its own hit, while `locations` still counts its open `dup_of`
 siblings. One index, `jobs_sort_at_idx (sort_at, id)`, serves both date sorts and the `posted_at IS NOT NULL` filter;
-`added` needs no index. Cursors now bind `sort` in their checksum, so cursors minted before this change fail once with
+`added` needs no index. (The index was later dropped in D23.) Cursors now bind `sort` in their checksum, so cursors minted before this change fail once with
 `invalid_cursor`. Reason: a caller who wants recent postings should not have to fetch and re-sort capped relevance
 pages, and no posted date is invented for a source that stated none.
 
@@ -105,15 +116,16 @@ writing every row every day (~9M writes/month at 300k jobs).
 
 **D8. Closure rule.** Complete, non-empty (or authoritatively empty) listing, absent in 2 consecutive runs. Purge 30 days after closing.
 
-**D7. Heavy data in R2, lean facts in D1.** Descriptions (gzip, content-addressed, text only) and raw run packs in R2.
+**D7. Heavy data in R2, lean facts in D1.** Descriptions (gzip, content-addressed, text only) live in R2.
 D1 holds facts, an excerpt and hashes. Keeps D1 small/fast and the 10GB cap irrelevant.
 
 **D6. No heuristics in the database; the reader judges.** The database stores facts the sources stated (structured
 fields, the source's own text, hashes). It derives nothing from text: no country, region or city guessed from a place,
 no pay or experience parsed from a description, no work mode or US/tech flag, no `hidden` flag. Pay keeps the source's
 interval. The reader (a person, or their AI) reads titles, departments, locations and descriptions, and treats unknown as unknown. Rejected:
-versioned classifiers with a reclassify job (rules that drift, plus a flag column nobody could trust). Raw packs still keep
-every source field, so a future parser could be added and replayed without refetching.
+versioned classifiers with a reclassify job (rules that drift, plus a flag column nobody could trust). Raw source
+payloads are not retained: the catalog keeps the facts the source stated, and changing a platform's `map` bumps its
+`version` so the next sync re-fetches and re-maps every posting.
 
 **D5. Drizzle on D1 (SQLite dialect), tests on node:sqlite.** `sqlite-core` keeps the schema portable to libSQL/Turso
 or a VPS. Schema source of truth is TypeScript; FTS5 is a custom migration.

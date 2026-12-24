@@ -145,6 +145,48 @@ describe("api", () => {
     expect((await app.request("/v1/admin/dedupe", { method: "POST", headers })).status).toBe(401);
   });
 
+  it("answers legacy raw-pack uploads with 404 and still accepts the old finalize body as partial", async () => {
+    const { call, db } = setup();
+    const runId = "run-old-client-1";
+    expect(
+      (
+        await call("/v1/runs", INGEST, {
+          method: "POST",
+          json: { runId, source, runnerId: "mac", collectorVersion: "t", startedAt: now() },
+        })
+      ).status,
+    ).toBe(201);
+
+    const raw = await call(`/v1/runs/${runId}/raw`, INGEST, {
+      method: "PUT",
+      body: new Uint8Array([1, 2, 3]),
+    });
+    expect(raw.status).toBe(404);
+    expect(await raw.text()).toBe("404 Not Found");
+    let [run] = await db.select().from(schema.runs).where(eq(schema.runs.id, runId));
+    expect(run?.status).toBe("running");
+
+    const finalized = await call(`/v1/runs/${runId}/finalize`, INGEST, {
+      method: "POST",
+      json: {
+        seenIds: [],
+        listingComplete: false,
+        detailsComplete: false,
+        emptyIsAuthoritative: false,
+        requests: 1,
+        finishedAt: now(),
+        rawKey: null,
+        issues: [{ code: "http", message: "Upload failed: 404 Not Found" }],
+        boardNotFound: false,
+        notModified: false,
+      },
+    });
+    expect(finalized.status).toBe(200);
+    expect(await finalized.json()).toMatchObject({ status: "partial", closureApplied: false });
+    [run] = await db.select().from(schema.runs).where(eq(schema.runs.id, runId));
+    expect(run?.status).toBe("partial");
+  });
+
   it("no longer serves the free-text feed or the POST search", async () => {
     const { call } = setup();
     expect((await call("/v1/jobs?q=software", null)).status).toBe(404);
@@ -250,10 +292,6 @@ describe("api", () => {
         })
       ).json(),
     ).toEqual({ applied: 1, invalid: [], bounded: [], missingBlobs: [] });
-    const raw = await gzip(new TextEncoder().encode('{"id":"7"}\n'));
-    expect(
-      await (await call(`/v1/runs/${runId}/raw`, INGEST, { method: "PUT", body: raw })).json(),
-    ).toEqual({ key: `raw/${source.id}/${runId}.ndjson.gz` });
     const done = await (
       await call(`/v1/runs/${runId}/finalize`, INGEST, {
         method: "POST",
@@ -264,7 +302,6 @@ describe("api", () => {
           emptyIsAuthoritative: false,
           requests: 2,
           finishedAt: 2,
-          rawKey: null,
           issues: [],
         },
       })
@@ -324,7 +361,6 @@ describe("api", () => {
           emptyIsAuthoritative: true,
           requests: 1,
           finishedAt: now(),
-          rawKey: null,
           issues: finish.issues ?? [],
         },
       });
@@ -485,14 +521,6 @@ describe("api", () => {
 describe("ingest body limits", () => {
   const MB = 1024 * 1024;
 
-  async function startRun(call: ReturnType<typeof setup>["call"], runId: string) {
-    const res = await call("/v1/runs", INGEST, {
-      method: "POST",
-      json: { runId, source, runnerId: "mac", collectorVersion: "t", startedAt: now() },
-    });
-    expect(res.status).toBe(201);
-  }
-
   it("stores a batch of descriptions only when every address checks out", async () => {
     const { call } = setup();
     const texts = ["first description", "second description"].map((t) =>
@@ -587,47 +615,6 @@ describe("ingest body limits", () => {
       body: bomb,
     });
     expect(res.status).toBe(413);
-  });
-
-  it("refuses a raw pack for a run that is no longer running, and stores nothing", async () => {
-    const { call, db } = setup();
-    const runId = "run-raw-finished";
-    await startRun(call, runId);
-    await db.update(schema.runs).set({ status: "partial" }).where(eq(schema.runs.id, runId));
-    const raw = await gzip(new TextEncoder().encode('{"id":"7"}\n'));
-    const res = await call(`/v1/runs/${runId}/raw`, INGEST, { method: "PUT", body: raw });
-    expect(res.status).toBe(409);
-    const [row] = await db.select().from(schema.runs).where(eq(schema.runs.id, runId));
-    expect(row?.rawKey).toBeNull();
-  });
-
-  it("answers a retried raw pack for a finished run with the key it already stored", async () => {
-    const { call, db } = setup();
-    const runId = "run-raw-retry";
-    await startRun(call, runId);
-    const raw = await gzip(new TextEncoder().encode('{"id":"7"}\n'));
-    const first = await call(`/v1/runs/${runId}/raw`, INGEST, { method: "PUT", body: raw });
-    const key = `raw/${source.id}/${runId}.ndjson.gz`;
-    expect(await first.json()).toEqual({ key });
-    // The run finishes, then the runner retries the upload because its first response was lost.
-    await db.update(schema.runs).set({ status: "complete" }).where(eq(schema.runs.id, runId));
-    const retry = await call(`/v1/runs/${runId}/raw`, INGEST, { method: "PUT", body: raw });
-    expect(retry.status).toBe(200);
-    expect(await retry.json()).toEqual({ key });
-  });
-
-  it("refuses a raw pack whose declared length is over the cap, for a running run", async () => {
-    const { call, db } = setup();
-    const runId = "run-raw-big";
-    await startRun(call, runId);
-    const res = await call(`/v1/runs/${runId}/raw`, INGEST, {
-      method: "PUT",
-      headers: { "content-length": String(26 * MB) },
-      body: new Uint8Array([1]),
-    });
-    expect(res.status).toBe(413);
-    const [row] = await db.select().from(schema.runs).where(eq(schema.runs.id, runId));
-    expect(row).toMatchObject({ rawKey: null });
   });
 });
 
