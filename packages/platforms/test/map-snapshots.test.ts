@@ -16,7 +16,6 @@ import { WORK_MODES as LEVER_MODES } from "../src/lever/index.ts";
 import { WORK_MODES as NETFLIX_MODES } from "../src/netflix/index.ts";
 import { WORK_MODES as ORACLE_MODES } from "../src/oraclecloud/index.ts";
 import { WORK_MODES as PINPOINT_MODES } from "../src/pinpoint/index.ts";
-import { WORK_MODES as RIPPLING_MODES } from "../src/rippling/index.ts";
 import { WORK_MODES as TEAMTAILOR_MODES } from "../src/teamtailor/index.ts";
 import { type FixtureCase, fixtureCases } from "./map-fixtures.ts";
 
@@ -195,11 +194,6 @@ function modeEvidence(entry: FixtureCase): ModeEvidence {
       return { values: detail.WorkplaceType ?? listing.WorkplaceType, vocab: ORACLE_MODES };
     case "ibm":
       return { values: source.field_keyword_17, vocab: IBM_MODES };
-    case "rippling":
-      return {
-        values: arr(listing.locations).map((l) => obj(l).workplaceType),
-        vocab: RIPPLING_MODES,
-      };
     case "breezy":
       return {
         values: obj(obj(listing.location).remote_details).value,

@@ -7,96 +7,129 @@ import { drain, fakeCtx, fixture, source } from "./helpers.ts";
 const text = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 
 describe("rippling", () => {
-  const src = source("rippling", "boom-supersonic");
-  const list = fixture("rippling-list") as { items: Json[] };
+  const src = source("rippling", "rippling");
+  const list = fixture("rippling-list") as Json[];
 
-  it("pages through the board and is complete when every posting was seen", async () => {
-    const pages = [
-      { ...list, page: 0, totalPages: 2, totalItems: 3 },
-      {
-        items: [{ ...(list.items[0] as object), id: "third" }],
-        page: 1,
-        totalPages: 2,
-        totalItems: 3,
-      },
-    ];
-    const { ctx, urls } = fakeCtx((url) => pages[Number(/page=(\d+)/.exec(url)?.[1])] as Json);
+  it("lists every posting in one request and collapses rows repeated per place", async () => {
+    const repeated = [list[0] as Json, list[1] as Json, list[1] as Json];
+    const { ctx, urls } = fakeCtx(() => repeated);
     const { items, result } = await drain(rippling.list(src, ctx));
-    expect(urls).toEqual([
-      "https://ats.rippling.com/api/v2/board/boom-supersonic/jobs?page=0&pageSize=500",
-      "https://ats.rippling.com/api/v2/board/boom-supersonic/jobs?page=1&pageSize=500",
+    expect(urls).toEqual(["https://api.rippling.com/platform/api/ats/v1/board/rippling/jobs"]);
+    expect(items.map((i) => i.id)).toEqual([
+      "46b4af52-824b-4803-be84-e8ed57bd33a1",
+      "bfd0490f-784b-4611-8721-c1eee7716ba7",
     ]);
-    expect(items.map((i) => i.id)).toHaveLength(3);
     expect(result).toEqual({ complete: true, emptyIsAuthoritative: true });
   });
 
-  it("is complete when a posting open in several places repeats its id (totalItems counts rows)", async () => {
-    const first = list.items[0] as object;
-    const repeated = [first, first, list.items[1] as object];
-    const { ctx } = fakeCtx(
-      () => ({ items: repeated, page: 0, totalPages: 1, totalItems: 3 }) as Json,
-    );
-    const { items, result } = await drain(rippling.list(src, ctx));
-    expect(items).toHaveLength(2);
+  it("accepts an empty board but rejects unexpected shapes", async () => {
+    const empty = fakeCtx(() => []);
+    const { items, result } = await drain(rippling.list(src, empty.ctx));
+    expect(items).toEqual([]);
     expect(result).toEqual({ complete: true, emptyIsAuthoritative: true });
-  });
-
-  it("is incomplete when postings shifted between pages", async () => {
-    const { ctx } = fakeCtx(() => ({ ...list, totalPages: 1, totalItems: 5 }) as Json);
-    const { result } = await drain(rippling.list(src, ctx));
-    expect(result.complete).toBe(false);
-  });
-
-  it("rejects an unexpected listing shape", async () => {
-    const { ctx } = fakeCtx(() => ({ jobs: [] }));
-    await expect(drain(rippling.list(src, ctx))).rejects.toThrow(SchemaError);
+    const bad = fakeCtx(() => ({ jobs: [] }));
+    await expect(drain(rippling.list(src, bad.ctx))).rejects.toThrow(SchemaError);
+    const noId = fakeCtx(() => [{ name: "x" }]);
+    await expect(drain(rippling.list(src, noId.ctx))).rejects.toThrow(SchemaError);
   });
 
   it("maps listing and detail, with pay only from the detail's stated bands", () => {
-    const row = list.items[1] as Json;
+    const row = list[1] as Json;
     const detail = fixture("rippling-detail") as Record<string, Json>;
-    const withPay = {
-      ...detail,
-      payRangeDetails: [
-        {
-          location: "US",
-          currency: "USD",
-          frequency: "YEAR",
-          rangeStart: 185000,
-          rangeEnd: 240000,
-        },
-      ],
-    };
-    const job = rippling.map({ id: "x", listing: row, detail: withPay }, src);
-    expect(job.title).toBe("Build Engineer (Sign On Eligible)");
-    expect(job.url).toContain("https://ats.rippling.com/boom-supersonic/jobs/");
-    expect(job.description.length).toBeGreaterThan(50);
-    expect(job.department).toBe("Build Engineering");
+    const job = rippling.map({ id: "x", listing: row, detail }, src);
+    expect(job.title).toBe("Associate Customer Success Manager");
+    expect(job.url).toContain("https://ats.rippling.com/rippling/jobs/");
+    expect(job.description).toContain("Customer Success Manager");
+    expect(job.department).toBe("Technical Account Management");
     expect(job.employmentType).toBe("Salaried, full-time");
-    expect(job.workMode).toBe("onsite");
-    expect(job.postedAt).toBe("2026-05-04T15:16:33.269000-07:00");
-    expect(job.locations[0]).toMatchObject({
-      city: "Centennial",
-      countryCode: "US",
-      primary: true,
-    });
+    expect(job.workMode).toBeUndefined();
+    expect(job.postedAt).toBe("2025-12-08T12:00:01.014000-08:00");
+    expect(job.locations).toEqual([{ text: "Remote (United States)", primary: true }]);
     expect(job.compensation).toEqual([
       {
-        min: 185000,
-        max: 240000,
+        min: 85000,
+        max: 105000,
         currency: "USD",
         interval: "year",
         component: "base",
-        region: "US",
+        region: "US Tier 2",
+      },
+      {
+        min: 80000,
+        max: 100000,
+        currency: "USD",
+        interval: "year",
+        component: "base",
+        region: "US Tier 3",
       },
     ]);
-    expect(rippling.map({ id: "x", listing: row, detail }, src).compensation).toEqual([]);
   });
 
-  it("fetches the posting endpoint for detail", async () => {
+  it("maps without detail and keeps place labels as locations", () => {
+    const row = list[1] as Json;
+    const bare = rippling.map({ id: "x", listing: row }, src);
+    expect(bare.title).toBe("Associate Customer Success Manager");
+    expect(bare.locations).toEqual([{ text: "Remote (United States)", primary: true }]);
+    expect(bare.workMode).toBeUndefined();
+    expect(bare.department).toBe("Technical Account Management");
+    expect(bare.description).toBe("");
+    expect(bare.compensation).toEqual([]);
+    const detail = fixture("rippling-detail") as Record<string, Json>;
+    const mapped = rippling.map(
+      {
+        id: "x",
+        listing: row,
+        detail: {
+          ...detail,
+          workLocations: ["New York, NY", "Remote (United States)"],
+          department: {
+            name: "Technical Account Management",
+            base_department: "Customer Success",
+            department_tree: ["Customer Success", "Technical Account Management"],
+          },
+        },
+      },
+      src,
+    );
+    expect(mapped.workMode).toBeUndefined();
+    expect(mapped.locations).toEqual([
+      { text: "New York, NY", primary: true },
+      { text: "Remote (United States)" },
+    ]);
+    expect(mapped.extras).toEqual({
+      departmentTree: ["Customer Success", "Technical Account Management"],
+    });
+  });
+
+  it("fetches the posting endpoint for detail and treats a 404 as gone", async () => {
     const { ctx, urls } = fakeCtx(() => ({ uuid: "a" }));
-    await rippling.detail?.(src, { id: "a b", listing: {} } satisfies RawPosting, ctx);
-    expect(urls).toEqual(["https://ats.rippling.com/api/v1/board/boom-supersonic/jobs/a%20b"]);
+    const detail = await rippling.detail?.(
+      src,
+      { id: "a b", listing: {} } satisfies RawPosting,
+      ctx,
+    );
+    expect(detail).toEqual({ uuid: "a" });
+    expect(urls).toEqual([
+      "https://api.rippling.com/platform/api/ats/v1/board/rippling/jobs/a%20b",
+    ]);
+    const failing = (status: number): CollectContext => ({
+      http: {
+        getJson: async () => {
+          throw Object.assign(new Error(`HTTP ${status}`), { status });
+        },
+        postJson: async () => {
+          throw new Error("unexpected postJson");
+        },
+        getText: async () => {
+          throw new Error("unexpected getText");
+        },
+      },
+      maxPostings: 1_000_000,
+      record: () => {},
+    });
+    const posting = { id: "x", listing: {} } satisfies RawPosting;
+    await expect(rippling.detail?.(src, posting, failing(404))).rejects.toBeInstanceOf(PostingGone);
+    await expect(rippling.detail?.(src, posting, failing(500))).rejects.toThrow("HTTP 500");
   });
 });
 

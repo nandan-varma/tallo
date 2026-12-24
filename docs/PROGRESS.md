@@ -38,11 +38,12 @@ Work and decisions live in GitHub issues; this is only the map.
   close postings. Dollar General is split into 16 date/location/category sources, each under 10,000
   (docs/platforms.md); a partition over the cap reports incomplete.
 - Uber's careers API path is disallowed by its robots.txt, HirePro needs a captcha, and Eightfold tenants answer 403:
-  none of them is scraped. Rippling's `ats.rippling.com` answers a Cloudflare challenge (403) to the runner from its
-  first request (seen 2026-12-24 on all 158 boards): the host breaker stops after 8 refusals, so a sweep spends 8
-  requests on it and skips the rest.
+  none of them is scraped. Rippling's web host `ats.rippling.com` answers a Cloudflare challenge (403) to the runner;
+  the collector uses the public `api.rippling.com/platform/api/ats/v1` board JSON (robots.txt 404, no challenge),
+  which returns the whole listing in one response.
 - A first Walmart sync is about 15,300 requests, and about 7% of its sitemap ids are expired: those answer a
   job-not-found page and are dropped from the listing as `gone` (they close by absence), so the board can finish.
   Microsoft is about 2,600 requests.
-- About 42 Rippling, Gem, Pinpoint and Breezy boards were added without a `tallo verify` run; a failing one shows as
-  a partial or dead board.
+- About 42 Gem, Pinpoint and Breezy boards were added without a `tallo verify` run; a failing one shows as a
+  partial or dead board. Rippling's 236 configured boards were screened against the public list endpoint on
+  2026-12-24 (231 live, 4 empty, 1 unknown board 404) and 8 diverse boards were live-verified clean.
