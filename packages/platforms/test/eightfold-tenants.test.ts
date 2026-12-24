@@ -1,20 +1,12 @@
 import { prepareJob } from "@tallo/catalog";
 import type { CollectContext, Http, Issue, Json } from "@tallo/contracts";
-import { jobFactsSchema, obj } from "@tallo/contracts";
+import { arr, jobFactsSchema, obj } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  ericsson,
-  morganstanley,
-  platformFor,
-  qualcomm,
-  requestHosts,
-  SchemaError,
-} from "../src/index.ts";
+import { ericsson, morganstanley, platformFor, qualcomm, requestHosts } from "../src/index.ts";
 import { PostingGone } from "../src/kit.ts";
-import { drain, fixture, source, textFixture } from "./helpers.ts";
+import { drain, fixture, source } from "./helpers.ts";
 
 const sha = "a".repeat(64);
-const firstId = (xml: string): string => /\/careers\/job\/(\d{1,20})/.exec(xml)?.[1] ?? "";
 
 describe.each([
   {
@@ -23,7 +15,7 @@ describe.each([
     domain: "qualcomm.com",
     host: "careers.qualcomm.com",
     name: "Qualcomm",
-    sort: "",
+    sort: "&sort_by=relevance",
   },
   {
     platform: morganstanley,
@@ -31,7 +23,7 @@ describe.each([
     domain: "morganstanley.com",
     host: "morganstanley.eightfold.ai",
     name: "Morgan Stanley",
-    sort: "&sort_by=timestamp",
+    sort: "&sort_by=relevance",
   },
   {
     platform: ericsson,
@@ -43,20 +35,22 @@ describe.each([
   },
 ] as const)("$id eightfold tenant", (site) => {
   const src = source(site.id, site.domain);
-  const sitemap = textFixture(`${site.id}-sitemap.xml`);
+  const rowsOf = (): Json[] => arr(obj(obj(fixture(`${site.id}-list`)).data).positions);
+  const rowOf = () => obj(rowsOf()[0]);
+  const postingId = (): string => String(rowOf().id);
   const detailAnswer = fixture(`${site.id}-detail`);
   const detail = obj(detailAnswer).data as Json;
 
-  const siteCtx = (body: string, search: () => Json) => {
+  const siteCtx = (handler: (start: number) => Json) => {
     const urls: string[] = [];
     const http: Http = {
-      getText: async (url) => {
-        urls.push(url);
-        return { status: 200, url, data: body };
+      getText: async () => {
+        throw new Error("unexpected getText");
       },
       getJson: async (url) => {
         urls.push(url);
-        return { status: 200, url, data: search() };
+        const start = Number(new URL(url).searchParams.get("start") ?? 0);
+        return { status: 200, url, data: handler(start) };
       },
       postJson: async () => {
         throw new Error("unexpected postJson");
@@ -69,32 +63,69 @@ describe.each([
       issues,
     };
   };
-  const total = (count: number): Json => ({ status: 200, data: { count, positions: [] } });
+  const answer = (count: number, rows: Json[]): Json => ({
+    status: 200,
+    data: { count, positions: rows },
+  });
+  const searchRow = (n: number): Json => ({
+    id: 5000 + n,
+    name: `Job ${n}`,
+    postedTs: 1795000000 + n,
+  });
 
-  it("lists the recorded sitemap postings and reads the reported total once", async () => {
-    const { ctx, urls } = siteCtx(sitemap, () => total(2));
+  it("lists the search pages to the reported count and reads the count once per page", async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => searchRow(i + 1));
+    const { ctx, urls, issues } = siteCtx((start) => answer(12, rows.slice(start, start + 10)));
     const { items, result } = await drain(site.platform.list(src, ctx));
     expect(urls).toEqual([
-      `https://${site.host}/careers/sitemap.xml?domain=${site.domain}`,
       `https://${site.host}/api/pcsx/search?domain=${site.domain}&query=&location=&start=0${site.sort}`,
+      `https://${site.host}/api/pcsx/search?domain=${site.domain}&query=&location=&start=10${site.sort}`,
     ]);
-    expect(items.map((item) => item.id)).toEqual([
-      firstId(sitemap),
-      [...sitemap.matchAll(/\/careers\/job\/(\d{1,20})/g)][1]?.[1],
-    ]);
+    expect(items.map((item) => item.id)).toEqual(rows.map((r) => String(obj(r).id)));
     expect(result).toEqual({ complete: true, emptyIsAuthoritative: false });
+    expect(issues).toEqual([]);
   });
 
-  it("is incomplete when the sitemap and the reported total disagree", async () => {
-    const { ctx, issues } = siteCtx(sitemap, () => total(50));
-    const { result } = await drain(site.platform.list(src, ctx));
+  it("is incomplete when the count changes or a page fails/refuses", async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => searchRow(i + 1));
+    const changed = siteCtx((start) =>
+      start === 0 ? answer(12, rows.slice(0, 10)) : answer(13, rows.slice(10, 12)),
+    );
+    const r = await drain(site.platform.list(src, changed.ctx));
+    expect(r.result.complete).toBe(false);
+    expect(r.items).toHaveLength(10);
+    expect(changed.issues[0]?.message).toMatch(/count changed from 12 to 13/);
+
+    const failed = siteCtx(() => {
+      throw Object.assign(new Error("refused"), { status: 429, retryAfterMs: 60_000 });
+    });
+    const f = await drain(site.platform.list(src, failed.ctx));
+    expect(f.result.complete).toBe(false);
+    expect(failed.issues[0]).toMatchObject({ code: "pagination", status: 429, retryable: true });
+  });
+
+  it("is incomplete when the pages end before the reported count", async () => {
+    const rows = Array.from({ length: 10 }, (_, i) => searchRow(i + 1));
+    const short = siteCtx((start) => answer(12, start === 0 ? rows : []));
+    const { result } = await drain(site.platform.list(src, short.ctx));
     expect(result.complete).toBe(false);
-    expect(issues[0]?.code).toBe("pagination");
+    expect(short.issues[0]?.message).toMatch(/ended at start 10 of 12/);
   });
 
-  it("throws on a sitemap that is not a urlset", async () => {
-    const { ctx } = siteCtx("Please try again later", () => total(2));
-    await expect(drain(site.platform.list(src, ctx))).rejects.toBeInstanceOf(SchemaError);
+  it("fingerprints the recorded search row stably on its allowlisted fields", () => {
+    const row = rowOf();
+    const stable = site.platform.fingerprint?.(row);
+    expect(stable).toEqual(site.platform.fingerprint?.(structuredClone(row)));
+    expect(stable).toEqual(
+      site.platform.fingerprint?.({ ...row, stars: 99, solrScore: 12, isHot: 1, extra: "new" }),
+    );
+    expect(stable).not.toEqual(
+      site.platform.fingerprint?.({ ...row, postedTs: Number(row.postedTs) + 1 }),
+    );
+    expect(obj(stable)).not.toHaveProperty("stars");
+    expect(obj(stable)).not.toHaveProperty("solrScore");
+    expect(obj(stable)).not.toHaveProperty("isHot");
+    expect(obj(stable)).not.toHaveProperty("extra");
   });
 
   it("fetches one posting through position_details and treats 404 as gone", async () => {
@@ -115,11 +146,11 @@ describe.each([
       maxPostings: 10,
       record: () => {},
     };
-    const postingId = firstId(sitemap);
-    const posting = { id: postingId, listing: { id: postingId } };
+    const id = postingId();
+    const posting = { id, listing: { id } };
     const got = await site.platform.detail!(src, posting, ctx);
     expect(urls).toEqual([
-      `https://${site.host}/api/pcsx/position_details?position_id=${postingId}&domain=${site.domain}&hl=en`,
+      `https://${site.host}/api/pcsx/position_details?position_id=${id}&domain=${site.domain}&hl=en`,
     ]);
     expect(obj(got).name).toBeTruthy();
     const missing: CollectContext = {
@@ -135,12 +166,9 @@ describe.each([
   });
 
   it("maps the recorded detail", async () => {
-    const postingId = firstId(sitemap);
-    const job = site.platform.map(
-      { id: postingId, listing: { id: postingId, lastmod: "2026-11-05T03:27:32Z" }, detail },
-      src,
-    );
-    expect(job.postingId).toBe(postingId);
+    const id = postingId();
+    const job = site.platform.map({ id, listing: rowOf(), detail }, src);
+    expect(job.postingId).toBe(id);
     expect(job.title).toBe(obj(detail).name);
     expect(job.url).toBe(obj(detail).publicUrl);
     expect(job.description.length).toBeGreaterThan(100);

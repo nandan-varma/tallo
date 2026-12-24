@@ -153,7 +153,13 @@ describe("a 304 run", () => {
     const before = await jobRows();
     const { runId } = await start(T + 30 * DAY);
     const result = await finalize(db, runId, notModified(), T + 30 * DAY);
-    expect(result).toEqual({ status: "complete", closureApplied: false, closed: 0, reopened: 0 });
+    expect(result).toEqual({
+      status: "complete",
+      closureApplied: false,
+      closed: 0,
+      reopened: 0,
+      applied: true,
+    });
     expect(await jobRows()).toEqual(before);
     expect(before.every((j) => j.absent === 0 && j.closed === null)).toBe(true);
     expect(await stored()).toBe(V);

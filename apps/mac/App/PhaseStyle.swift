@@ -107,6 +107,7 @@ func laneTitle(_ name: String) -> String {
   case "oracle-icims": "Oracle / iCIMS"
   case "small-ats": "Small ATS"
   case "big-sites": "Big sites"
+  case "employer-sites": "Employer sites"
   default: name.prefix(1).uppercased() + name.dropFirst()
   }
 }

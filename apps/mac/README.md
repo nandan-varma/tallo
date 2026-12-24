@@ -29,9 +29,10 @@ The plan is looked at again hourly while the app waits, and right after each pas
 by itself, and the popover says so. Pause means paused until Resume, across relaunches; it is saved apart from the
 automatic holds below, which are never saved and lift themselves. Stop and Quit leave the next launch to start again.
 
-The menu bar shows a state glyph and the age of the oldest board (`3h`, `2d`): when every board had last been
-completed at least once since. The glyph turns to a warning at 10 days, and a notification goes out then (Tallo hides a
-board's postings after 14 days without a complete listing). The popover is built around a freshness ring (the oldest
+The menu bar shows a state glyph and the 90th-percentile board age (`3h`, `2d`): 90% of boards had a complete listing
+within that age, so a few permanently failing boards cannot turn the whole catalogue or a lane red; the oldest age and
+the failing-board count remain in the detail text and the ring's buckets. The glyph turns to a warning at 10 days, and
+a notification goes out then (Tallo hides a board's postings after 14 days without a complete listing). The popover is built around a freshness ring (the 90%-within
 age in the middle, a segment per age group), the phase with one short value line and round glass Pause/Resume/Start and
 Stop/Refresh controls plus the Auto chip for Keep refreshing. Below are a compact problem banner with its fix, the
 current pass (or the next pass as one row) and the lanes as two-column tiles: working lanes first, idle lanes dimmed,

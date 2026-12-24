@@ -4,6 +4,7 @@ import {
   batchedGate,
   begin,
   complete,
+  finishPartial,
   gatedLimiter,
   type Ingest,
   loadPlan,
@@ -422,6 +423,11 @@ export async function handleMessage(
     const next: Advanced = await advance(options, plan, progress, stop);
     const nextSlices = slices + 1;
     await flushEvidence(`${runId}-${next.offset}`);
+    if (next.refused) {
+      // A host breaker refused the detail phase: finalize partial now (never closes jobs), not another slice.
+      const outcome = await finishPartial(options, plan, next, { planStored });
+      return finish(source, runId, runDate, plan.startedAt, outcome, nextSlices);
+    }
     if (next.offset < plan.changed.length) {
       if (nextSlices >= runtime.config.maxSlices) {
         const outcome = await complete(
@@ -444,12 +450,13 @@ export async function handleMessage(
         return finish(source, runId, runDate, plan.startedAt, outcome, nextSlices);
       }
       if (!planStored) await savePlan(scratchOf(objects), plan);
+      const { refused: _refused, applied: _applied, ...progress } = next;
       await runtime.queue.send({
         kind: "slice",
         runId,
         runDate,
         sourceId: source.id,
-        progress: next,
+        progress,
         slices: nextSlices,
       });
       await markSlice(store, source.id, runId, next.offset, nowSec());
@@ -491,6 +498,7 @@ export async function handleMessage(
     return { sourceId: source.id, runId, outcome: "skipped" };
   }
   const startedAt = nowSec();
+  const startedMs = nowMs();
   await markStart(store, source, runId, startedAt);
   const built = makeOptions(source, runId, runDate);
   let begun: Awaited<ReturnType<typeof begin>>;
@@ -501,6 +509,7 @@ export async function handleMessage(
       runnerId: runtime.config.runnerId,
       version: runtime.config.collectorVersion,
       startedAt,
+      deadlineMs: startedMs + runtime.config.sliceSeconds * 1000,
     });
   } catch (error) {
     if (error instanceof IngestHttpError && error.status === 409) {

@@ -258,26 +258,16 @@ describe("goldman", () => {
 describe("microsoft", () => {
   const src = source("microsoft", "microsoft.com");
   const rowsOf = (): Json[] => arr(obj(obj(fixture("microsoft-list")).data).positions);
-  const sitemap = (...entries: { id: string; lastmod?: string }[]): string =>
-    `<?xml version="1.0"?><urlset><url><loc>https://apply.careers.microsoft.com/careers?domain=microsoft.com</loc></url>${entries
-      .map(
-        (e) =>
-          `<url><loc>https://apply.careers.microsoft.com/careers/job/${e.id}-a-title-redmond?domain=microsoft.com</loc>${
-            e.lastmod ? `<lastmod>${e.lastmod}</lastmod>` : ""
-          }</url>`,
-      )
-      .join("")}</urlset>`;
-  /** Fake Http: the sitemap by `getText`, the one search call (for its total) by `getJson`. */
-  const siteCtx = (xml: string, search: () => Json) => {
+  const siteCtx = (handler: (start: number) => Json) => {
     const urls: string[] = [];
     const http: Http = {
-      getText: async (url) => {
-        urls.push(url);
-        return { status: 200, url, data: xml };
+      getText: async () => {
+        throw new Error("unexpected getText");
       },
       getJson: async (url) => {
         urls.push(url);
-        return { status: 200, url, data: search() };
+        const start = Number(new URL(url).searchParams.get("start") ?? 0);
+        return { status: 200, url, data: handler(start) };
       },
       postJson: async () => {
         throw new Error("unexpected postJson");
@@ -290,64 +280,98 @@ describe("microsoft", () => {
       issues,
     };
   };
-  const total = (count: number): Json => ({ status: 200, data: { count, positions: [] } });
+  const answer = (count: number, rows: Json[]): Json => ({
+    status: 200,
+    data: { count, positions: rows },
+  });
+  const searchRow = (n: number): Json => ({
+    id: 1000 + n,
+    displayJobId: `D${n}`,
+    name: `Job ${n}`,
+    postedTs: 1795000000 + n,
+    creationTs: 1794000000 + n,
+    stars: n,
+    solrScore: n * 0.5,
+    isHot: n % 2,
+  });
 
-  it("lists the sitemap's postings with their lastmod and reads the total once", async () => {
-    const { ctx, urls } = siteCtx(
-      sitemap(
-        { id: "1970393557071956", lastmod: "2026-11-25T00:00:00Z" },
-        { id: "1970393557040981" },
-      ),
-      () => total(2),
-    );
+  it("pages the search API 10 rows at a time to the reported count", async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => searchRow(i + 1));
+    const { ctx, urls, issues } = siteCtx((start) => answer(12, rows.slice(start, start + 10)));
     const { items, result } = await drain(microsoft.list(src, ctx));
     expect(urls).toEqual([
-      "https://apply.careers.microsoft.com/careers/sitemap.xml?domain=microsoft.com",
       "https://apply.careers.microsoft.com/api/pcsx/search?domain=microsoft.com&query=&location=&start=0&sort_by=timestamp",
+      "https://apply.careers.microsoft.com/api/pcsx/search?domain=microsoft.com&query=&location=&start=10&sort_by=timestamp",
     ]);
-    expect(items.map((i) => i.id)).toEqual(["1970393557071956", "1970393557040981"]);
-    expect(items[0]?.listing).toEqual({ id: "1970393557071956", lastmod: "2026-11-25T00:00:00Z" });
-    expect(items[1]?.listing).toEqual({ id: "1970393557040981" });
+    expect(items.map((i) => i.id)).toEqual(rows.map((r) => String(obj(r).id)));
+    expect(items[0]?.listing).toEqual(rows[0]);
+    expect(result).toEqual({ complete: true, emptyIsAuthoritative: false });
+    expect(issues).toEqual([]);
+  });
+
+  it("is incomplete when an id repeats so distinct postings do not equal the count", async () => {
+    const rows = Array.from({ length: 11 }, (_, i) => searchRow(i + 1));
+    rows[10] = searchRow(1);
+    const { ctx, issues } = siteCtx((start) => answer(11, rows.slice(start, start + 10)));
+    const { items, result } = await drain(microsoft.list(src, ctx));
+    expect(items).toHaveLength(10);
+    expect(result.complete).toBe(false);
+    expect(issues.some((i) => /repeated position/.test(i.message))).toBe(true);
+    expect(issues.some((i) => /listed 10 distinct postings of 11/.test(i.message))).toBe(true);
+  });
+
+  it("is incomplete when the count changes between pages, keeping the rows already read", async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => searchRow(i + 1));
+    const { ctx, issues } = siteCtx((start) =>
+      start === 0 ? answer(12, rows.slice(0, 10)) : answer(13, rows.slice(10, 12)),
+    );
+    const { items, result } = await drain(microsoft.list(src, ctx));
+    expect(items).toHaveLength(10);
+    expect(result.complete).toBe(false);
+    expect(issues[0]?.message).toMatch(/count changed from 12 to 13/);
+  });
+
+  it("is incomplete when a page is short, has no valid count, or fails", async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => searchRow(i + 1));
+    const short = siteCtx((start) => answer(20, rows.slice(start, start + (start === 0 ? 10 : 1))));
+    expect((await drain(microsoft.list(src, short.ctx))).result.complete).toBe(false);
+    expect(short.issues[0]?.message).toMatch(/returned 1 rows, expected 10/);
+
+    const badCount = siteCtx(() => ({ status: 200, data: { positions: [] } }));
+    expect((await drain(microsoft.list(src, badCount.ctx))).result.complete).toBe(false);
+    expect(badCount.issues[0]?.message).toMatch(/no valid count/);
+
+    const failed = siteCtx(() => {
+      throw Object.assign(new Error("Request failed with status code 429"), { status: 429 });
+    });
+    const r = await drain(microsoft.list(src, failed.ctx));
+    expect(r.result.complete).toBe(false);
+    expect(failed.issues[0]).toMatchObject({ code: "pagination", status: 429, retryable: true });
+  });
+
+  it("accepts an empty count as incomplete-proof (emptyIsAuthoritative false)", async () => {
+    const { ctx } = siteCtx(() => answer(0, []));
+    const { items, result } = await drain(microsoft.list(src, ctx));
+    expect(items).toEqual([]);
     expect(result).toEqual({ complete: true, emptyIsAuthoritative: false });
   });
 
-  it("lists a posting once, and skips the site's home url", async () => {
-    const { ctx } = siteCtx(sitemap({ id: "11" }, { id: "11" }, { id: "12" }), () => total(2));
-    const { items } = await drain(microsoft.list(src, ctx));
-    expect(items.map((i) => i.id)).toEqual(["11", "12"]);
-  });
-
-  it("is incomplete when the sitemap and the reported total disagree by more than a few", async () => {
-    const ids = Array.from({ length: 40 }, (_, i) => ({ id: String(100 + i) }));
-    const short = siteCtx(sitemap(...ids), () => total(100));
-    const r = await drain(microsoft.list(src, short.ctx));
-    expect(r.result.complete).toBe(false);
-    expect(short.issues[0]?.code).toBe("pagination");
-    // A difference of a few is two reads a moment apart, not a missing page.
-    const near = siteCtx(sitemap(...ids), () => total(43));
-    expect((await drain(microsoft.list(src, near.ctx))).result.complete).toBe(true);
-  });
-
-  it("is incomplete, never failed, when the total cannot be read", async () => {
-    for (const search of [
-      () => {
-        throw new Error("Request failed with status code 429");
-      },
-      () => ({ status: 200, data: { positions: [] } }),
-    ]) {
-      const { ctx, issues } = siteCtx(sitemap({ id: "21" }), search as () => Json);
-      const r = await drain(microsoft.list(src, ctx));
-      expect(r.items).toHaveLength(1);
-      expect(r.result.complete).toBe(false);
-      expect(issues[0]?.message).toMatch(/total/);
-    }
-  });
-
-  it("throws on a sitemap that is not a urlset or lists no postings", async () => {
-    for (const xml of ["Please try again later", "<html></html>", sitemap()]) {
-      const { ctx } = siteCtx(xml, () => total(0));
-      await expect(drain(microsoft.list(src, ctx))).rejects.toThrow(SchemaError);
-    }
+  it("fingerprints search rows on allowed stable fields, dropping counters and unknown fields", () => {
+    const a = microsoft.fingerprint?.(searchRow(1));
+    const b = microsoft.fingerprint?.({
+      ...obj(searchRow(1)),
+      stars: 99,
+      solrScore: 9,
+      isHot: 1,
+      newCounter: 7,
+    });
+    const c = microsoft.fingerprint?.({ ...obj(searchRow(1)), postedTs: 1795000999 });
+    expect(a).toEqual(b);
+    expect(a).not.toEqual(c);
+    expect(obj(a)).not.toHaveProperty("stars");
+    expect(obj(a)).not.toHaveProperty("solrScore");
+    expect(obj(a)).not.toHaveProperty("isHot");
+    expect(obj(a)).not.toHaveProperty("newCounter");
   });
 
   it("treats a 404 from position_details as a gone posting", async () => {
@@ -369,14 +393,6 @@ describe("microsoft", () => {
         { http, maxPostings: 10, record: () => {} },
       ),
     ).rejects.toBeInstanceOf(PostingGone);
-  });
-
-  it("fingerprints a posting by its lastmod only", () => {
-    const a = microsoft.fingerprint?.({ id: "1", lastmod: "2026-11-25T00:00:00Z" });
-    const b = microsoft.fingerprint?.({ id: "1", lastmod: "2026-11-25T00:00:00Z" });
-    const c = microsoft.fingerprint?.({ id: "1", lastmod: "2026-11-26T00:00:00Z" });
-    expect(a).toEqual(b);
-    expect(a).not.toEqual(c);
   });
 
   it("fetches the description for one position through position_details", async () => {
@@ -428,18 +444,16 @@ describe("starbucks", () => {
   const src = source("starbucks", "starbucks.com");
   const rowsOf = (): Json[] => arr(obj(obj(fixture("starbucks-list")).data).positions);
 
-  it("lists from the Starbucks sitemap and reads the total from its own host", async () => {
-    const xml =
-      "<urlset><url><loc>https://apply.starbucks.com/careers/job/481081982284-barista-store-1?domain=starbucks.com</loc><lastmod>2026-09-02T14:42:22Z</lastmod></url></urlset>";
+  it("lists from the Starbucks search API and reads the count from its own host", async () => {
     const urls: string[] = [];
+    const row = rowsOf()[0]!;
     const http: Http = {
-      getText: async (url) => {
-        urls.push(url);
-        return { status: 200, url, data: xml };
+      getText: async () => {
+        throw new Error("unexpected getText");
       },
       getJson: async (url) => {
         urls.push(url);
-        return { status: 200, url, data: { status: 200, data: { count: 1, positions: [] } } };
+        return { status: 200, url, data: { status: 200, data: { count: 1, positions: [row] } } };
       },
       postJson: async () => {
         throw new Error("unexpected postJson");
@@ -449,7 +463,6 @@ describe("starbucks", () => {
       starbucks.list(src, { http, maxPostings: 1_000, record: () => {} }),
     );
     expect(urls).toEqual([
-      "https://apply.starbucks.com/careers/sitemap.xml?domain=starbucks.com",
       "https://apply.starbucks.com/api/pcsx/search?domain=starbucks.com&query=&location=&start=0&sort_by=timestamp",
     ]);
     expect(items.map((i) => i.id)).toEqual(["481081982284"]);

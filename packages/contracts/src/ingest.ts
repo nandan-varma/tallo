@@ -116,6 +116,12 @@ export const finalizeSchema = z.object({
    * when the listing was complete and every posting was applied; any other run clears the stored one.
    */
   validator: z.string().max(400).nullish(),
+  /**
+   * A partial run that made progress within its wall-time budget (applied at least one posting or
+   * advanced the diff). It never closes jobs, but unlike a failed run it does not increment the
+   * failure count and is due again immediately.
+   */
+  progressed: z.boolean().optional(),
 });
 export type Finalize = z.infer<typeof finalizeSchema>;
 /** What a caller may pass: the fields with a default can be left out. */
@@ -134,6 +140,13 @@ export interface FinalizeResult {
   closureApplied: boolean;
   closed: number;
   reopened: number;
+  /**
+   * False when the run was no longer `running` (already finished or reaped) and this finalize was a no-op.
+   * Absent from older API responses, where absence means the finalize was applied.
+   */
+  applied?: boolean;
+  /** True only when the server accepted the finalize's `progressed` claim; absent on older API responses. */
+  progressed?: boolean;
 }
 
 /** What `startRun` tells the collector: the validator stored for the source, if one is still valid. */

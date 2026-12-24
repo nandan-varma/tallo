@@ -85,6 +85,12 @@ export interface EngineOptions {
   /** Where to add timings. Set by `collectSource`; the Worker's sliced path leaves it unset and pays nothing. */
   meter?: TimingMeter;
   /**
+   * Wall-clock budget of one board run, measured from its start. Once spent, no new detail posting starts; the run
+   * finalizes partial (listingComplete:false) keeping applied postings, so a long first sync resumes on the next
+   * run. Default `BOARD_BUDGET_MS`. The sliced Worker/AWS paths use their own slice budgets.
+   */
+  boardBudgetMs?: number;
+  /**
    * Optional evidence sink for every changed posting after map and prepare (the AWS data lake uses it
    * to write lossless raw postings + facts without changing the ingest behaviour). Must not throw.
    */
@@ -123,13 +129,25 @@ export interface Progress {
   gone: string[];
 }
 
-/** What `advance` returns: the updated progress counters for the next slice or `complete`. */
-export type Advanced = Progress;
+/**
+ * What `advance` returns: the progress counters for the next slice or `complete`, plus whether a host
+ * breaker refused the detail phase and how many postings were actually applied by this slice.
+ */
+export type Advanced = Progress & {
+  /** The host breaker refused the detail phase; callers finalize a partial run and do not enqueue a slice. */
+  refused?: boolean;
+  /** Postings actually applied to the catalog by this slice. */
+  applied: number;
+};
 
 export type Outcome = Finalize & {
   changed: number;
   /** Where the time went; set by `collectSource` (the runner), absent on the Worker's sliced path. */
   timings?: Timings;
+  /** The runner stopped details at the board wall-time budget; the sweep continues the same board next. */
+  stoppedByBudget?: true;
+  /** The server reported this run was already reaped/finished; the outcome is a retryable failure. */
+  notApplied?: true;
 };
 
 /** Issues kept on the run row. */
@@ -138,6 +156,8 @@ export const ISSUE_CAP = 50;
 /** Postings with a bounded field reported per slice: enough to see the pattern, not enough to hide other issues. */
 const MAX_BOUND_REPORTS = 5;
 const BATCH = 100;
+/** One board run's default wall-clock budget: 90 minutes, inside the server's 2 h run lease with margin. */
+export const BOARD_BUDGET_MS = 90 * 60_000;
 const clock = (options: { now?: () => number }) => options.now?.() ?? Math.floor(Date.now() / 1000);
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -203,6 +223,30 @@ function httpFor(source: SourceConfig, options: EngineOptions, counter: { reques
   });
 }
 
+function lapsedOutcome(body: Finalize, result: FinalizeResult, changed: number): Outcome {
+  const outcome: Outcome = { ...body, changed };
+  // Older APIs omit `applied`; only an explicit false means this finalize was a no-op.
+  if (result.applied === false && result.status === "partial") {
+    return {
+      ...outcome,
+      listingComplete: false,
+      detailsComplete: false,
+      ...(body.progressed === undefined ? {} : { progressed: false }),
+      notApplied: true,
+      issues: [
+        ...(body.issues ?? []),
+        {
+          code: "http" as const,
+          message: "Run was no longer running when finalize arrived (reaped or already finished)",
+          retryable: true,
+        },
+      ].slice(0, ISSUE_CAP),
+    };
+  }
+  // New APIs report whether they accepted the progressing-partial claim; older APIs omit it, keeping local intent.
+  return result.progressed === undefined ? outcome : { ...outcome, progressed: result.progressed };
+}
+
 /** Write the run's final body, closing it. Defaults describe a failed run: nothing complete, nothing inferred. */
 async function finishRun(
   ingest: Ingest,
@@ -210,8 +254,8 @@ async function finishRun(
   body: Finalize,
   changed = 0,
 ): Promise<Outcome> {
-  await ingest.finalize(runId, body);
-  return { ...body, changed };
+  const result = await ingest.finalize(runId, body);
+  return lapsedOutcome(body, result, changed);
 }
 
 /**
@@ -226,10 +270,14 @@ export async function begin(
     runnerId: string;
     version: string;
     startedAt: number;
+    /** Absolute deadline in ms; defaults to the board budget from now (for the sliced callers). */
+    deadlineMs?: number;
   },
 ): Promise<{ plan: Plan; progress: Progress } | { finished: Outcome }> {
   const { ingest, log } = options;
   const { runId, source } = meta;
+  const deadlineMs =
+    meta.deadlineMs ?? clock(options) * 1000 + (options.boardBudgetMs ?? BOARD_BUDGET_MS);
   const platform = platformFor(source);
   const counter = { requests: 0 };
   const issues: Issue[] = [];
@@ -252,9 +300,15 @@ export async function begin(
   // 1. List. Any failure is a failed run: nothing is inferred about closures.
   const listed: RawPosting[] = [];
   let listing: Listing = { complete: false, emptyIsAuthoritative: false };
+  let listingStoppedByBudget = false;
   try {
     const gen = platform.list(source, ctx);
     for (;;) {
+      if (clock(options) * 1000 >= deadlineMs) {
+        listingStoppedByBudget = true;
+        await gen.return({ complete: false, emptyIsAuthoritative: false });
+        break;
+      }
       const next = await timed(options.meter, "listMs", () => gen.next());
       if (next.done) {
         listing = next.value;
@@ -294,6 +348,25 @@ export async function begin(
       finishedAt: clock(options),
       issues: issues.slice(0, ISSUE_CAP),
       boardNotFound,
+      notModified: false,
+    });
+    return { finished };
+  }
+
+  if (listingStoppedByBudget) {
+    issues.push({
+      code: "pagination",
+      message: `Listing stopped at the board time budget after ${listed.length} postings`,
+    });
+    const finished = await finishRun(ingest, runId, {
+      seenIds: [],
+      listingComplete: false,
+      detailsComplete: false,
+      emptyIsAuthoritative: false,
+      requests: counter.requests,
+      finishedAt: clock(options),
+      issues: issues.slice(0, ISSUE_CAP),
+      boardNotFound: false,
       notModified: false,
     });
     return { finished };
@@ -368,7 +441,11 @@ export async function begin(
         "synced",
       );
       return {
-        finished: { ...finish, seenIds: postings.map((p) => p.id), changed: 0 },
+        finished: lapsedOutcome(
+          { ...finish, seenIds: postings.map((p) => p.id) },
+          result.finalized,
+          0,
+        ),
       };
     }
   } else changedIds = new Set(await ingest.diff(runId, postings));
@@ -429,8 +506,9 @@ export async function advance(
   const ready: { facts: JobFacts; jd: Uint8Array }[] = [];
   const uploads = new PQueue({ concurrency: 8 });
   // Batches are applied one at a time, in order; at most MAX_QUEUED wait, which bounds memory.
-  let applied: Promise<void> = Promise.resolve();
+  let applying: Promise<void> = Promise.resolve();
   let queued = 0;
+  let appliedJobs = 0;
   let failure: { error: unknown } | undefined;
   const MAX_QUEUED = 2;
   const send = async (batch: { facts: JobFacts; jd: Uint8Array }[]) => {
@@ -441,6 +519,7 @@ export async function advance(
       batch.map((p) => p.facts),
       [],
     );
+    let nowApplied = result.applied;
     const invalid = [...result.invalid];
     if (result.missingBlobs.length) {
       const missing = new Set(result.missingBlobs);
@@ -453,11 +532,13 @@ export async function advance(
         batch.filter((p) => missing.has(p.facts.jdHash)).map((p) => p.facts),
         [...missing],
       );
+      nowApplied += result.applied;
       // Rows invalid in the first pass were already reported; only new ones count here.
       invalid.push(
         ...result.invalid.filter((b) => !invalid.some((i) => i.postingId === b.postingId)),
       );
     }
+    appliedJobs += nowApplied;
     for (const bad of invalid) {
       detailsComplete = false;
       issues.push({ code: "schema", message: bad.reason.slice(0, 500), postingId: bad.postingId });
@@ -467,7 +548,7 @@ export async function advance(
   };
   const enqueue = async (batch: { facts: JobFacts; jd: Uint8Array }[]) => {
     queued++;
-    applied = applied.then(async () => {
+    applying = applying.then(async () => {
       try {
         if (!failure) await send(batch);
       } catch (error) {
@@ -476,12 +557,14 @@ export async function advance(
         queued--;
       }
     });
-    if (queued > MAX_QUEUED) await applied;
+    if (queued > MAX_QUEUED) await applying;
   };
 
   let started = 0;
   let finished = 0;
   let boundedReports = 0;
+  /** A host breaker or refusal stopped the remaining details: finish fast instead of queuing through the host gap. */
+  let refused = false;
   const beat = createHeartbeat(
     options.log,
     { source: plan.source.id },
@@ -493,7 +576,7 @@ export async function advance(
   await Promise.all(
     plan.changed.slice(progress.offset).map(({ posting, hash }) =>
       queue.add(async () => {
-        if (stop() || failure) return;
+        if (stop() || failure || refused) return;
         started++;
         try {
           const full = platform.detail
@@ -530,11 +613,19 @@ export async function advance(
             issues.push({ code: "gone", message: message(error), postingId: posting.id });
           } else {
             detailsComplete = false;
+            const failed = failureOf(error);
+            if (
+              failed.breaker === true ||
+              (error instanceof HttpError &&
+                error.kind === "blocked" &&
+                failed.retryAfterMs !== undefined)
+            )
+              refused = true;
             issues.push({
               code: "detail",
               message: message(error),
               postingId: posting.id,
-              ...failureOf(error),
+              ...failed,
             });
           }
         }
@@ -544,7 +635,7 @@ export async function advance(
     ),
   );
   if (ready.length) await enqueue(ready.splice(0));
-  await applied;
+  await applying;
   if (failure) throw failure.error;
 
   const offset = progress.offset + started;
@@ -554,13 +645,11 @@ export async function advance(
     issues: issues.slice(0, ISSUE_CAP),
     detailsComplete,
     gone,
+    applied: appliedJobs,
+    ...(refused ? { refused: true } : {}),
   };
 }
 
-/**
- * Close the run once every changed posting has been attempted. `planStored` says whether a plan was
- * written to scratch (a run that finished in its first slice never wrote one, so there is nothing to delete).
- */
 export async function complete(
   options: EngineOptions,
   plan: Plan,
@@ -601,6 +690,53 @@ export async function complete(
 }
 
 /**
+ * Close a run as partial because a host breaker refused the detail phase or the board's time budget ran out.
+ * Never closes jobs (no listing completeness, no seen ids); keeps the applied postings and deletes the saved plan.
+ * Callers (the Mac runner, the Worker and AWS) all use this path.
+ */
+export async function finishPartial(
+  options: EngineOptions,
+  plan: Plan,
+  progress: Advanced,
+  {
+    planStored = true,
+    reason = "refused",
+    progressed = false,
+  }: { planStored?: boolean; reason?: "refused" | "budget"; progressed?: boolean } = {},
+): Promise<Outcome> {
+  const issues = [...progress.issues];
+  const advanced = reason === "budget" && progressed && plan.listing.complete;
+  const outcome = await finishRun(options.ingest, plan.runId, {
+    seenIds: [],
+    listingComplete: false,
+    detailsComplete: false,
+    emptyIsAuthoritative: false,
+    requests: progress.requests,
+    finishedAt: clock(options),
+    issues: issues.slice(0, ISSUE_CAP),
+    boardNotFound: false,
+    notModified: false,
+    ...(advanced ? { progressed: true } : {}),
+  });
+  if (planStored) await options.scratch.delete(planKey(plan.runId));
+  options.log.info(
+    {
+      source: plan.source.id,
+      listed: plan.listed,
+      changed: plan.changed.length,
+      detailsComplete: false,
+      partialReason: reason,
+      requests: progress.requests,
+      ...(options.meter ? { timings: snapshot(options.meter) } : {}),
+    },
+    reason === "budget" ? "partial after board time budget" : "partial after host refusal",
+  );
+  return advanced && outcome.progressed === true && !outcome.notApplied
+    ? { ...outcome, stoppedByBudget: true }
+    : outcome;
+}
+
+/**
  * One source, one run, start to finish in this process (the runner's path). The Worker drives
  * begin, advance and complete across invocations instead.
  */
@@ -625,11 +761,39 @@ async function collectMetered(
   meta: { runId: string; runnerId: string; version: string },
   options: EngineOptions,
 ): Promise<Outcome> {
-  const begun = await begin(options, { ...meta, source, startedAt: clock(options) });
+  const startedAt = clock(options);
+  const deadlineMs = startedAt * 1000 + (options.boardBudgetMs ?? BOARD_BUDGET_MS);
+  const begun = await begin(options, { ...meta, source, startedAt, deadlineMs });
   if ("finished" in begun) return begun.finished;
   const { plan } = begun;
   try {
-    const progress = await advance(options, plan, begun.progress);
+    const progress = await advance(
+      options,
+      plan,
+      begun.progress,
+      () => clock(options) * 1000 >= deadlineMs,
+    );
+    if (progress.refused || progress.offset < plan.changed.length) {
+      // A refusal or the board time budget stopped the detail phase early (or left postings unstarted). Close as
+      // a partial run (never closing jobs) so applied postings persist and the next attempt resumes the rest.
+      const reason = progress.refused ? "refused" : "budget";
+      const progressed = progress.applied > 0;
+      options.log.warn(
+        {
+          source: source.id,
+          offset: progress.offset,
+          changed: plan.changed.length,
+          reason,
+          progressed,
+        },
+        "detail phase stopped early",
+      );
+      return finishPartial(options, plan, progress, {
+        planStored: false,
+        reason,
+        progressed,
+      });
+    }
     return await complete(options, plan, progress, { planStored: false });
   } catch (error) {
     options.log.error({ source: source.id, error: String(error) }, "upload failed");

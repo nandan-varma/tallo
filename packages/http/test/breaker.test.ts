@@ -252,6 +252,29 @@ describe("createHttp with a breaker", () => {
     ]);
   });
 
+  it("fails fast before waiting out a long host gap while the breaker is open", async () => {
+    let calls = 0;
+    const breaker = createHostBreaker({ cooldownMs: 60_000 });
+    breaker.report("api.example.com", 403, { cfMitigated: true });
+    const limiter = createHostLimiter({ minHostIntervalMs: 5_000 });
+    const http = createHttp({
+      fetch: async () => {
+        calls++;
+        return new Response("{}");
+      },
+      allowedHosts: ["api.example.com"],
+      limiter,
+      breaker,
+    });
+    const started = Date.now();
+    await expect(http.getJson("https://api.example.com/x")).rejects.toMatchObject({
+      kind: "blocked",
+      host: "api.example.com",
+    });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(calls).toBe(0);
+  });
+
   it("clients that share a limiter share the breaker", async () => {
     const { calls, fetchImpl } = blockedSite();
     const limiter = createHostLimiter({});

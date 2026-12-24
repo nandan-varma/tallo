@@ -70,7 +70,7 @@ function ingestFor(events: string[], over: Partial<Ingest> = {}) {
     },
     finalize: async (_r, body) => {
       finalized.push(body);
-      return { status: "complete", closureApplied: false, closed: 0, reopened: 0 };
+      return { status: "complete", closureApplied: false, closed: 0, reopened: 0, applied: true };
     },
     ...over,
   };

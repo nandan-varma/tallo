@@ -30,6 +30,11 @@ export interface LaneDef {
   multiHost?: boolean;
   /** Hundreds to thousands of requests per board: refreshed on the longer heavy-lane interval. */
   heavy: boolean;
+  /**
+   * Requests per second across every host of the lane (a per-IP cap some ATSes enforce across pods). Absent: no
+   * lane-wide cap; each host follows `perHost` and `gapMs`.
+   */
+  maxRequestsPerSecond?: number;
 }
 
 const lane = (
@@ -60,6 +65,10 @@ const lane = (
 
 const multiHost = (def: LaneDef): LaneDef => ({ ...def, multiHost: true });
 const heavy = (def: LaneDef): LaneDef => ({ ...def, heavy: true });
+const paced = (def: LaneDef, maxRequestsPerSecond: number): LaneDef => ({
+  ...def,
+  maxRequestsPerSecond,
+});
 
 /**
  * Defaults from the old scripts/sweep.ts: about 40 boards in flight in total.
@@ -83,19 +92,14 @@ export const LANES: LaneDef[] = [
   lane("ashby", ["ashby"], 16, 3, 0, undefined, 4),
   // Light: one listing plus details only for changed postings.
   lane("smartrecruiters", ["smartrecruiters"], 12, 3, 0, undefined, 10),
-  // Heavy: Workday averages ~1,450 requests a board (listing pages plus a detail GET per changed posting).
-  // 250 ms between request starts is what the fixed driver used; Workday boards are request-bound, so the
-  // controller probes down to 100 ms (10 a second per pod) and backs off from there when a pod says 429.
-  // Boards only wait on their own pod, so the lane keeps many pods busy at once. Measured: 6 boards left the lane
-  // waiting on the limiter 70% of the time while other tenants' pods sat idle, and one board cannot exceed ~1.7
-  // requests a second (Workday pages 20 postings at a time and its details wait on the pod). A pod allows 4 a
-  // second at a 250 ms gap, so ~2.5 boards per pod saturate one; 105 boards spread over ~40 pods wants a wide lane.
-  // perHost is per pod and shares that 4 a second: at 6 in parallel a pod did 3.2 a second (1.9 s a request), so
-  // the ceiling is 10 — past the gap's own cap, which is where the polite limit is.
-  // Measured 2026-12-24: once lanes shared slots fairly, 14 Workday boards in flight drew 225 429s in 10 minutes
-  // across many pods at once (Workday throttles the IP, not only the pod) and finished none; 6 still drew 67 in 10
-  // minutes. 3, the share it had before, drew about one in 16 minutes, so the lane holds 3.
-  multiHost(heavy(lane("workday", ["workday"], 3, 4, 250, undefined, 10, 250))),
+  // Heavy: Workday boards average ~75 requests (listing pages plus a detail call per changed posting) and Workday
+  // throttles the IP across pods: 30 boards at a 250 ms gap per pod drew 429s within seconds, while 3 boards at
+  // that gap sustained ~8.5 requests a second with no 429s. Run several boards on distinct pods (11 pods in the
+  // catalog, dominated by wd1/wd5/wd3), one or two requests per pod at a time, under a lane-wide 8 requests a
+  // second. Measured 2026-12-24: 3 boards at 250 ms per pod held ~8.5/s clean; a burst of 30 across pods was
+  // refused, and a wide lane must not multiply the IP rate. The lane pacer enforces the aggregate rate; the
+  // per-pod gap stays 250 ms and `pick` spreads boards over idle pods before stacking one.
+  paced(multiHost(heavy(lane("workday", ["workday"], 8, 2, 250, undefined, 2, 250))), 8),
   multiHost(
     // Heavy: Oracle answers 8.6 MB in 25 requests a board (iCIMS is similar): source latency, not the limiter, so more boards in parallel is
     // the lever (measured 0.46 requests a second per board with 2 boards in flight). Probing to 100 ms drew 217
@@ -138,10 +142,13 @@ export const LANES: LaneDef[] = [
   // parallel capped it near 2 a second. 8 in parallel reaches ~11 a second, which leaves the start gap as the
   // limit: measured 240 requests a minute, exactly one every 250 ms, so the floor goes to 200 ms (5 a second).
   heavy(lane("walmart", ["walmart"], 1, 3, 700, undefined, 8, 200)),
-  // Heavy: Microsoft boards cost ~2,600 requests.
-  heavy(lane("microsoft", ["microsoft"], 1, 2, 1000, undefined, 4)),
-  // Heavy: Starbucks boards cost ~22,000 requests.
-  heavy(lane("starbucks", ["starbucks"], 1, 2, 1000, undefined, 4)),
+  // Heavy: Microsoft lists by paging /api/pcsx/search (10 rows, ~200 pages) plus one detail per changed posting.
+  // Fixed 1 request/second (1000 ms floor, no probing below, one in flight): the rate Microsoft tolerated.
+  heavy(lane("microsoft", ["microsoft"], 1, 1, 1000, undefined, 1, 1000)),
+  // Heavy: Starbucks' search pages ~21,200 postings (~2,124 pages) and details ~21,200 postings; fixed 1 request/s
+  // is ~6.5 h for the first sync (listing ~35 min). The 90 min per-board run budget stops details and closes partial,
+  // keeping applied postings and the raw pack, so the first sync finishes in about 7 runs inside the 2 h lease.
+  heavy(lane("starbucks", ["starbucks"], 1, 1, 1000, undefined, 1, 1000)),
   // Heavy: Apple's own site costs ~6,800 requests.
   heavy(lane("apple", ["apple"], 2, 3, 150, undefined, 6)),
   // Heavy: single-employer site with large listings and detail fetches.
@@ -149,12 +156,50 @@ export const LANES: LaneDef[] = [
   multiHost(
     // Heavy: Google is ~151 listing pages and the other big sites are similarly large.
     heavy(
-      lane("big-sites", ["google", "amazon", "netflix", "ibm", "goldman"], 4, 2, 0, {
+      lane("big-sites", ["google", "amazon", "netflix", "ibm", "goldman", "tiktok"], 4, 2, 0, {
         google: { gapMs: 250 },
         amazon: { perHost: 1, gapMs: 500 },
-        netflix: { perHost: 1, gapMs: 1000 },
+        // Netflix answers 429 after ~25 offset pages at 1 request a second; 3 seconds leaves headroom.
+        netflix: { perHost: 1, gapMs: 3000 },
         goldman: { perHost: 1 },
+        tiktok: { perHost: 1, gapMs: 500 },
       }),
+    ),
+  ),
+  multiHost(
+    // Heavy: the other employer-owned sites (TalentBrew, Phenom, SuccessFactors, Best Buy, FedEx) and the Eightfold
+    // tenants added in #339. The Eightfold search hosts use fixed floors (1 request/s, Qualcomm 2.5 s because it
+    // throttles above ~30 requests a minute); the idle-host picker spreads the small number of boards so each host
+    // keeps its own fixed pace.
+    heavy(
+      lane(
+        "employer-sites",
+        [
+          "radancy",
+          "phenom",
+          "successfactors",
+          "bestbuy",
+          "fedex",
+          "qualcomm",
+          "morganstanley",
+          "ericsson",
+        ],
+        6,
+        2,
+        500,
+        {
+          radancy: { perHost: 1, gapMs: 700 },
+          phenom: { perHost: 2, gapMs: 500 },
+          successfactors: { perHost: 2, gapMs: 500 },
+          bestbuy: { perHost: 2, gapMs: 500 },
+          fedex: { perHost: 2, gapMs: 500 },
+          qualcomm: { perHost: 1, gapMs: 2500 },
+          morganstanley: { perHost: 1, gapMs: 1000 },
+          ericsson: { perHost: 1, gapMs: 1000 },
+        },
+        2,
+        500,
+      ),
     ),
   ),
 ];

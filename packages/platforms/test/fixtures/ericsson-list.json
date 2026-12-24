@@ -1,0 +1,72 @@
+{
+  "status": 200,
+  "error": {
+    "message": "",
+    "body": ""
+  },
+  "data": {
+    "count": 474,
+    "positions": [
+      {
+        "id": 563121775691043,
+        "displayJobId": "784062",
+        "name": "Sr. Software Architect - AI",
+        "locations": [
+          "Chennai,Tamil Nadu,India",
+          "Noida,Uttar Pradesh,India",
+          "Kolkata,West Bengal,India",
+          "Bangalore,Karnataka,India",
+          "Gurgaon,Haryana,India"
+        ],
+        "standardizedLocations": [
+          "Chennai, TN, IN",
+          "Noida, UP, IN",
+          "Kolkata, WB, IN",
+          "Bengaluru, KA, IN",
+          "Gurugram, HR, IN"
+        ],
+        "postedTs": 1798120113,
+        "solrScore": null,
+        "stars": 0,
+        "department": "82 Service Delivery",
+        "creationTs": 1776665239,
+        "isHot": 0,
+        "workLocationOption": "onsite",
+        "locationFlexibility": null,
+        "atsJobId": "784062",
+        "positionUrl": "/careers/job/563121775691043",
+        "efcustomTextJobfuntionAdvancefilterpcs": [
+          "Service Delivery"
+        ]
+      },
+      {
+        "id": 563121777507275,
+        "displayJobId": "793335",
+        "name": "Software Developer (.NET)",
+        "locations": [
+          "Izmir,Izmir,Türkiye",
+          "Istanbul,Istanbul,Türkiye",
+          "Ankara,Ankara,Türkiye"
+        ],
+        "standardizedLocations": [
+          "İzmir, İzmir, TR",
+          "Istanbul, İstanbul, TR",
+          "Ankara, Ankara, TR"
+        ],
+        "postedTs": 1798108052,
+        "solrScore": null,
+        "stars": 0,
+        "department": "82 Service Delivery",
+        "creationTs": 1792874361,
+        "isHot": 0,
+        "workLocationOption": "onsite",
+        "locationFlexibility": null,
+        "atsJobId": "793335",
+        "positionUrl": "/careers/job/563121777507275",
+        "efcustomTextJobfuntionAdvancefilterpcs": [
+          "Service Delivery"
+        ]
+      }
+    ]
+  }
+}

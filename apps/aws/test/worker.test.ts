@@ -194,6 +194,45 @@ describe("worker", () => {
     expect(busy.objects.keys()).toHaveLength(0);
   });
 
+  it("finalizes partial at once when the breaker refuses details, without enqueueing a slice", async () => {
+    const board = {
+      id: "smartrecruiters:big",
+      platform: "smartrecruiters",
+      key: "big",
+      company: "Big",
+      params: {},
+    };
+    const jobs = Array.from({ length: 12 }, (_, i) => ({ id: `posting-${i}`, name: `Job ${i}` }));
+    const { runtime, store, objects, ingest, sent } = makeRuntime({
+      fetch: async (input) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.pathname.endsWith("/postings"))
+          return new Response(JSON.stringify({ content: jobs, totalFound: jobs.length }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        return new Response("forbidden", { status: 403 });
+      },
+    });
+    const summary = await handleMessage(
+      { ...startMessage, source: board, runId: "aws-refused-01" },
+      runtime,
+    );
+    expect(summary.outcome).toBe("partial");
+    expect(sent).toHaveLength(0);
+    expect(ingest.finalizeCalls).toBe(1);
+    const key = objects.keys().find((k) => k.includes("/runs/"))!;
+    expect(decodeNdjson("runs", (await objects.get(key))!)[0]).toMatchObject({
+      outcome: "partial",
+      listing_complete: false,
+      details_complete: false,
+      listed: 0,
+    });
+    const sourceItem = store.items.get(`${sourcePk("smartrecruiters:big")}|${sourceSk}`);
+    expect(sourceItem?.lastStatus).toBe("partial");
+    expect(sourceItem?.activeRunId).toBeNull();
+  });
+
   it("finalizes a board as partial when the slice limit is reached", async () => {
     const { runtime, objects, sent } = makeRuntime();
     runtime.config = { ...runtime.config, slicePostings: 1, maxSlices: 1 };
@@ -205,5 +244,26 @@ describe("worker", () => {
       details_complete: false,
       listing_complete: false,
     });
+  });
+
+  it("does not report complete when finalize says the run was already reaped", async () => {
+    const { runtime, objects, ingest } = makeRuntime();
+    ingest.finalize = async () => ({
+      status: "partial",
+      closureApplied: false,
+      closed: 0,
+      reopened: 0,
+      applied: false,
+    });
+    const summary = await handleMessage(startMessage, runtime);
+    expect(summary.outcome).toBe("partial");
+    const key = objects.keys().find((k) => k.includes("/runs/"))!;
+    const row = decodeNdjson("runs", (await objects.get(key))!)[0]!;
+    expect(row).toMatchObject({
+      outcome: "partial",
+      listing_complete: false,
+      details_complete: false,
+    });
+    expect(String(row.issues_json)).toMatch(/no longer running/);
   });
 });

@@ -144,25 +144,44 @@ describe("netflix", () => {
     );
   });
 
-  it("never claims completeness for a repeated page", async () => {
-    const { ctx } = fakeCtx(() => page(20, range(1, 11)));
-    await expect(drain(netflix.list(src, ctx))).rejects.toThrow(/repeated posting 1/);
+  it("reports a repeated page as an incomplete listing, never a schema error", async () => {
+    const { ctx, issues } = fakeCtx(() => page(20, range(1, 11)));
+    const { result } = await drain(netflix.list(src, ctx));
+    expect(result).toEqual({ complete: false, emptyIsAuthoritative: false });
+    expect(issues.at(-1)?.code).toBe("pagination");
+    expect(issues.at(-1)?.message).toMatch(/repeated posting 1/);
   });
 
-  it("never claims completeness when a page stops short of the count", async () => {
-    const { ctx } = fakeCtx((url) => {
+  it("reports a listing that stops short as incomplete", async () => {
+    const { ctx, issues } = fakeCtx((url) => {
       const start = Number(new URL(url).searchParams.get("start"));
       return start === 0 ? page(25, range(1, 11)) : page(25, []);
     });
-    await expect(drain(netflix.list(src, ctx))).rejects.toThrow(/ended at 10 of 25/);
+    const { result } = await drain(netflix.list(src, ctx));
+    expect(result.complete).toBe(false);
+    expect(issues.at(-1)?.message).toMatch(/ended at 10 of 25/);
   });
 
-  it("never claims completeness when the count moves during pagination", async () => {
-    const { ctx } = fakeCtx((url) => {
+  it("reports a moving count as incomplete", async () => {
+    const { ctx, issues } = fakeCtx((url) => {
       const start = Number(new URL(url).searchParams.get("start"));
       return start === 0 ? page(12, range(1, 11)) : page(13, range(11, 13));
     });
-    await expect(drain(netflix.list(src, ctx))).rejects.toThrow(/count changed from 12 to 13/);
+    const { result } = await drain(netflix.list(src, ctx));
+    expect(result.complete).toBe(false);
+    expect(issues.at(-1)?.message).toMatch(/count changed from 12 to 13/);
+  });
+
+  it("reports rows past the reported count as incomplete", async () => {
+    for (const body of [
+      { count: 0, positions: [{ id: 1 }] },
+      { count: 5, positions: range(1, 7).map((n) => ({ id: n })) },
+    ]) {
+      const { ctx, issues } = fakeCtx(() => body);
+      const { result } = await drain(netflix.list(src, ctx));
+      expect(result.complete).toBe(false);
+      expect(issues.at(-1)?.code).toBe("pagination");
+    }
   });
 
   it("rejects malformed pages instead of treating them as an empty board", async () => {
@@ -176,8 +195,6 @@ describe("netflix", () => {
       { count: 11, positions: range(1, 12).map((n) => ({ id: n })) },
       { count: 1, positions: [{ name: "no id" }] },
       { count: 1, positions: [{ id: "1/path" }] },
-      { count: 0, positions: [{ id: 1 }] },
-      { count: 5, positions: range(1, 7).map((n) => ({ id: n })) },
     ];
     for (const body of bad) {
       const { ctx } = fakeCtx(() => body);

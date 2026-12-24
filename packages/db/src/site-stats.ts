@@ -25,6 +25,7 @@ interface SourceRow {
   failures: number;
   listed: number | null;
   ran: number | null;
+  lastStatus: string | null;
 }
 
 type Live = Pick<SiteStats, "boards" | "platforms" | "freshness" | "health">;
@@ -92,6 +93,7 @@ const readSources = (db: Db): Promise<SourceRow[]> =>
       failures: sources_.failureCount,
       listed: sources_.lastListedAt,
       ran: sources_.lastRunAt,
+      lastStatus: sources_.lastStatus,
     })
     .from(sources_)
     .where(sql`${sources_.status} != 'retiring'`);
@@ -115,13 +117,14 @@ async function liveStats(db: Db, sources: SourceRow[], now: number): Promise<Liv
   for (const s of active) {
     let row = byPlatform[s.platform];
     if (!row) {
-      row = { boards: 0, listed1d: 0, listed7d: 0, failing: 0 };
+      row = { boards: 0, listed1d: 0, listed7d: 0, failing: 0, partial: 0 };
       byPlatform[s.platform] = row;
     }
     row.boards += 1;
     if (s.listed !== null && s.listed >= now - DAY) row.listed1d += 1;
     if (s.listed !== null && s.listed >= now - STALE_FLAG_DAYS * DAY) row.listed7d += 1;
     if (s.failures > 0) row.failing += 1;
+    if (s.lastStatus === "partial") row.partial += 1;
   }
   return {
     boards: active.length,
@@ -141,6 +144,7 @@ async function liveStats(db: Db, sources: SourceRow[], now: number): Promise<Liv
     },
     health: {
       failing: active.filter((s) => s.failures > 0).length,
+      partial: active.filter((s) => s.lastStatus === "partial").length,
       dead: sources.filter((s) => s.status === "dead").length,
       byPlatform,
     },

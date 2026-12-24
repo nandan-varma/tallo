@@ -24,9 +24,10 @@ export const POLICY: Record<string, HostPolicy> = {
   // Eightfold sites sit behind an edge firewall with a per-IP rate rule: Starbucks blocked the Mac's IP after about
   // 1,000 requests at 2 a second (everything answered 403 for about 5 minutes). Stay well under it.
   microsoft: { concurrency: 1, gapMs: 1000 },
-  starbucks: { concurrency: 1, gapMs: 2000 },
-  // Same Eightfold edge rate rule; the qualifying tenants also throttle search after a few quick calls.
-  qualcomm: { concurrency: 1, gapMs: 1000 },
+  starbucks: { concurrency: 1, gapMs: 1000 },
+  // Same Eightfold edge rate rule; Qualcomm throttles search aggressively (429 after a few dozen requests even at
+  // 1.6–2.5 s spacing on 2026-12-24), so 2.5 s is its fixed floor.
+  qualcomm: { concurrency: 1, gapMs: 2500 },
   morganstanley: { concurrency: 1, gapMs: 1000 },
   ericsson: { concurrency: 1, gapMs: 1000 },
   // One shared supplier search JSON, 200 full rows per request (~1 MB each): stay sequential and spaced.

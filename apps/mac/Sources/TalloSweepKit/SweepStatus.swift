@@ -324,7 +324,7 @@ extension SweepStatus {
 
     private static let known = [
       "greenhouse", "lever", "ashby", "smartrecruiters", "workday", "oracle-icims", "small-ats", "walmart",
-      "microsoft", "starbucks", "apple", "meta", "big-sites",
+      "microsoft", "starbucks", "apple", "meta", "big-sites", "employer-sites",
     ]
   }
 }

@@ -1,10 +1,12 @@
 import {
+  type Advanced,
   advance,
   batchedGate,
   begin,
   type CollectMessage,
   complete,
   type EngineOptions,
+  finishPartial,
   gatedLimiter,
   type Ingest,
   loadPlan,
@@ -112,6 +114,9 @@ function metered<A extends unknown[], R>(meter: Meter, fn: (...args: A) => R) {
   };
 }
 
+/** A queue message carries the counters only; in-memory slice results stay local. */
+const progressOf = ({ refused: _refused, applied: _applied, ...progress }: Advanced): Progress =>
+  progress;
 const outcomeOf = (o: Outcome) =>
   o.boardNotFound
     ? "not_found"
@@ -213,6 +218,7 @@ export async function handleCollect(msg: CollectMessage, env: CollectEnv): Promi
       runnerId: "worker",
       version: env.version,
       startedAt: nowSeconds(env),
+      deadlineMs: started + env.sliceMs,
     });
   } catch (error) {
     // Another run holds the board (the Mac runner, or an earlier message). Not a failure, but the message
@@ -246,6 +252,19 @@ async function resume(
 ): Promise<void> {
   const fields = { source: plan.source.id, platform: plan.source.platform };
   const next = await advance(options, plan, progress, stop);
+  if (next.refused) {
+    // A host breaker refused the detail phase: finalize partial now (never closes jobs) instead of enqueueing
+    // another slice, which would get a fresh per-message breaker and ignore Retry-After.
+    const outcome = await finishPartial(options, plan, next, { planStored });
+    return line({
+      ...fields,
+      outcome: outcomeOf(outcome),
+      listed: 0,
+      changed: plan.changed.length,
+      requests: next.requests,
+      detailsComplete: false,
+    });
+  }
   if (next.offset < plan.changed.length) {
     // Only a run that continues needs its plan in scratch (a start message that finishes in one
     // slice never writes it). Written before the slice message is sent, so the message finds it.
@@ -254,7 +273,7 @@ async function resume(
       kind: "slice",
       sourceId: plan.source.id,
       runId: plan.runId,
-      progress: next,
+      progress: progressOf(next),
     });
     return line({
       ...fields,

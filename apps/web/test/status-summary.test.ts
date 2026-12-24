@@ -7,6 +7,7 @@ describe("statusSummary", () => {
     const stats = {
       asOf: 100,
       boards: 50,
+      health: { failing: 4, partial: 2, dead: 1 },
       freshness: {
         listed7d: 45,
         newestRunAt: 90,
@@ -15,6 +16,7 @@ describe("statusSummary", () => {
     expect(statusSummary(stats)).toEqual({
       asOf: 100,
       boards: 50,
+      health: { failing: 4, partial: 2, dead: 1 },
       freshness: { listed1d: null, listed7d: 45, newestRunAt: 90 },
     });
   });

@@ -1,3 +1,4 @@
+import { policyFor } from "@tallo/collect";
 import type {
   CollectContext,
   Issue,
@@ -7,8 +8,9 @@ import type {
   SourceConfig,
 } from "@tallo/contracts";
 import { isObject } from "@tallo/contracts";
-import { createHttp, type HostLimiter } from "@tallo/http";
-import { platformFor } from "@tallo/platforms";
+import { createHostLimiter, createHttp, type HostLimiter, hostAllowed, podKey } from "@tallo/http";
+import { platformFor, platforms } from "@tallo/platforms";
+import { LANES } from "./sweep/settings.ts";
 
 /** Wraps JSON so every property read is recorded; unread keys are what a mapper ignores. */
 function track(value: Json | undefined, path: string, reads: Set<string>): Json | undefined {
@@ -61,6 +63,47 @@ const FIELDS = [
   "expiresAt",
 ] as const;
 
+/**
+ * The fixed per-host pace a sweep starts a platform at: its lane's perHost and gap, tightened by any platform floor
+ * and never faster than the packages/collect host policy (1 request/s for the Eightfold sites, 2.5 s for Qualcomm).
+ * `verify` and `discover` use this so a dry run never exceeds production pacing.
+ */
+export function paceFor(platform: string): { concurrency: number; gapMs: number } {
+  const policy = policyFor(platform);
+  const lane = LANES.find((l) => l.platforms.includes(platform));
+  if (!lane) throw new Error(`No sweep lane for platform ${platform}`);
+  const floor = lane.floors?.[platform];
+  return {
+    concurrency: Math.min(
+      policy.concurrency,
+      lane.settings.perHost,
+      floor?.perHost ?? Number.POSITIVE_INFINITY,
+    ),
+    gapMs: Math.max(policy.gapMs, lane.settings.gapMs, floor?.gapMs ?? 0),
+  };
+}
+
+/** The platform that owns a host key; the `x.` fallback maps a pod key (`fa.us2.oraclecloud.com`) to its wildcard. */
+function platformOfHost(host: string) {
+  return Object.values(platforms).find(
+    (p) => hostAllowed(host, p.hosts) || hostAllowed(`x.${host}`, p.hosts),
+  );
+}
+
+/** One limiter for verify/discover: every host is paced as the sweep would pace its platform. */
+export function createVerifyLimiter(): HostLimiter {
+  const paceOfHost = (host: string) => {
+    const platform = platformOfHost(host);
+    if (!platform) throw new Error(`No platform owns host ${host}`);
+    return paceFor(platform.id);
+  };
+  return createHostLimiter({
+    hostKey: podKey,
+    perHostConcurrency: (host) => paceOfHost(host).concurrency,
+    minHostIntervalMs: (host) => paceOfHost(host).gapMs,
+  });
+}
+
 /** Dry run: list, fetch details for a sample, map, and report quality. Writes nothing. */
 export async function verifySource(
   source: SourceConfig,
@@ -71,10 +114,11 @@ export async function verifySource(
 ): Promise<Verification> {
   const platform = platformFor(source);
   const issues: Issue[] = [];
+  const paced = limiter ?? createVerifyLimiter();
   const ctx: CollectContext = {
     http: createHttp({
       allowedHosts: platform.hosts,
-      ...(limiter ? { limiter } : { perHostConcurrency: 4 }),
+      limiter: paced,
       ...(fetchImpl ? { fetch: fetchImpl } : {}),
     }),
     maxPostings: fullList ? Number.MAX_SAFE_INTEGER : sampleSize,

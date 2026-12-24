@@ -40,14 +40,15 @@ struct HeroView: View {
   }
 }
 
-/// The freshness ring: a 92 pt circle segmented by board-age groups, with the oldest age in the centre.
+/// The freshness ring: a 92 pt circle segmented by board-age groups, with the 90th-percentile age in the centre:
+/// 90% of boards were last completed within this age, so a few permanently failing boards cannot turn it red.
 private struct FreshnessRing: View {
   let freshness: Freshness?
   let now: Date
 
   var body: some View {
     let segments = freshness.map { ageRingSegments($0.buckets) } ?? []
-    let oldest = freshness?.oldestAge(now: now).map(Format.shortAge) ?? "—"
+    let oldest = freshness?.p90Age(now: now).map(Format.shortAge) ?? "—"
     let overdue = freshness?.isOverdue(now: now) ?? false
     ZStack {
       Circle().stroke(.quaternary.opacity(0.5), lineWidth: 9)
@@ -65,7 +66,7 @@ private struct FreshnessRing: View {
           .foregroundStyle(overdue ? .orange : .primary)
           .lineLimit(1)
           .minimumScaleFactor(0.7)
-        Text("oldest").font(.caption2).foregroundStyle(.secondary)
+        Text("90% within").font(.caption2).foregroundStyle(.secondary)
       }
       .padding(.horizontal, 14)
     }
@@ -82,13 +83,21 @@ private struct FreshnessRing: View {
       return "No catalogue numbers yet. They appear after the first look at the boards, within a minute of a pass or a check."
     }
     var parts: [String] = []
-    if let age = freshness.oldestAge(now: now) {
-      parts.append("Oldest board last completed \(Format.age(age)) ago.")
+    if let age = freshness.p90Age(now: now) {
+      parts.append("90% of boards completed in the last \(Format.age(age)).")
+    } else if freshness.p90IsRecorded {
+      parts.append("Not yet: fewer than 90% of boards have completed.")
     } else {
       parts.append("No board has completed yet.")
     }
+    if let age = freshness.oldestAge(now: now) {
+      parts.append("Oldest board last completed \(Format.age(age)) ago.")
+    }
     if let median = freshness.medianAge(now: now) {
       parts.append("Half the boards were completed in the last \(Format.age(median)).")
+    }
+    if freshness.failing > 0 {
+      parts.append("\(freshness.failing) boards failed or never completed.")
     }
     let counts = ageBucketCounts(freshness.buckets).filter { $0.count > 0 }
     if !counts.isEmpty {
@@ -105,13 +114,21 @@ private struct FreshnessRing: View {
       return "No catalogue numbers yet. They appear after the first look at the boards, within a minute of a pass or a check."
     }
     var lines: [String] = []
-    if let age = freshness.oldestAge(now: now) {
-      lines.append("Oldest board last completed \(Format.age(age)) ago.")
+    if let age = freshness.p90Age(now: now) {
+      lines.append("90% of boards were last completed in the last \(Format.age(age)).")
+    } else if freshness.p90IsRecorded {
+      lines.append("Not yet: fewer than 90% of boards have completed.")
     } else {
       lines.append("No board has completed yet.")
     }
+    if let age = freshness.oldestAge(now: now) {
+      lines.append("Oldest board: \(Format.age(age)) ago.")
+    }
     if let median = freshness.medianAge(now: now) {
       lines.append("Median age: \(Format.age(median)).")
+    }
+    if freshness.failing > 0 {
+      lines.append("\(freshness.failing) boards failed or never completed.")
     }
     let counts = ageBucketCounts(freshness.buckets).filter { $0.count > 0 }
     if !counts.isEmpty {

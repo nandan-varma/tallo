@@ -54,9 +54,9 @@ Tracking issue: nandan-varma/tallo "Candidate collectors from EveryRole" (checkl
   `postedTs`/`creationTs` are index stamps, not posting dates. Its detail calls tripped an AWS challenge when dense
   and parallel (paced 300 ms, two at a time).
 - Conflict to settle first: `docs/platforms.md` (breezy row) records tenants answering 403 "Not authorized for PCSX".
-  Tallo's `eightfold` factory reads `/careers/sitemap.xml`, so a tenant that publishes that sitemap is a config
-  addition to the factory in `packages/platforms/src/eightfold/index.ts`, not a new adapter. Probe each tenant with
-  one request before deciding.
+  Tallo's `eightfold` factory pages `/api/pcsx/search` 10 rows a request, so a tenant that serves that JSON API is a
+  config addition to the factory in `packages/platforms/src/eightfold/index.ts`, not a new adapter. Probe each
+  tenant with one request before deciding.
 
 ### Siemens (2,003) and TSMC (784): Avature portals
 - Siemens: `GET https://jobs.siemens.com/en_US/externaljobs/SearchJobs?listFilterMode=1&folderRecordsPerPage=6&

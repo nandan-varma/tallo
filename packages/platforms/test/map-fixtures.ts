@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import type { Json, JsonObject, RawPosting, SourceConfig } from "@tallo/contracts";
 import { arr, obj } from "@tallo/contracts";
 import {
@@ -29,21 +28,14 @@ export async function fixtureCases(): Promise<FixtureCase[]> {
   };
   const eightfoldCase = async (id: string, domain: string): Promise<FixtureCase> => {
     const detail = obj(fixture(`${id}-detail`)).data;
-    const sitemapPath = new URL(`./fixtures/${id}-sitemap.xml`, import.meta.url);
-    let postingId: string | undefined;
-    try {
-      const sitemap = readFileSync(sitemapPath, "utf8");
-      postingId = /\/careers\/job\/(\d{1,20})/.exec(sitemap)?.[1];
-    } catch {
-      // Microsoft and Starbucks fixtures are detail/list rows rather than a sitemap recording.
-    }
-    const resolvedId = postingId ?? String(obj(detail).id ?? "1");
+    const row = obj(arr(obj(obj(fixture(`${id}-list`)).data).positions)[0]);
+    const resolvedId = String(obj(detail).id ?? row.id ?? "1");
     return {
       platform: id,
       source: source(id, domain),
       posting: {
         id: resolvedId,
-        listing: { id: resolvedId, lastmod: "2026-11-05T03:27:32Z" },
+        listing: { ...row, id: resolvedId },
         detail,
       },
     };

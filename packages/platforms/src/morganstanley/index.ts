@@ -6,4 +6,6 @@ export const morganstanley = eightfold({
   name: "Morgan Stanley",
   host: "morganstanley.eightfold.ai",
   domain: "morganstanley.com",
+  // Relevance order pages stably; timestamp ties (day-resolution postedTs) shuffle ids between pages.
+  sort: "relevance",
 });

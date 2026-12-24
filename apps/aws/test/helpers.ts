@@ -147,7 +147,13 @@ export class FakeIngest implements Ingest {
         runId: run.runId,
         sourceId: run.source.id,
         status: "running",
-        result: { status: "partial", closureApplied: false, closed: 0, reopened: 0 },
+        result: {
+          status: "partial",
+          closureApplied: false,
+          closed: 0,
+          reopened: 0,
+          applied: false,
+        },
       });
     }
     return { validator: null };
@@ -216,6 +222,7 @@ export class FakeIngest implements Ingest {
       closureApplied: body.listingComplete && !body.notModified,
       closed: 1,
       reopened: 0,
+      applied: true,
     };
     run.status = status;
     run.result = result;
