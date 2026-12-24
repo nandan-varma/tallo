@@ -32,7 +32,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 ---
 
 <Base
-  title={spec ? "Search results · Tallo" : "Tallo · Search jobs from employer career boards"}
+  title={
+    spec
+      ? "Search results · Tallo"
+      : "Tallo · Search jobs from employer career boards"
+  }
   description="Search open jobs collected straight from employer career boards. Filter by title, company, location and remote work, then apply on the employer's own page."
   indexable={!spec}
 >

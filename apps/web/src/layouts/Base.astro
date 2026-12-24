@@ -26,7 +26,11 @@ const structuredData = {
   applicationCategory: "BusinessApplication",
   operatingSystem: "Web",
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-  author: { "@type": "Person", name: "Nandan Varma", url: "https://www.nandan.fyi" },
+  author: {
+    "@type": "Person",
+    name: "Nandan Varma",
+    url: "https://www.nandan.fyi",
+  },
 };
 ---
 
@@ -48,15 +52,17 @@ const structuredData = {
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
-    {
-      indexable && (
-        <>
-          <meta property="og:url" content={canonical} />
-          <meta name="twitter:card" content="summary" />
-          <script type="application/ld+json" is:inline set:html={JSON.stringify(structuredData)} />
-        </>
-      )
-    }
+    {indexable && (
+      <>
+        <meta property="og:url" content={canonical} />
+        <meta name="twitter:card" content="summary" />
+        <script
+          type="application/ld+json"
+          is:inline
+          set:html={JSON.stringify(structuredData)}
+        />
+      </>
+    )}
     <title>{title}</title>
     <script is:inline>
       (() => {
