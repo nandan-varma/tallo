@@ -99,9 +99,18 @@ function payInterval(range: unknown): PayInterval {
   );
 }
 
+/** Duplicate ids/markers, internal ids and UI embed slots. */
+export const IGNORED_FIELDS = [
+  "listing.id",
+  "listing.lastmod",
+  "detail.job.sys_id",
+  "detail.job.fco",
+  "detail.job.video_embed",
+] as const;
+
 export const bestbuy: Platform = {
   id: "bestbuy",
-  version: 2,
+  version: 3,
   hosts: HOSTS,
   validate(source) {
     if (source.key !== HOST) throw new Error(`Best Buy source key must be ${HOST}: ${source.key}`);
@@ -138,25 +147,31 @@ export const bestbuy: Platform = {
     ];
     const min = Number(job("pay_min"));
     const max = Number(job("pay_max"));
+    const payCurrency = stated(job("pay_currency"));
+    const payRange = job("pay_range");
     const compensation: Money[] =
       min > 0 || max > 0
         ? [
             {
               ...(min > 0 ? { min } : {}),
               ...(max > 0 ? { max } : {}),
-              currency: stated(job("pay_currency")),
+              currency: payCurrency,
               // The source states the interval only inside its range label ("$16 - $20.8 /hr").
-              interval: payInterval(job("pay_range")),
+              interval: payInterval(payRange),
               component: "base" as const,
             },
           ]
         : [];
+    const benefits = stated(job("benefits"));
     return {
       postingId,
       title: str(job("title")) ?? "",
       url: str(row("url")) ?? pageUrl(postingId),
       applyUrl: stated(job("job_link")),
-      description: describe(job("job_description_dv")),
+      description: describe(
+        job("job_description_dv"),
+        benefits ? `<h3>Benefits</h3>${benefits}` : undefined,
+      ),
       locations: locations([
         {
           text: [address, city, state, country].filter(Boolean).join(", "),

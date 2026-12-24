@@ -1,5 +1,5 @@
 import { prepareJob } from "@tallo/catalog";
-import type { CollectContext, HttpResponse } from "@tallo/contracts";
+import type { CollectContext, HttpResponse, Json } from "@tallo/contracts";
 import { jobFactsSchema } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
 import { google, SchemaError } from "../src/index.ts";
@@ -80,10 +80,41 @@ describe("google", () => {
     });
     expect(job.description).toContain("YouTube Live discovery");
     expect(job.description).toContain("Minimum qualifications");
-    expect(job.extras).toMatchObject({ company: "YouTube" });
+    expect(job.extras).toMatchObject({
+      company: "YouTube",
+      locationAddresses: ["Mountain View, CA, USA"],
+    });
     expect(job.extras).not.toHaveProperty("targetLevel");
     expect(job.compensation).toEqual([]);
     expect(job.experience).toEqual([]);
+  });
+
+  it("keeps location addresses/postal codes and reads the structured note slots", async () => {
+    const { ctx } = pages({
+      1: textFixture("google-list-1.html"),
+      2: textFixture("google-list-2.html"),
+    });
+    const { items } = await drain(google.list(src, ctx));
+    const row = [...(items[0]!.listing as Json[])];
+    row[9] = [
+      [
+        "Mountain View, CA, USA",
+        ["100 Bay Vw Dr, Mountain View, CA 94043, USA"],
+        "Mountain View",
+        "94043",
+        "CA",
+        "US",
+      ],
+    ];
+    row[15] = [null, "Work authorization note."];
+    row[18] = [null, "<p>Preferred location note.</p>"];
+    const job = google.map({ id: String(row[0]), listing: row }, src);
+    expect(job.description).toContain("Work authorization note.");
+    expect(job.description).toContain("Preferred location note.");
+    expect(job.extras).toMatchObject({
+      locationAddresses: ["100 Bay Vw Dr, Mountain View, CA 94043, USA"],
+      locationPostalCodes: ["94043"],
+    });
   });
 
   it("prepares a valid job fact row", async () => {

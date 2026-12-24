@@ -91,7 +91,15 @@ describe("apple", () => {
     // The pay range is prose in a footer; it is not parsed into a typed band.
     expect(job.compensation).toEqual([]);
     expect(job.experience).toEqual([]);
-    expect(job.extras).toMatchObject({ teams: ["Hardware"], type: "REQ", homeOffice: false });
+    expect(job.extras).toMatchObject({
+      teams: ["Hardware"],
+      type: "REQ",
+      homeOffice: false,
+      questionCategories: ["roleSpecificQuestion"],
+      locationMetros: ["San Francisco Bay Area"],
+      locationPostalCodes: ["95014"],
+      locationRegions: ["West"],
+    });
   });
 
   it("keeps a search row's weekly hours when the detail does not state them", () => {

@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "jobs": [
     {
       "postingId": "78511373281043142",
@@ -20,7 +20,8 @@
       "experience": [],
       "extras": {
         "company": "YouTube",
-        "locale": "en-US"
+        "locale": "en-US",
+        "locationAddresses": ["Mountain View, CA, USA"]
       }
     }
   ]

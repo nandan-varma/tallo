@@ -1,0 +1,191 @@
+{
+  "jobDetails": {
+    "positionAvailable": 0,
+    "active": false,
+    "brand": "Sam's Club",
+    "populationType": "SAMS_EXT_FIELD_US",
+    "countryCode": null,
+    "jobId": "R-1075582",
+    "jobPostingId": "JOB_POSTING-3-5435149",
+    "jobPostingTitle": "Power Equipment Operator",
+    "title": "Power Equipment Operator",
+    "source": "WD",
+    "description": "Manage freight flow by moving, scanning, and handling freight manually and/or with power equipment. \n<br />Maintain merchandise supply by replenishing pallets of merchandise onto/from racks or docks using warehouse systems or through verbal<br />instructions. \n<br />Provide basic maintenance to equipment (e.g., clean, inspect). \n<br />Ensure freight quality by processing stray and damaged cases; inspecting pallets, shrink wrap, and freight for damage; cutting shrink wrap as needed;<br />and maintaining records, logs, and forms. \n<br />Organize warehouse by using power equipment to remove pallets from pallet returns (e.g., pallet storage, trailers); up-stacking/down-stacking empty<br />pallets; and up-stacking/down-stacking freight. \n<br />Live our Values<br />Culture Champion<br /> Models the Walmart values to foster our culture; holds oneself accountable; and supports Walmarts commitment to communities, social justice, corporate social responsibility, and sustainability; maintains and promotes the highest standards of integrity, ethics and compliance.<br />Servant Leadership<br /> Is consistently humble, self-aware, honest, and transparent. \n \nEmbrace Change<br />Curiosity &amp; Courage<br /> Demonstrates curiosity and a growth mindset; supports innovation and intelligent risk-taking; and exhibits resilience in the face of setbacks.<br />Digital Transformation &amp; Change<br /> Implements and supports continuous improvements and willingly embraces new digital tools and ways",
+    "descriptionSummary": null,
+    "additionalDescription": null,
+    "jobPostingDescription": "<h2><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span><span class=\"emphasis-3\">Position Summary...</span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></span></h2><p style=\"text-align:inherit\"></p><p style=\"text-align:inherit\"></p><h2><span class=\"emphasis\"><b><b><b>Are you currently a Walmart associate?</b></b></b></span></h2><p style=\"text-align:left\">Please login to your Workday account and use the Find Jobs report to apply for this job.</p><ul><li><p style=\"text-align:left\"><a href=\"http://wd5.myworkday.com/walmart/d/task/1422$8072.htmld\" target=\"_blank\"><b>Find Jobs</b></a></p></li></ul><h2><span class=\"emphasis-3\"><b><b><b>Schedules..</b>.</b></b></span></h2><p style=\"text-align:inherit\"></p>Weekday Day: 0500-1500 MO TU WE TH 0L<p style=\"text-align:inherit\"></p><p style=\"text-align:inherit\"></p>Weekday Evening/Overnight: 1500-0100 MO TU WE TH 0L<p style=\"text-align:inherit\"></p><p style=\"text-align:inherit\"></p>Weekend Day: 0500-1700 SA SU FR 0L<p style=\"text-align:inherit\"></p><p style=\"text-align:inherit\"></p>Weekend Evening/Overnight: 1700-0500 SA SU FR 0L<p",
+    "minimumQualification": null,
+    "preferredQualification": null,
+    "sc": null,
+    "jobSelectionId": 0,
+    "payFrequency": "Hourly",
+    "profileMapping": {
+      "Supply Chain and Transportation": {
+        "Drivers": [
+          "NA"
+        ]
+      }
+    },
+    "createdAt": "2025-09-04T03:00:35.352+00:00",
+    "effectiveDate": "2026-04-14T07:00:00.000+00:00",
+    "jobPostingStartDate": "2026-12-17T00:00:00.000+00:00",
+    "jobPostingSiteId": {
+      "id": "WalmartExternal",
+      "value": "Walmart External Careers"
+    },
+    "recruitingStartDate": "2022-05-08T00:00:00.000+00:00",
+    "jobProfile": {
+      "id": "US-100009040",
+      "value": "(USA) Sam's Lift Driver"
+    },
+    "requisitionStatus": {
+      "id": "OPEN",
+      "value": "Open"
+    },
+    "positionWorkerType": {
+      "id": "Regular_Permanent",
+      "value": "Regular/Permanent"
+    },
+    "employmentTypes": [
+      {
+        "id": "Full time",
+        "value": "Full time"
+      }
+    ],
+    "jobType": {
+      "id": "Regular_Permanent",
+      "value": "Regular/Permanent"
+    },
+    "shifts": null,
+    "teamingShifts": null,
+    "cpShifts": null,
+    "workShift": null,
+    "businessSegment": {
+      "id": "Business_Segment_Logistics",
+      "value": "Supply Chain"
+    },
+    "organizationData": {
+      "company": {
+        "wid": "e83ebdbd2a0a0149da15cb694ae9bf00",
+        "value": "A193",
+        "description": {
+          "101": "Sam's East, Inc.",
+          "102": "Sam's East, Inc.",
+          "103": "Sam's East, Inc.",
+          "104": "Sam's East, Inc.",
+          "105": "Sam's East, Inc.",
+          "106": "Sam's East, Inc.",
+          "107": "Sam's East, Inc.",
+          "108": "Sam's East, Inc.",
+          "109": "Sam's East, Inc.",
+          "110": "Sam's East, Inc.",
+          "111": "Sam's East, Inc.",
+          "112": "Sam's East, Inc.",
+          "113": "Sam's East, Inc."
+        }
+      },
+      "costCenter": {
+        "wid": "e83ebdbd2a0a01842f7f9e0d46e98678",
+        "value": "US06698",
+        "description": {
+          "101": "US06698 06698 SAM'S DC DAYTON TX",
+          "102": "US06698 06698 SAM'S DC DAYTON TX",
+          "103": "US06698 06698 SAM'S DC DAYTON TX",
+          "104": "US06698 06698 SAM'S DC DAYTON TX",
+          "105": "US06698 06698 SAM'S DC DAYTON TX",
+          "106": "US06698 06698 SAM'S DC DAYTON TX",
+          "107": "US06698 06698 SAM'S DC DAYTON TX",
+          "108": "US06698 06698 SAM'S DC DAYTON TX",
+          "109": "US06698 06698 SAM'S DC DAYTON TX",
+          "110": "US06698 06698 SAM'S DC DAYTON TX",
+          "111": "US06698 06698 SAM'S DC DAYTON TX",
+          "112": "US06698 06698 SAM'S DC DAYTON TX",
+          "113": "US06698 06698 SAM'S DC DAYTON TX"
+        }
+      },
+      "customOrganization": [
+        {
+          "wid": "e83ebdbd2a0a01e8f5608fd746e910c2",
+          "value": "Business_Segment_Logistics"
+        },
+        {
+          "wid": "e83ebdbd2a0a01b647e03dd746e90cc1",
+          "value": "US_MD_SAM'S CLUB_18"
+        }
+      ]
+    },
+    "questionnaires": {
+      "internal": {
+        "primary": {
+          "wid": "4ef5619dc8c001ffb8465adb2b06fa15",
+          "value": "QUESTIONNAIRE-3-2435"
+        },
+        "secondary": {
+          "wid": "969daed38cf80108bf62821794910000",
+          "value": "Candidate_Shift_Preference_-_Sam's_Supply_Chain_Hourly"
+        }
+      },
+      "external": {
+        "primary": {
+          "wid": "01c7b289e8311015553139a03a680000",
+          "value": "QUESTIONNAIRE-External_Primary_Application_Questionnaire_-_USA_no_Min_Qual_v5"
+        },
+        "secondary": {
+          "wid": "969daed38cf80108bf62821794910000",
+          "value": "Candidate_Shift_Preference_-_Sam's_Supply_Chain_Hourly"
+        }
+      }
+    },
+    "payRange": [
+      {
+        "location": "DAYTON, Texas",
+        "code": "US-06698",
+        "min": "20.60",
+        "max": "24.10"
+      }
+    ],
+    "assessmentId": "RECRUITING_ASSESSMENT_TEST_MODERNHIRE_Freight_Handling",
+    "payPlanData": {
+      "amount": 21.2,
+      "compensationPlanId": {
+        "wid": "3110e91abc930115f27e101dbde70ba2",
+        "value": "Hourly_Plan"
+      },
+      "currencyReference": {
+        "currencyId": "USD",
+        "currencyNumericCode": 840
+      },
+      "frequency": {
+        "wid": "b181d8271e3601ab1104cb68eee45100",
+        "value": "Hourly"
+      }
+    },
+    "additionalLocations": null,
+    "primaryLocation": {
+      "id": "US-06698",
+      "locationId": "US-06698",
+      "storeNumber": "6698",
+      "locationName": "SAM'S DC DAYTON TX",
+      "city": "DAYTON",
+      "county": "LIBERTY",
+      "state": null,
+      "stateCode": "TX",
+      "country": "United States",
+      "countryCode": "US",
+      "latitude": 30.098696,
+      "longitude": -94.927032,
+      "address": "451 FM 686",
+      "postalCode": "77535-6378",
+      "banner": {
+        "code": "N9",
+        "description": "Regional"
+      },
+      "storeType": {
+        "code": "100019",
+        "description": "Wholesale - Warehouse/DC"
+      }
+    },
+    "workgroup": null,
+    "qualJobListings": null
+  }
+}

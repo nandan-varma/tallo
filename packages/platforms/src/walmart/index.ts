@@ -1,6 +1,14 @@
 import type { Json, JsonObject, Money, Platform, RawPosting } from "@tallo/contracts";
 import { arr, isObject, num, obj, str } from "@tallo/contracts";
-import { describe, locations, lookup, PostingGone, SchemaError } from "../kit.ts";
+import {
+  definedOnly,
+  describe,
+  locations,
+  lookup,
+  PostingGone,
+  SchemaError,
+  strings,
+} from "../kit.ts";
 
 /**
  * Walmart careers (careers.walmart.com, covering Walmart, Sam's Club and Walmart Global Tech). The
@@ -14,13 +22,39 @@ const SITEMAP = `${HOST}/sitemap.xml`;
 const JOB_URL = /<loc>https:\/\/careers\.walmart\.com\/us\/en\/jobs\/(R-\d{1,12})<\/loc>/g;
 const NEXT_DATA = /<script id="?__NEXT_DATA__"?[^>]*>(.*?)<\/script>/s;
 
-const stated = (value: unknown): Json | undefined =>
-  value === null || value === undefined || value === "" ? undefined : (value as Json);
-
 const named = (value: unknown): string | undefined => str(obj(value).value);
 
-const nonEmpty = (value: unknown): Json | undefined =>
-  Array.isArray(value) && value.length > 0 ? (value as Json) : undefined;
+/** One source `{id, value}` option, both cells read; undefined when the source states neither. */
+function namedEntry(value: unknown): JsonObject | undefined {
+  const option = obj(value);
+  const id = str(option.id);
+  const label = str(option.value);
+  return id === undefined && label === undefined ? undefined : definedOnly({ id, value: label });
+}
+
+function namedEntries(value: unknown): JsonObject[] | undefined {
+  const entries = arr(value)
+    .map(namedEntry)
+    .filter((entry): entry is JsonObject => entry !== undefined);
+  return entries.length > 0 ? entries : undefined;
+}
+
+/** Distinct strings in a source description map (`{101: "...", 102: "..."}`), in source order. */
+function descriptions(value: unknown): string[] {
+  const seen = new Set<string>();
+  for (const entry of Object.values(obj(value))) {
+    const text = str(entry);
+    if (text) seen.add(text);
+  }
+  return [...seen];
+}
+
+/** Stated qualification prose as a description section, with every stated item. */
+function qualificationSection(heading: string, value: unknown): string | undefined {
+  const items = strings(value);
+  if (items.length === 0) return undefined;
+  return `<h3>${heading}</h3><ul>${items.map((item) => `<li>${item}</li>`).join("")}</ul>`;
+}
 
 /** The Next page's own route for an expired id, not a substring of the HTML. */
 function isNotFoundPage(data: unknown): boolean {
@@ -36,31 +70,130 @@ function isNotFoundPage(data: unknown): boolean {
   );
 }
 
-function pay(details: (key: string) => unknown): Money[] {
+interface PayOf {
+  compensation: Money[];
+  payPlanAmount?: number;
+  compensationPlan?: string;
+}
+
+function payOf(details: (key: string) => unknown): PayOf {
   const plan = obj(details("payPlanData"));
   const currency = str(obj(plan.currencyReference).currencyId);
-  const frequency = named(plan.frequency) ?? str(details("payFrequency"));
+  const planFrequency = named(plan.frequency);
+  const payFrequency = str(details("payFrequency"));
+  const frequency = planFrequency ?? payFrequency;
   const interval =
     frequency === "Hourly" ? "hour" : frequency === "Annual" ? "year" : ("unknown" as const);
+  const planAmount = num(plan.amount);
+  const compensationPlan = str(obj(plan.compensationPlanId).value);
   const out: Money[] = [];
   for (const range of arr(details("payRange")).map(obj)) {
-    const min = num(Number(range.min));
-    const max = num(Number(range.max));
+    const min = num(range.min);
+    const max = num(range.max);
+    const region = str(range.location);
     if (min === undefined && max === undefined) continue;
     out.push({
       ...(min !== undefined ? { min } : {}),
       ...(max !== undefined ? { max } : {}),
       ...(currency ? { currency } : {}),
+      ...(region ? { region } : {}),
       interval,
       component: "base",
     });
   }
-  return out;
+  return {
+    compensation: out,
+    ...(planAmount !== undefined ? { payPlanAmount: planAmount } : {}),
+    ...(compensationPlan ? { compensationPlan } : {}),
+  };
 }
+
+interface PlaceOf {
+  present: boolean;
+  location: {
+    text: string;
+    hints: { city?: string; region?: string; country?: string; countryCode?: string };
+  };
+  details: JsonObject;
+}
+
+function placeOf(value: unknown): PlaceOf {
+  const place = obj(value);
+  const city = str(place.city);
+  const region = str(place.stateCode);
+  const country = str(place.country);
+  const countryCode = str(place.countryCode);
+  const storeNumber = str(place.storeNumber);
+  const name = str(place.locationName);
+  const address = str(place.address);
+  const postalCode = str(place.postalCode);
+  const storeType = str(obj(place.storeType).description);
+  return {
+    present: Boolean(city || region),
+    location: {
+      text: [address ?? name, city, region, postalCode, countryCode].filter(Boolean).join(", "),
+      hints: { city, region, country, countryCode },
+    },
+    details: definedOnly({
+      storeNumber,
+      name: name && name !== address ? name : undefined,
+      storeType,
+    }),
+  };
+}
+
+/** Duplicate ids/labels, internal workflow/location ids, UI flags and store metadata beyond the lean extras. */
+export const IGNORED_FIELDS = [
+  "listing.id",
+  "listing.url",
+  "detail.jobDetails.active",
+  "detail.jobDetails.countryCode",
+  "detail.jobDetails.jobPostingId",
+  "detail.jobDetails.jobSelectionId",
+  "detail.jobDetails.sc",
+  "detail.jobDetails.assessmentId",
+  "detail.jobDetails.questionnaires.*",
+  "detail.jobDetails.jobPostingSiteId.*",
+  "detail.jobDetails.requisitionStatus.id",
+  "detail.jobDetails.jobProfile.id",
+  "detail.jobDetails.businessSegment.id",
+  "detail.jobDetails.positionWorkerType.id",
+  "detail.jobDetails.jobType.id",
+  "detail.jobDetails.source",
+  "detail.jobDetails.employmentTypes[].id",
+  "detail.jobDetails.payRange[].code",
+  "detail.jobDetails.payPlanData.compensationPlanId.wid",
+  "detail.jobDetails.payPlanData.currencyReference.currencyNumericCode",
+  "detail.jobDetails.payPlanData.frequency.wid",
+  "detail.jobDetails.primaryLocation.id",
+  "detail.jobDetails.primaryLocation.locationId",
+  "detail.jobDetails.primaryLocation.county",
+  "detail.jobDetails.primaryLocation.state",
+  "detail.jobDetails.primaryLocation.latitude",
+  "detail.jobDetails.primaryLocation.longitude",
+  "detail.jobDetails.primaryLocation.banner.code",
+  "detail.jobDetails.primaryLocation.banner.description",
+  "detail.jobDetails.primaryLocation.storeType.code",
+  "detail.jobDetails.additionalLocations[].id",
+  "detail.jobDetails.additionalLocations[].locationId",
+  "detail.jobDetails.additionalLocations[].county",
+  "detail.jobDetails.additionalLocations[].state",
+  "detail.jobDetails.additionalLocations[].latitude",
+  "detail.jobDetails.additionalLocations[].longitude",
+  "detail.jobDetails.additionalLocations[].banner.code",
+  "detail.jobDetails.additionalLocations[].banner.description",
+  "detail.jobDetails.additionalLocations[].storeType.code",
+  "detail.jobDetails.workgroup",
+  "detail.jobDetails.qualJobListings",
+  "detail.jobDetails.organizationData.company.wid",
+  "detail.jobDetails.organizationData.costCenter.wid",
+  "detail.jobDetails.organizationData.customOrganization[].wid",
+  "detail.jobDetails.organizationData.customOrganization[].value",
+] as const;
 
 export const walmart: Platform = {
   id: "walmart",
-  version: 3,
+  version: 4,
   hosts: ["careers.walmart.com"],
   validate(source) {
     if (source.key !== "walmart")
@@ -109,49 +242,97 @@ export const walmart: Platform = {
   map({ id: postingId, detail }) {
     const root = lookup(detail);
     const d = lookup(root("jobDetails"));
-    const place = obj(d("primaryLocation"));
-    const places = [place, ...arr(d("additionalLocations")).map(obj)].filter(
-      (p) => str(p.city) || str(p.stateCode),
-    );
+    const primary = placeOf(d("primaryLocation"));
+    const additional = arr(d("additionalLocations")).map(placeOf);
+    const places = [primary, ...additional].filter((entry) => entry.present);
     const extras: JsonObject = {};
     const put = (key: string, value: Json | undefined) => {
       if (value !== undefined) extras[key] = value;
     };
-    put("brand", stated(d("brand")));
-    put("populationType", stated(d("populationType")));
-    put("requisitionStatus", stated(named(d("requisitionStatus"))));
-    put("jobProfile", stated(named(d("jobProfile"))));
-    put("businessSegment", stated(named(d("businessSegment"))));
-    put("workerType", stated(named(d("positionWorkerType"))));
-    put("positionAvailable", stated(d("positionAvailable")));
-    put("minimumQualification", nonEmpty(d("minimumQualification")));
-    put("preferredQualification", nonEmpty(d("preferredQualification")));
-    put("profileMapping", stated(d("profileMapping")));
-    put("storeNumber", stated(place.storeNumber));
-    put("recruitingStartDate", stated(d("recruitingStartDate")));
-    put("createdAt", stated(d("createdAt")));
-    put("shifts", nonEmpty(d("shifts")));
+
+    const status = obj(d("requisitionStatus"));
+    const profile = obj(d("jobProfile"));
+    const segment = obj(d("businessSegment"));
+    const workerType = obj(d("positionWorkerType"));
+    const jobType = obj(d("jobType"));
+    put("brand", str(d("brand")));
+    put("populationType", str(d("populationType")));
+    put("requisitionStatus", str(status.value));
+    put("jobProfile", str(profile.value));
+    put("businessSegment", str(segment.value));
+    const workerTypeValue = str(workerType.value);
+    const jobTypeValue = str(jobType.value);
+    put("workerType", workerTypeValue ?? jobTypeValue);
+    put("positionAvailable", str(d("positionAvailable")) ?? num(d("positionAvailable")));
+
+    const minimumQualification = qualificationSection(
+      "Minimum qualifications",
+      d("minimumQualification"),
+    );
+    const preferredQualification = qualificationSection(
+      "Preferred qualifications",
+      d("preferredQualification"),
+    );
+    put("profileMapping", d("profileMapping") as Json | undefined);
+
+    const organization = obj(d("organizationData"));
+    const company = obj(organization.company);
+    const costCenter = obj(organization.costCenter);
+    const companyNames = descriptions(company.description);
+    const costCenterNames = descriptions(costCenter.description);
+    const companyCode = str(company.value);
+    const costCenterCode = str(costCenter.value);
+    const organizationExtras = definedOnly({
+      companyCode: companyNames.length === 0 ? companyCode : undefined,
+      companyName: companyNames.length === 1 ? (companyNames[0] as string) : undefined,
+      companyNames: companyNames.length > 1 ? companyNames : undefined,
+      costCenter: costCenterNames.length === 0 ? costCenterCode : undefined,
+      costCenterName: costCenterNames.length === 1 ? (costCenterNames[0] as string) : undefined,
+      costCenterNames: costCenterNames.length > 1 ? costCenterNames : undefined,
+    });
+    if (Object.keys(organizationExtras).length > 0) extras.organization = organizationExtras;
+
+    put("recruitingStartDate", str(d("recruitingStartDate")));
+    put("createdAt", str(d("createdAt")));
+    put("shifts", namedEntries(d("shifts")));
+    put("teamingShifts", namedEntries(d("teamingShifts")));
+    put("cpShifts", namedEntries(d("cpShifts")));
+    put("workShift", namedEntry(d("workShift")));
+    const locationDetails = places
+      .map((entry) => entry.details)
+      .filter((entry) => Object.keys(entry).length > 0);
+    if (locationDetails.length > 0) extras.locationDetails = locationDetails;
+
+    const pays = payOf(d);
+    put("payPlanAmount", pays.payPlanAmount);
+    put("compensationPlan", pays.compensationPlan);
+
+    const jobPostingTitle = str(d("jobPostingTitle"));
+    const title = str(d("title"));
+    const jobPostingDescription = d("jobPostingDescription");
+    const description = d("description");
+    const descriptionSummary = d("descriptionSummary");
+    const additionalDescription = d("additionalDescription");
+    const employmentType = str(obj(arr(d("employmentTypes")).map(obj)[0]).value);
     const url = `${HOST}/us/en/jobs/${postingId}`;
     return {
       postingId,
-      title: str(d("jobPostingTitle")) ?? str(d("title")) ?? "",
+      title: jobPostingTitle ?? title ?? "",
       url,
       applyUrl: url,
-      description: describe(d("description") ?? d("jobPostingDescription")),
-      locations: locations(
-        places.map((p) => {
-          const [city, region, country] = [str(p.city), str(p.stateCode), str(p.countryCode)];
-          return {
-            text: [city, region, country].filter(Boolean).join(", "),
-            hints: { city, region, country },
-          };
-        }),
+      description: describe(
+        description ?? jobPostingDescription,
+        descriptionSummary,
+        additionalDescription,
+        minimumQualification,
+        preferredQualification,
       ),
-      employmentType: str(obj(arr(d("employmentTypes")).map(obj)[0]).value),
+      locations: locations(places.map((entry) => entry.location)),
+      employmentType,
       requisitionId: str(d("jobId")),
       postedAt: str(d("jobPostingStartDate")),
       updatedAt: str(d("effectiveDate")),
-      compensation: pay(d),
+      compensation: pays.compensation,
       experience: [],
       extras,
     };

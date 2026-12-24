@@ -3,6 +3,8 @@ import type { CollectContext, HttpInit, Json } from "@tallo/contracts";
 import { arr, jobFactsSchema, obj } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
 import { platformFor, SchemaError, tiktok } from "../src/index.ts";
+import { IGNORED_FIELDS } from "../src/tiktok/index.ts";
+import { uncoveredFields } from "./field-coverage.ts";
 import { drain, fakeCtx, fixture, source } from "./helpers.ts";
 
 const src = source("tiktok", "tiktok");
@@ -174,6 +176,89 @@ describe("tiktok", () => {
     });
     const prepared = await prepareJob(job, src, "a".repeat(64));
     expect(jobFactsSchema.safeParse(prepared.facts).success).toBe(true);
+  });
+
+  it("maps populated job_post_info pay and structured requirement fields", () => {
+    const listing = {
+      ...obj(rows()[0]),
+      job_post_info: {
+        min_salary: 1000,
+        max_salary: 2000,
+        currency: "USD",
+        required_degree: "bachelor",
+        experience: "3+ years",
+        sequence: 1,
+        min_level: 2,
+        max_level: 4,
+        highlight_list: ["fast growth"],
+        job_post_object_value_list: [{ name: "shift", value: "day" }],
+        expiry_time: "2027-01-31",
+      },
+      tag_list: ["engineering"],
+      vacancies: 3,
+      department_info: { name: "Commerce ops" },
+      process_type: "A",
+      channel_online_status: 1,
+    };
+    const job = tiktok.map({ id: "7721999557722736949", listing }, src);
+    expect(job.compensation).toEqual([
+      { min: 1000, max: 2000, currency: "USD", interval: "unknown", component: "unknown" },
+    ]);
+    expect(job.extras).toMatchObject({
+      departmentParent: "Operations",
+      jobSubject: "Project Intern",
+      employmentTypeCode: "202",
+      requiredDegree: "bachelor",
+      experience: "3+ years",
+      sequence: 1,
+      minLevel: 2,
+      maxLevel: 4,
+      expiryTime: "2027-01-31",
+      highlights: ["fast growth"],
+      jobPostValues: [{ name: "shift", value: "day" }],
+      vacancies: 3,
+      tags: ["engineering"],
+      processType: "A",
+      channelOnlineStatus: 1,
+      departmentInfo: { name: "Commerce ops" },
+    });
+  });
+
+  it("only stores allowlisted structured keys and leaves unknown keys unread", () => {
+    const base = obj(rows()[0]);
+    const listing = {
+      ...base,
+      tag_list: [{ name: "tagged", recruiter: "recruiter@example.com" }],
+      department_info: { name: "Commerce ops", contact: "secret" },
+      job_post_info: {
+        ...obj(base.job_post_info),
+        highlight_list: ["fast", { name: "named", contact: "secret" }],
+        job_post_object_value_list: [{ name: "shift", value: "day", contact: "secret" }],
+      },
+    };
+    const job = tiktok.map({ id: "7721999557722736949", listing }, src);
+    expect(job.extras).toMatchObject({
+      tags: ["tagged"],
+      departmentInfo: { name: "Commerce ops" },
+      highlights: ["fast", "named"],
+      jobPostValues: [{ name: "shift", value: "day" }],
+    });
+    expect(job.extras).not.toHaveProperty("recruiter");
+    expect(job.extras).not.toHaveProperty("contact");
+    const unread = uncoveredFields(
+      tiktok,
+      src,
+      { id: "7721999557722736949", listing },
+      IGNORED_FIELDS,
+    );
+    expect(unread).toEqual(
+      expect.arrayContaining([
+        "listing.tag_list[].recruiter",
+        "listing.department_info.contact",
+        "listing.job_post_info.highlight_list[].contact",
+        "listing.job_post_info.job_post_object_value_list[].contact",
+      ]),
+    );
   });
 
   it("validates the single fixed source key", () => {

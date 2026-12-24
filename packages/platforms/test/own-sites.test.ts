@@ -114,6 +114,10 @@ describe("ibm", () => {
     expect(job.description.length).toBeGreaterThan(100);
     expect(job.locations[0]).toMatchObject({ primary: true, country: s.field_keyword_05 });
     expect(job.extras.indexedDate).toBe(s.dcdate);
+    expect(job.extras).toMatchObject({
+      cities: ["PUNE", "CHENNAI", "Bangalore"],
+      countries: ["in"],
+    });
     const prepared = await prepareJob(job, src, sha);
     expect(jobFactsSchema.safeParse(prepared.facts).success).toBe(true);
   });
@@ -224,6 +228,28 @@ describe("goldman", () => {
     expect(job.department).toBe(obj(listing).division);
     expect(job.requisitionId).toBe("187295");
     expect(job.locations[0]).toMatchObject({ primary: true, countryCode: "US" });
+    expect(job.extras.corporateRegions).toEqual(["Americas"]);
+    const located = goldman.map(
+      {
+        id: "2",
+        listing: {
+          jobTitle: "x",
+          locations: [
+            {
+              city: "New York",
+              state: "NY",
+              country: "United States",
+              corporateRegion: "Americas",
+              latitude: 40.7128,
+              longitude: -74.006,
+              primary: true,
+            },
+          ],
+        },
+      },
+      src,
+    );
+    expect(located.extras.locationCoordinates).toEqual([{ latitude: 40.7128, longitude: -74.006 }]);
     const withPay = goldman.map(
       {
         id: "1",

@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "jobs": [
     {
       "postingId": "200696388-0836",
@@ -29,7 +29,11 @@
         "standardWeeklyHours": 40,
         "homeOffice": false,
         "type": "REQ",
-        "postingDate": "Nov 21, 2026"
+        "postingDate": "Nov 21, 2026",
+        "questionCategories": ["roleSpecificQuestion"],
+        "locationMetros": ["San Francisco Bay Area"],
+        "locationPostalCodes": ["95014"],
+        "locationRegions": ["West"]
       }
     }
   ]

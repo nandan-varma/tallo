@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "jobs": [
     {
       "postingId": "P25-394285-1",
@@ -24,7 +24,9 @@
       "experience": [],
       "extras": {
         "organization": "Federal Express Corporation",
-        "directApply": true
+        "directApply": true,
+        "locationStreetAddresses": ["5501 Providence Hill Dr"],
+        "locationPostalCodes": ["64507"]
       }
     }
   ]

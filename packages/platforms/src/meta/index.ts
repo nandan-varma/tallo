@@ -230,12 +230,20 @@ function htmlOf(value: unknown): string {
 }
 
 function bulletList(label: string, value: unknown): string {
-  const items = arr(value)
-    .map((entry) => str(obj(entry).item))
-    .filter((item): item is string => item !== undefined);
+  const items = arr(value).flatMap((entry) => {
+    const row = obj(entry);
+    const item = str(row.item) ?? str(entry);
+    const subItems = arr(row.sub_items)
+      .map((sub) => str(obj(sub).item) ?? str(sub))
+      .filter((sub): sub is string => sub !== undefined);
+    return item ? [item, ...subItems] : subItems;
+  });
   if (items.length === 0) return "";
   return `<h3>${label}</h3><ul>${items.map((item) => `<li>${item}</li>`).join("")}</ul>`;
 }
+
+const bool = (value: unknown): boolean | undefined =>
+  typeof value === "boolean" ? value : undefined;
 
 /**
  * Base pay from the structured `public_compensation` rows. The source states the amounts as display text
@@ -271,9 +279,34 @@ function joinCapped(values: string[], max = 200): string | undefined {
   return out || undefined;
 }
 
+/** JSON-LD schema/branding fields, duplicate ids and UI-only copy/flags. */
+export const IGNORED_FIELDS = [
+  "listing.id",
+  "detail.jobPosting.@context",
+  "detail.jobPosting.@type",
+  "detail.jobPosting.hiringOrganization.@type",
+  "detail.jobPosting.hiringOrganization.sameAs",
+  "detail.jobPosting.hiringOrganization.logo",
+  "detail.jobPosting.identifier.@type",
+  "detail.jobPosting.identifier.name",
+  "detail.jobPosting.jobLocation[].@type",
+  "detail.jobPosting.jobLocation[].address.@type",
+  "detail.jobPosting.applicantLocationRequirements[].@type",
+  "detail.jobDetails.id",
+  "detail.jobDetails.apply_for_this_job_section.*",
+  "detail.jobDetails.boiler_plate_intro",
+  "detail.jobDetails.california_disclaimer",
+  "detail.jobDetails.intl_disclaimer",
+  "detail.jobDetails.equal_opportunity_message",
+  "detail.jobDetails.accommodations_message",
+  "detail.jobDetails.ownership_information",
+  "detail.jobDetails.public_compensation[].error_apology_note",
+  "detail.jobDetails.show_partial_public_comp_disclaimer",
+] as const;
+
 export const meta: Platform = {
   id: "meta",
-  version: 2,
+  version: 3,
   hosts: ["www.metacareers.com"],
 
   validate(source) {
@@ -388,8 +421,9 @@ export const meta: Platform = {
       const city = str(address.addressLocality);
       const region = str(address.addressRegion);
       const country = str(address.addressCountry);
+      const name = str(place.name);
       const text =
-        str(place.name) ??
+        name ??
         [city, region, country].filter((part): part is string => part !== undefined).join(", ");
       if (!text) continue;
       const hints: Partial<JobLocation> = {};
@@ -399,15 +433,27 @@ export const meta: Platform = {
       placeEntries.push({ text, hints });
     }
     // The listing is the same place data as the page's own "locations" field, without structure.
+    const detailLocations = strings(details.locations);
     const placeList =
       placeEntries.length > 0
         ? locations(placeEntries)
-        : locations(listingLocations.map((text) => ({ text })));
+        : locations(
+            (listingLocations.length > 0 ? listingLocations : detailLocations).map((text) => ({
+              text,
+            })),
+          );
 
     const publicCompensation = arr(details.public_compensation).map(obj);
     const flags = publicCompensation.find(
       (entry) => typeof entry.has_bonus === "boolean" || typeof entry.has_equity === "boolean",
     );
+    const compensationDisclaimers = [
+      ...new Set(
+        publicCompensation
+          .map((entry) => htmlOf(entry.compensation_disclaimer))
+          .filter((text) => text.length > 0),
+      ),
+    ];
     const extras: JsonObject = {
       teams: strings(row.teams),
       subTeams: strings(row.sub_teams),
@@ -418,20 +464,38 @@ export const meta: Platform = {
     if (jobLocationType) extras.jobLocationType = jobLocationType;
     if (typeof flags?.has_bonus === "boolean") extras.hasBonus = flags.has_bonus;
     if (typeof flags?.has_equity === "boolean") extras.hasEquity = flags.has_equity;
+    const organization = str(obj(ld.hiringOrganization).name);
+    if (organization) extras.organization = organization;
+    const directApply = bool(ld.directApply);
+    if (directApply !== undefined) extras.directApply = directApply;
 
     const url = `${ORIGIN}/profile/job_details/${postingId}/`;
+    const detailDescription = htmlOf(details.description);
+    const ldDescription = str(ld.description);
+    const detailResponsibilities = bulletList("Responsibilities", details.responsibilities);
+    const ldResponsibilities = str(ld.responsibilities);
+    const detailMinimum = bulletList("Minimum qualifications", details.minimum_qualifications);
+    const detailPreferred = bulletList(
+      "Preferred qualifications",
+      details.preferred_qualifications,
+    );
+    const ldQualifications = str(ld.qualifications);
+    const detailsTitle = str(details.title);
+    const ldTitle = str(ld.title);
     const description = [
-      htmlOf(details.description) || str(ld.description) || "",
-      bulletList("Responsibilities", details.responsibilities),
-      bulletList("Minimum qualifications", details.minimum_qualifications),
-      bulletList("Preferred qualifications", details.preferred_qualifications),
+      detailDescription || ldDescription || "",
+      detailResponsibilities || ldResponsibilities,
+      detailMinimum,
+      detailPreferred,
+      detailMinimum || detailPreferred ? "" : ldQualifications,
+      ...compensationDisclaimers,
     ]
       .filter(Boolean)
       .join("\n");
 
     return {
       postingId,
-      title: str(ld.title) ?? listingTitle ?? "",
+      title: ldTitle ?? detailsTitle ?? listingTitle ?? "",
       url,
       applyUrl: url,
       description: describe(description),

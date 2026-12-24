@@ -1,6 +1,6 @@
 import type { Json, JsonObject, Platform, RawPosting } from "@tallo/contracts";
 import { arr, at, num, str } from "@tallo/contracts";
-import { describe, locations, SchemaError } from "../kit.ts";
+import { describe, locations, SchemaError, strings } from "../kit.ts";
 
 /**
  * Google Careers' public results page server-renders each page of postings into an
@@ -53,19 +53,44 @@ function ds1(html: string): Json {
 /** A Google place is `[display, [addresses], city, postal, region, countryCode]`. */
 function place(entry: Json) {
   const text = str(at(entry, 0));
+  const addresses = strings(at(entry, 1));
+  const city = str(at(entry, 2));
+  const postalCode = str(at(entry, 3));
+  const region = str(at(entry, 4));
+  const countryCode = str(at(entry, 5));
   return {
     text,
-    hints: {
-      city: str(at(entry, 2)),
-      region: str(at(entry, 4)),
-      countryCode: str(at(entry, 5)),
-    },
+    addresses,
+    postalCode,
+    hints: { city, region, countryCode },
   };
 }
 
+/** One `[label?, html?]` content slot; both cells are read, empty cells add nothing. */
+const slot = (field: (index: number) => Json | undefined, index: number): string =>
+  [str(at(field(index), 0)), str(at(field(index), 1))].filter(Boolean).join("\n");
+
+const unique = (values: (string | undefined)[]): string[] => [
+  ...new Set(values.filter((value): value is string => value !== undefined)),
+];
+
+/** Positional slots deliberately not stored: internal ids, unexplained numerics and unlabeled timestamps. */
+export const IGNORED_FIELDS = [
+  "listing[5]",
+  "listing[6]",
+  "listing[11][*]",
+  "listing[12][*]",
+  "listing[13][*]",
+  "listing[14][*]",
+  "listing[16]",
+  "listing[17]",
+  "listing[19][*]",
+  "listing[20]",
+] as const;
+
 export const google: Platform = {
   id: "google",
-  version: 3,
+  version: 4,
   hosts: ["www.google.com"],
 
   validate(source) {
@@ -130,21 +155,34 @@ export const google: Platform = {
 
   map({ id, listing }) {
     const field = (index: number) => at(listing, index);
+    const rowId = str(field(0));
     const company = str(field(7));
+    const locale = str(field(8));
+    const places = arr(field(9)).map(place);
+    const locationAddresses = unique(places.flatMap((entry) => entry.addresses));
+    const locationPostalCodes = unique(places.map((entry) => entry.postalCode));
     // The row's own application link (a Google sign-in that carries the job); anything else is not linked.
     const applyUrl = str(field(2));
     return {
-      postingId: id,
+      postingId: rowId ?? id,
       title: str(field(1)) ?? "",
       url: `${BASE}${encodeURIComponent(id)}`,
       ...(applyUrl?.startsWith("https://www.google.com/") ? { applyUrl } : {}),
-      description: describe(at(field(10), 1), at(field(3), 1), at(field(4), 1)),
-      locations: locations(arr(field(9)).map(place)),
+      description: describe(
+        slot(field, 10),
+        slot(field, 3),
+        slot(field, 4),
+        slot(field, 15),
+        slot(field, 18),
+      ),
+      locations: locations(places),
       compensation: [],
       experience: [],
       extras: {
         ...(company ? { company } : {}),
-        ...(str(field(8)) ? { locale: str(field(8)) } : {}),
+        ...(locale ? { locale } : {}),
+        ...(locationAddresses.length > 0 ? { locationAddresses } : {}),
+        ...(locationPostalCodes.length > 0 ? { locationPostalCodes } : {}),
       } satisfies JsonObject,
     };
   },

@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "jobs": [
     {
       "postingId": "2486789151677735",
@@ -116,7 +116,9 @@
         "applicantCountries": ["United States of America"],
         "jobLocationType": "TELECOMMUTE",
         "hasBonus": true,
-        "hasEquity": true
+        "hasEquity": true,
+        "organization": "Meta",
+        "directApply": true
       }
     }
   ]

@@ -82,7 +82,12 @@ describe("fedex", () => {
       employmentType: "FULL_TIME",
       postedAt: "2026-11-15T21:57:30.788527+00:00",
       compensation: [],
-      extras: { organization: "Federal Express Corporation", directApply: true },
+      extras: {
+        organization: "Federal Express Corporation",
+        directApply: true,
+        locationStreetAddresses: ["5501 Providence Hill Dr"],
+        locationPostalCodes: ["64507"],
+      },
     });
     expect(job.applyUrl).toContain("fedex.paradox.ai");
     expect(job.locations[0]).toMatchObject({ primary: true, text: "St. Joseph, MO, US" });

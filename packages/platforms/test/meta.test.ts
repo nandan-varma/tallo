@@ -1,6 +1,6 @@
 import { prepareJob } from "@tallo/catalog";
 import type { CollectContext, Http, Issue, Json, JsonObject, RawPosting } from "@tallo/contracts";
-import { jobFactsSchema, obj } from "@tallo/contracts";
+import { arr, jobFactsSchema, obj } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
 import { meta, platformFor, SchemaError } from "../src/index.ts";
 import { PostingGone } from "../src/kit.ts";
@@ -288,6 +288,8 @@ describe("meta", () => {
       applicantCountries: ["United States of America"],
       hasBonus: true,
       hasEquity: true,
+      organization: "Meta",
+      directApply: true,
     });
     expect(job.description).toContain("build innovative application experiences");
     expect(job.description).toContain("Responsibilities");
@@ -306,6 +308,30 @@ describe("meta", () => {
     expect(job.locations[0]).toEqual({ text: "Sunnyvale, CA", primary: true });
     expect(job.workMode).toBeUndefined();
     expect(job.compensation).toEqual([]);
+  });
+
+  it("drops site-wide boilerplate and dedupes the compensation disclaimer", async () => {
+    const { ctx } = metaCtx(recorded());
+    const { items } = await drain(meta.list(src, ctx));
+    const detail = await meta.detail?.(src, items[0] as RawPosting, ctx);
+    if (!detail) throw new Error("fixture detail missing");
+    const copy = JSON.parse(JSON.stringify(detail)) as JsonObject;
+    const details = obj(copy.jobDetails);
+    details.boiler_plate_intro = JSON.stringify({ __html: "<p>About Meta boiler plate.</p>" });
+    details.california_disclaimer = JSON.stringify({ __html: "<p>California privacy notice.</p>" });
+    details.equal_opportunity_message = JSON.stringify({
+      __html: "<p>Equal opportunity notice.</p>",
+    });
+    const disclaimer = JSON.stringify({ __html: "<p>Pay depends on location.</p>" });
+    details.public_compensation = [
+      { ...obj(arr(details.public_compensation)[0]), compensation_disclaimer: disclaimer },
+      { ...obj(arr(details.public_compensation)[0]), compensation_disclaimer: disclaimer },
+    ];
+    const job = meta.map({ ...(items[0] as RawPosting), detail: copy }, src);
+    expect(job.description).not.toContain("About Meta boiler plate.");
+    expect(job.description).not.toContain("California privacy notice.");
+    expect(job.description).not.toContain("Equal opportunity notice.");
+    expect(job.description.split("Pay depends on location.").length - 1).toBe(1);
   });
 
   it("treats a job page without its JSON-LD as a closed posting, not a broken board", async () => {

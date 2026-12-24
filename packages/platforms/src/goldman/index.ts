@@ -1,6 +1,6 @@
 import type { Json, JsonObject, Money, Platform, RawPosting } from "@tallo/contracts";
 import { arr, isObject, num, obj, str } from "@tallo/contracts";
-import { describe, locations, lookup, SchemaError } from "../kit.ts";
+import { definedOnly, describe, locations, lookup, SchemaError } from "../kit.ts";
 
 /**
  * Goldman Sachs careers (higher.gs.com). The site is a single-page app over a public GraphQL gateway
@@ -82,22 +82,26 @@ function pay(value: unknown): Money[] {
   const c = obj(value);
   const min = num(c.minSalary);
   const max = num(c.maxSalary);
+  const currency = str(c.currency);
   if (min === undefined && max === undefined) return [];
   // The gateway names no interval for a salary range, so none is assumed.
   return [
     {
       ...(min !== undefined ? { min } : {}),
       ...(max !== undefined ? { max } : {}),
-      ...(str(c.currency) ? { currency: str(c.currency) } : {}),
+      ...(currency ? { currency } : {}),
       interval: "unknown",
       component: "base",
     },
   ];
 }
 
+/** The gateway's refresh timestamp, not a fact about the role. */
+export const IGNORED_FIELDS = ["listing.createdDate"] as const;
+
 export const goldman: Platform = {
   id: "goldman",
-  version: 1,
+  version: 2,
   hosts: ["api-higher.gs.com"],
   validate(source) {
     if (source.key !== "goldmansachs")
@@ -167,17 +171,29 @@ export const goldman: Platform = {
   map({ id: postingId, listing }) {
     const j = lookup(listing);
     const source = obj(j("externalSource"));
-    const places = arr(j("locations")).map(obj);
-    const primaryFirst = [...places].sort(
-      (a, b) => Number(b.primary === true) - Number(a.primary === true),
-    );
+    const jobType = obj(j("jobType"));
+    const places = arr(j("locations"))
+      .map(obj)
+      .map((place) => ({
+        city: str(place.city),
+        state: str(place.state),
+        country: str(place.country),
+        corporateRegion: str(place.corporateRegion),
+        latitude: num(place.latitude),
+        longitude: num(place.longitude),
+        primary: place.primary === true,
+      }));
+    const primaryFirst = [...places].sort((a, b) => Number(b.primary) - Number(a.primary));
     const extras: JsonObject = {};
     const put = (key: string, value: Json | undefined) => {
       if (value !== undefined) extras[key] = value;
     };
     put("corporateTitle", stated(j("corporateTitle")));
     put("shortDescription", stated(j("shortDescription")));
-    put("skills", arr(j("skills")).length > 0 ? arr(j("skills")) : undefined);
+    const skills = arr(j("skills"))
+      .map((entry) => str(entry))
+      .filter((entry): entry is string => entry !== undefined);
+    put("skills", skills.length > 0 ? skills : undefined);
     put("skillset", stated(j("skillset")));
     put("roleId", stated(j("roleId")));
     put("status", stated(j("status")));
@@ -190,7 +206,19 @@ export const goldman: Platform = {
     put("gradDegreeEndDate", stated(j("gradDegreeEndDate")));
     put("startDate", stated(j("startDate")));
     put("endDate", stated(j("endDate")));
-    put("jobTypeCode", stated(obj(j("jobType")).code));
+    put("jobTypeCode", stated(jobType.code));
+    const corporateRegions = [
+      ...new Set(
+        places
+          .map((place) => place.corporateRegion)
+          .filter((region): region is string => region !== undefined),
+      ),
+    ];
+    put("corporateRegions", corporateRegions.length > 0 ? corporateRegions : undefined);
+    const coordinates = places
+      .filter((place) => place.latitude !== undefined || place.longitude !== undefined)
+      .map((place) => definedOnly({ latitude: place.latitude, longitude: place.longitude }));
+    put("locationCoordinates", coordinates.length > 0 ? coordinates : undefined);
     const url = `https://higher.gs.com/roles/${postingId}`;
     return {
       postingId,
@@ -199,17 +227,14 @@ export const goldman: Platform = {
       applyUrl: url,
       description: describe(j("descriptionHtml") ?? j("shortDescription")),
       locations: locations(
-        primaryFirst.map((place) => {
-          const [city, state, country] = [str(place.city), str(place.state), str(place.country)];
-          return {
-            text: [city, state, country].filter(Boolean).join(", "),
-            hints: { city, region: state, country },
-          };
-        }),
+        primaryFirst.map((place) => ({
+          text: [place.city, place.state, place.country].filter(Boolean).join(", "),
+          hints: { city: place.city, region: place.state, country: place.country },
+        })),
       ),
       department: str(j("division")),
       team: str(j("jobFunction")),
-      employmentType: str(obj(j("jobType")).description),
+      employmentType: str(jobType.description),
       requisitionId: str(source.sourceId),
       postedAt: str(j("lastPostedDate")),
       updatedAt: str(j("lastModifiedDate")),

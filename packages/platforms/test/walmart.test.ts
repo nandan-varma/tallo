@@ -1,3 +1,4 @@
+import type { JsonObject } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
 import { platformFor, walmart } from "../src/index.ts";
 import { drain, fixture, source, textCtx } from "./helpers.ts";
@@ -70,5 +71,74 @@ describe("walmart", () => {
       { id: "WeekdayDay", value: "Weekday Day" },
       { id: "WeekendDay", value: "Weekend Day" },
     ]);
+  });
+
+  it("maps organization, cost center, shifts and location details", () => {
+    const job = walmart.map(
+      { id: "R-1075582", listing: {}, detail: fixture("walmart-detail-org") },
+      src,
+    );
+    expect(job.compensation[0]).toMatchObject({
+      min: 20.6,
+      max: 24.1,
+      currency: "USD",
+      region: "DAYTON, Texas",
+      interval: "hour",
+      component: "base",
+    });
+    expect(job.extras).toMatchObject({
+      payPlanAmount: 21.2,
+      compensationPlan: "Hourly_Plan",
+      organization: {
+        companyName: "Sam's East, Inc.",
+        costCenterName: "US06698 06698 SAM'S DC DAYTON TX",
+      },
+      locationDetails: [
+        {
+          storeNumber: "6698",
+          name: "SAM'S DC DAYTON TX",
+          storeType: "Wholesale - Warehouse/DC",
+        },
+      ],
+    });
+    expect(job.locations[0]?.text).toBe("451 FM 686, DAYTON, TX, 77535-6378, US");
+    expect(job.extras).not.toHaveProperty("employmentTypeCode");
+    expect(job.extras).not.toHaveProperty("payFrequency");
+  });
+
+  it("moves every qualification item into the description and cuts extras", () => {
+    const raw = JSON.parse(JSON.stringify(fixture("walmart-detail"))) as {
+      jobDetails: JsonObject;
+    };
+    const longQualified = walmart.map(
+      { id: "R-2701127", listing: {}, detail: fixture("walmart-detail") },
+      src,
+    );
+    const minimum = raw.jobDetails.minimumQualification as string[];
+    const preferred = raw.jobDetails.preferredQualification as string[];
+    expect(longQualified.description).toContain("Minimum qualifications");
+    expect(longQualified.description).toContain("Preferred qualifications");
+    const norm = (text: string) => text.replace(/\s+/g, " ").trim();
+    for (const item of [...minimum, ...preferred])
+      expect(norm(longQualified.description)).toContain(norm(item));
+    expect(longQualified.extras).not.toHaveProperty("minimumQualification");
+    expect(longQualified.extras).not.toHaveProperty("preferredQualification");
+    expect(new TextEncoder().encode(JSON.stringify(longQualified.extras)).byteLength).toBeLessThan(
+      1000,
+    );
+
+    const detail = { jobDetails: { ...raw.jobDetails } };
+    const longMinimum = "m".repeat(600);
+    const longPreferred = "p".repeat(600);
+    detail.jobDetails.minimumQualification = [longMinimum, "short minimum"];
+    detail.jobDetails.preferredQualification = [longPreferred, "short preferred"];
+    const job = walmart.map({ id: "R-2701127", listing: {}, detail }, src);
+    expect(job.description).toContain(longMinimum);
+    expect(job.description).toContain("short minimum");
+    expect(job.description).toContain(longPreferred);
+    expect(job.description).toContain("short preferred");
+    expect(job.extras).not.toHaveProperty("minimumQualification");
+    expect(job.extras).not.toHaveProperty("preferredQualification");
+    expect(new TextEncoder().encode(JSON.stringify(job.extras)).byteLength).toBeLessThan(4096);
   });
 });

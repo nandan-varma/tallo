@@ -166,6 +166,31 @@ describe("amazon", () => {
     });
   });
 
+  it("maps the cost center and uses the top-level location fields as a fallback", () => {
+    const listing = {
+      ...obj(listingJobs("amazon-list")[0]),
+      department_cost_center: "AWS-CC-1",
+      locations: [],
+      normalized_location: null,
+      location: "Seattle, WA, USA",
+      city: "Seattle",
+      state: "WA",
+      country_code: "USA",
+    };
+    const job = amazon.map({ id: "10610733", listing }, src);
+    expect(job.extras.departmentCostCenter).toBe("AWS-CC-1");
+    expect(job.locations).toEqual([
+      {
+        text: "Seattle, WA, USA",
+        city: "Seattle",
+        region: "WA",
+        country: "USA",
+        countryCode: "US",
+        primary: true,
+      },
+    ]);
+  });
+
   it("keeps every structured location of a multi-place posting", () => {
     const listing = listingJobs("amazon-list")[1] as RawPosting["listing"];
     const job = amazon.map({ id: "10610535", listing }, src);

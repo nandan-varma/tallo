@@ -162,9 +162,20 @@ function postingIdOf(job: JsonObject): string {
 const bool = (value: Json | undefined): boolean | undefined =>
   typeof value === "boolean" ? value : undefined;
 
+/** Duplicate ids/descriptions, volatile freshness fields, search facet tags and site team metadata. */
+export const IGNORED_FIELDS = [
+  "listing.id_icims",
+  "listing.description_short",
+  "listing.display_distance",
+  "listing.updated_time",
+  "listing.optional_search_labels[]",
+  "listing.primary_search_label",
+  "listing.team.*",
+] as const;
+
 export const amazon: Platform = {
   id: "amazon",
-  version: 2,
+  version: 3,
   hosts: ["www.amazon.jobs"],
   validate(source) {
     if (!KEY.test(source.key)) throw new Error(`Invalid amazon key: ${source.key}`);
@@ -315,6 +326,11 @@ export const amazon: Platform = {
         ? `${ORIGIN}${path}`
         : `${ORIGIN}/en/jobs/${postingId}`;
     const applyUrl = applyUrlOf(j("url_next_step"));
+    const normalizedLocation = str(j("normalized_location"));
+    const plainLocation = str(j("location"));
+    const topCity = str(j("city"));
+    const topState = str(j("state"));
+    const topCountry = str(j("country_code"));
     return {
       postingId,
       title: str(j("title")) ?? "",
@@ -338,7 +354,12 @@ export const amazon: Platform = {
                 remote: str(place.type)?.toUpperCase() === "VIRTUAL" ? true : undefined,
               },
             }))
-          : [{ text: j("normalized_location") ?? j("location") }],
+          : [
+              {
+                text: normalizedLocation ?? plainLocation,
+                hints: { city: topCity, region: topState, country: topCountry },
+              },
+            ],
       ),
       workMode: workModeOfPlaces(places),
       department: str(j("job_category")),
@@ -351,6 +372,7 @@ export const amazon: Platform = {
         jobFamily: str(j("job_family")),
         businessCategory: str(j("business_category")),
         companyName: str(j("company_name")),
+        departmentCostCenter: str(j("department_cost_center")),
         sourceSystem: str(j("source_system")),
         listingId: str(j("id")),
         locationTypes: locationTypes.length > 0 ? locationTypes : undefined,

@@ -1,6 +1,6 @@
-import type { JsonObject, Platform, RawPosting } from "@tallo/contracts";
-import { isObject, num, obj, str } from "@tallo/contracts";
-import { describe, locations, lookup, SchemaError } from "../kit.ts";
+import type { Json, JsonObject, Money, Platform, RawPosting } from "@tallo/contracts";
+import { arr, isObject, num, obj, str } from "@tallo/contracts";
+import { definedOnly, describe, locations, lookup, SchemaError } from "../kit.ts";
 
 /**
  * TikTok careers (lifeattiktok.com). The board is one public supplier search: a JSON POST returning up to 200
@@ -28,6 +28,62 @@ const searchBody = (offset: number): JsonObject => ({
   offset,
 });
 
+/** A short scalar fact, copied verbatim; longer text and containers stay unrecorded. */
+const scalar = (value: unknown): Json | undefined => {
+  if (typeof value === "number" || typeof value === "boolean") return value;
+  if (typeof value === "string" && value.length <= 500) return value;
+  return undefined;
+};
+
+/**
+ * Stated labels from a list of strings or localized objects. Only the allowlisted label keys
+ * (`name`, `en_name`, `i18n_name`) are read; any other key (a future recruiter/contact field) stays unread.
+ */
+function labelList(value: unknown): string[] | undefined {
+  const out: string[] = [];
+  for (const entry of arr(value)) {
+    if (typeof entry === "string") {
+      const text = str(entry);
+      if (text) out.push(text);
+      continue;
+    }
+    const row = obj(entry);
+    const enName = str(row.en_name);
+    const plainName = str(row.name);
+    const i18nName = str(row.i18n_name);
+    const label = enName ?? plainName ?? i18nName;
+    if (label) out.push(label);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/** A stated department label: only the allowlisted localized-name keys are read. */
+function departmentInfo(value: unknown): JsonObject | undefined {
+  const row = obj(value);
+  const info = definedOnly({
+    name: str(row.name),
+    en_name: str(row.en_name),
+    i18n_name: str(row.i18n_name),
+  });
+  return Object.keys(info).length > 0 ? info : undefined;
+}
+
+/** Stated object/value pairs: only `name`, scalar `value` and localized-name keys are read. */
+function objectValueList(value: unknown): JsonObject[] | undefined {
+  const out: JsonObject[] = [];
+  for (const entry of arr(value)) {
+    const row = obj(entry);
+    const item = definedOnly({
+      name: str(row.name),
+      value: scalar(row.value),
+      en_name: str(row.en_name),
+      i18n_name: str(row.i18n_name),
+    });
+    if (Object.keys(item).length > 0) out.push(item);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 /** `city_info` is a linked list from city (location_type 3) through region (2) to country (1). */
 function placeOf(value: unknown): {
   text?: string;
@@ -42,7 +98,10 @@ function placeOf(value: unknown): {
   let node: unknown = value;
   for (let depth = 0; depth < 5 && isObject(node); depth++) {
     const item = obj(node);
-    const name = str(item.en_name) ?? str(item.name);
+    const enName = str(item.en_name);
+    const plainName = str(item.name);
+    const i18nName = str(item.i18n_name);
+    const name = enName ?? plainName ?? i18nName;
     if (name) {
       if (names[names.length - 1] !== name) names.push(name);
       const type = num(item.location_type);
@@ -55,9 +114,21 @@ function placeOf(value: unknown): {
   return names.length > 0 ? { text: names.join(", "), city, region, country } : {};
 }
 
+/** Duplicate posting id, internal location/category/subject ids and an empty parent slot. */
+export const IGNORED_FIELDS = [
+  "listing.id",
+  "listing.city_info.code",
+  "listing.city_info.parent.code",
+  "listing.city_info.parent.parent.code",
+  "listing.job_category.id",
+  "listing.job_category.parent.id",
+  "listing.job_category.parent.parent",
+  "listing.job_subject.id",
+] as const;
+
 export const tiktok: Platform = {
   id: "tiktok",
-  version: 1,
+  version: 2,
   hosts: ["api.lifeattiktok.com"],
   validate(source) {
     if (source.key !== "tiktok") throw new Error(`TikTok source key must be tiktok: ${source.key}`);
@@ -143,8 +214,61 @@ export const tiktok: Platform = {
   map({ id: postingId, listing }) {
     const j = lookup(listing);
     const category = obj(j("job_category"));
+    const categoryEn = str(category.en_name);
+    const categoryPlain = str(category.name);
+    const categoryI18n = str(category.i18n_name);
+    const categoryName = categoryEn ?? categoryPlain ?? categoryI18n;
+    const categoryParent = obj(category.parent);
+    const parentEn = str(categoryParent.en_name);
+    const parentPlain = str(categoryParent.name);
+    const parentI18n = str(categoryParent.i18n_name);
+    const categoryParentName = parentEn ?? parentPlain ?? parentI18n;
     const recruit = obj(j("recruit_type"));
+    const recruitEn = str(recruit.en_name);
+    const recruitPlain = str(recruit.name);
+    const recruitI18n = str(recruit.i18n_name);
+    const recruitName = recruitEn ?? recruitPlain ?? recruitI18n;
+    const employmentTypeCode = str(recruit.id);
+    const subject = obj(j("job_subject"));
+    const subjectEn = str(subject.en_name);
+    const subjectPlain = str(subject.name);
+    const subjectI18n = str(subject.i18n_name);
+    const subjectName = subjectEn ?? subjectPlain ?? subjectI18n;
     const place = placeOf(j("city_info"));
+    const info = obj(j("job_post_info"));
+    const minSalary = num(info.min_salary);
+    const maxSalary = num(info.max_salary);
+    const currency = str(info.currency);
+    const compensation: Money[] =
+      minSalary === undefined && maxSalary === undefined
+        ? []
+        : [
+            {
+              ...(minSalary !== undefined ? { min: minSalary } : {}),
+              ...(maxSalary !== undefined ? { max: maxSalary } : {}),
+              ...(currency ? { currency } : {}),
+              interval: "unknown",
+              component: "unknown",
+            },
+          ];
+    const extras = definedOnly({
+      departmentParent: categoryParentName,
+      jobSubject: subjectName,
+      employmentTypeCode,
+      requiredDegree: scalar(info.required_degree),
+      experience: scalar(info.experience),
+      sequence: scalar(info.sequence),
+      minLevel: scalar(info.min_level),
+      maxLevel: scalar(info.max_level),
+      expiryTime: scalar(info.expiry_time),
+      highlights: labelList(info.highlight_list),
+      jobPostValues: objectValueList(info.job_post_object_value_list),
+      vacancies: scalar(j("vacancies")),
+      tags: labelList(j("tag_list")),
+      processType: scalar(j("process_type")),
+      channelOnlineStatus: scalar(j("channel_online_status")),
+      departmentInfo: departmentInfo(j("department_info")),
+    });
     return {
       postingId,
       title: str(j("title")) ?? "",
@@ -159,12 +283,12 @@ export const tiktok: Platform = {
             },
           ])
         : [],
-      department: str(category.en_name),
-      employmentType: str(recruit.en_name),
+      department: categoryName,
+      employmentType: recruitName,
       requisitionId: str(j("code")),
-      compensation: [],
+      compensation,
       experience: [],
-      extras: {},
+      extras,
     };
   },
 };

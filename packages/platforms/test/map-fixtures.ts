@@ -165,7 +165,15 @@ export async function fixtureCases(): Promise<FixtureCase[]> {
     {
       platform: "bestbuy",
       source: source("bestbuy", "jobs.bestbuy.com"),
-      posting: { id: "1056984BR", listing: null, detail: { job: bestbuyJob } },
+      posting: {
+        id: "1056984BR",
+        listing: {
+          id: "1056984BR",
+          url: "https://jobs.bestbuy.com/bby?id=job_details&req_id=1056984BR",
+          lastmod: "2026-11-22",
+        },
+        detail: { job: bestbuyJob },
+      },
     },
     {
       platform: "breezy",

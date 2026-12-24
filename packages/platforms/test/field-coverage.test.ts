@@ -1,14 +1,22 @@
-import type { Json, RawPosting, SourceConfig } from "@tallo/contracts";
+import type { CollectContext, Json, RawPosting, SourceConfig } from "@tallo/contracts";
 import { arr, obj } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
+import { IGNORED_FIELDS as AMAZON_IGNORED, amazon } from "../src/amazon/index.ts";
+import { IGNORED_FIELDS as APPLE_IGNORED, apple } from "../src/apple/index.ts";
 import { IGNORED_FIELDS as ASHBY_IGNORED, ashby } from "../src/ashby/index.ts";
 import { IGNORED_FIELDS as BAMBOOHR_IGNORED, bamboohr } from "../src/bamboohr/index.ts";
+import { IGNORED_FIELDS as BESTBUY_IGNORED, bestbuy } from "../src/bestbuy/index.ts";
 import { IGNORED_FIELDS as BREEZY_IGNORED, breezy } from "../src/breezy/index.ts";
+import { IGNORED_FIELDS as FEDEX_IGNORED, fedex } from "../src/fedex/index.ts";
 import { IGNORED_FIELDS as GEM_IGNORED, gem } from "../src/gem/index.ts";
+import { IGNORED_FIELDS as GOLDMAN_IGNORED, goldman } from "../src/goldman/index.ts";
+import { IGNORED_FIELDS as GOOGLE_IGNORED, google } from "../src/google/index.ts";
 import { IGNORED_FIELDS as GREENHOUSE_IGNORED, greenhouse } from "../src/greenhouse/index.ts";
+import { IGNORED_FIELDS as IBM_IGNORED, ibm } from "../src/ibm/index.ts";
 import { IGNORED_FIELDS as ICIMS_IGNORED, icims } from "../src/icims/index.ts";
 import { IGNORED_FIELDS as JOBVITE_IGNORED, jobvite } from "../src/jobvite/index.ts";
 import { IGNORED_FIELDS as LEVER_IGNORED, lever } from "../src/lever/index.ts";
+import { IGNORED_FIELDS as META_IGNORED, meta } from "../src/meta/index.ts";
 import { IGNORED_FIELDS as ORACLE_IGNORED, oraclecloud } from "../src/oraclecloud/index.ts";
 import { IGNORED_FIELDS as PERSONIO_IGNORED, personio } from "../src/personio/index.ts";
 import { IGNORED_FIELDS as PHENOM_IGNORED, phenom } from "../src/phenom/index.ts";
@@ -25,6 +33,8 @@ import {
   successfactors,
 } from "../src/successfactors/index.ts";
 import { IGNORED_FIELDS as TEAMTAILOR_IGNORED, teamtailor } from "../src/teamtailor/index.ts";
+import { IGNORED_FIELDS as TIKTOK_IGNORED, tiktok } from "../src/tiktok/index.ts";
+import { IGNORED_FIELDS as WALMART_IGNORED, walmart } from "../src/walmart/index.ts";
 import { IGNORED_FIELDS as WORKABLE_IGNORED, workable } from "../src/workable/index.ts";
 import { IGNORED_FIELDS as WORKDAY_IGNORED, workday } from "../src/workday/index.ts";
 import { uncoveredFields } from "./field-coverage.ts";
@@ -37,14 +47,22 @@ interface FixturePosting {
 }
 
 const ignoredByPlatform: Record<string, readonly string[]> = {
+  amazon: AMAZON_IGNORED,
+  apple: APPLE_IGNORED,
   ashby: ASHBY_IGNORED,
   bamboohr: BAMBOOHR_IGNORED,
+  bestbuy: BESTBUY_IGNORED,
   breezy: BREEZY_IGNORED,
+  fedex: FEDEX_IGNORED,
   gem: GEM_IGNORED,
+  goldman: GOLDMAN_IGNORED,
+  google: GOOGLE_IGNORED,
   greenhouse: GREENHOUSE_IGNORED,
+  ibm: IBM_IGNORED,
   icims: ICIMS_IGNORED,
   jobvite: JOBVITE_IGNORED,
   lever: LEVER_IGNORED,
+  meta: META_IGNORED,
   oraclecloud: ORACLE_IGNORED,
   personio: PERSONIO_IGNORED,
   phenom: PHENOM_IGNORED,
@@ -55,19 +73,29 @@ const ignoredByPlatform: Record<string, readonly string[]> = {
   smartrecruiters: SMARTRECRUITERS_IGNORED,
   successfactors: SUCCESSFACTORS_IGNORED,
   teamtailor: TEAMTAILOR_IGNORED,
+  tiktok: TIKTOK_IGNORED,
+  walmart: WALMART_IGNORED,
   workable: WORKABLE_IGNORED,
   workday: WORKDAY_IGNORED,
 };
 
 const platformsById = {
+  amazon,
+  apple,
   ashby,
   bamboohr,
+  bestbuy,
   breezy,
+  fedex,
   gem,
+  goldman,
+  google,
   greenhouse,
+  ibm,
   icims,
   jobvite,
   lever,
+  meta,
   oraclecloud,
   personio,
   phenom,
@@ -78,6 +106,8 @@ const platformsById = {
   smartrecruiters,
   successfactors,
   teamtailor,
+  tiktok,
+  walmart,
   workable,
   workday,
 };
@@ -302,9 +332,132 @@ async function extraCases(id: string, source: SourceConfig): Promise<FixturePost
           source,
         },
       ];
+    case "amazon":
+      return [
+        ...arr(obj(fixture("amazon-list")).jobs),
+        ...arr(obj(fixture("amazon-virtual-list")).jobs),
+      ].map((listing, index) => ({
+        posting: { id: String(10_610_000 + index), listing },
+        source,
+      }));
+    case "apple": {
+      const listing = obj(arr(obj(obj(fixture("apple-list")).res).searchResults)[1]);
+      return [
+        {
+          posting: {
+            id: "PIPE-114438210",
+            listing,
+            detail: obj(fixture("apple-detail-pipe")).res,
+          },
+          source,
+        },
+      ];
+    }
+    case "bestbuy": {
+      const job = (name: string): Json => {
+        const page = fixture(name) as {
+          result: {
+            containers: {
+              rows: { columns: { widgets: { widget: { data: { job: Json } } }[] }[] }[];
+            }[];
+          };
+        };
+        return page.result.containers[0]!.rows[0]!.columns[0]!.widgets[0]!.widget.data.job;
+      };
+      return [
+        { id: "1056996BR", page: "bestbuy-store-page" },
+        { id: "1056984BR", page: "bestbuy-paid-page" },
+      ].map(({ id, page }) => ({
+        posting: {
+          id,
+          listing: {
+            id,
+            url: `https://jobs.bestbuy.com/bby?id=job_details&req_id=${id}`,
+            lastmod: "2026-11-22",
+          },
+          detail: { job: job(page) },
+        },
+        source,
+      }));
+    }
+    case "fedex": {
+      const cases: FixturePosting[] = [];
+      for (const [id, file] of [
+        ["P25-394285-1", "fedex-us-page.html"],
+        ["0021BDBF8A5EDEF98008A1D096752FC3", "fedex-eu-page.html"],
+      ] as const) {
+        const posting = { id, listing: { id, url: `https://careers.fedex.com/a/job/${id}` } };
+        const detail = await fedex.detail?.(source, posting, textCtx(textFixture(file)).ctx);
+        cases.push({ posting: { ...posting, detail }, source });
+      }
+      return cases;
+    }
+    case "goldman":
+      return arr(obj(obj(obj(fixture("goldman-list")).data).roleSearch).items).map(
+        (listing, index) => ({ posting: { id: String(index + 1), listing }, source }),
+      );
+    case "google": {
+      const ctx: CollectContext = {
+        http: {
+          getJson: async () => {
+            throw new Error("unexpected getJson");
+          },
+          postJson: async () => {
+            throw new Error("unexpected postJson");
+          },
+          getText: async (url) => ({
+            status: 200,
+            url,
+            data: url.includes("page=2")
+              ? textFixture("google-list-2.html")
+              : textFixture("google-list-1.html"),
+          }),
+        },
+        maxPostings: 1000,
+        record: () => {},
+      };
+      const { items } = await drain(google.list(source, ctx));
+      return items.map((posting) => ({ posting, source }));
+    }
+    case "ibm":
+      return arr(obj(obj(fixture("ibm-list")).hits).hits).map((listing, index) => ({
+        posting: { id: String(200_000 + index), listing },
+        source,
+      }));
+    case "meta": {
+      const root = obj(obj(obj(fixture("meta-list")).data).job_search_with_featured_jobs_v2);
+      return [...arr(root.all_jobs), ...arr(root.featured_jobs)].map((listing, index) => ({
+        posting: { id: String(obj(listing).id ?? index), listing },
+        source,
+      }));
+    }
+    case "tiktok":
+      return arr(obj(obj(fixture("tiktok-list")).data).job_post_list).map((listing, index) => ({
+        posting: { id: String(index + 1), listing },
+        source,
+      }));
+    case "walmart": {
+      const id = "R-1075582";
+      return [
+        {
+          posting: {
+            id,
+            listing: { id, url: `https://careers.walmart.com/us/en/jobs/${id}` },
+            detail: fixture("walmart-detail-org"),
+          },
+          source,
+        },
+      ];
+    }
     default:
       return [];
   }
+}
+
+function coverageSpec(id: string, ignored: readonly string[]) {
+  if (id === "google") return { ignored, indexed: true };
+  if (id === "walmart") return { ignored, copied: ["detail.jobDetails.profileMapping"] };
+  return ignored;
 }
 
 describe("every fixture leaf path is mapped or documented as ignored", () => {
@@ -319,7 +472,7 @@ describe("every fixture leaf path is mapped or documented as ignored", () => {
     ];
     const uncovered = new Set<string>();
     for (const { posting, source: caseSource } of postings) {
-      for (const field of uncoveredFields(platform, caseSource, posting, ignored))
+      for (const field of uncoveredFields(platform, caseSource, posting, coverageSpec(id, ignored)))
         uncovered.add(field);
     }
     expect([...uncovered].sort(), id).toEqual([]);

@@ -90,6 +90,7 @@ describe("bestbuy", () => {
       region: "Illinois",
     });
     expect(job.description).toMatch(/Retail Warehouse Associate/);
+    expect(job.description).toContain("Benefits");
     expect(job.description).not.toMatch(/<\w+/);
     expect(jobFactsSchema.safeParse((await prepareJob(job, src, sha)).facts).success).toBe(true);
   });
