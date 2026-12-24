@@ -262,9 +262,9 @@ describe("reapStaleRuns atomicity", () => {
 });
 
 describe("runs_running_idx", () => {
-  it("the lease scan seeks the partial index instead of scanning runs", () => {
+  it("the lease scan seeks the partial index instead of scanning runs", async () => {
     const d = testDb();
-    const plan = queryPlan(d, staleRunsQuery(d, T)).join("\n");
+    const plan = (await queryPlan(d, staleRunsQuery(d, T))).join("\n");
     expect(plan).toContain("USING INDEX runs_running_idx");
     expect(plan).not.toMatch(/SCAN runs\b/);
   });

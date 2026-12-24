@@ -11,7 +11,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
-    "test:d1": "vitest run --project d1",
+    "test:d1": "vitest run --project d1 --project d1-db",
     "lint": "biome check . && prettier --check \"apps/web/src/**/*.astro\" \"apps/web/src/**/*.css\"",
     "knip": "knip",
     "fix": "biome check --write .",

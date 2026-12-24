@@ -1,5 +1,5 @@
+import { type D1Like, measure, meterD1 } from "@tallo/db";
 import { describe, expect, it } from "vitest";
-import { type D1Like, measure, meterD1 } from "../src/meter.ts";
 
 interface Answer {
   results: unknown[];

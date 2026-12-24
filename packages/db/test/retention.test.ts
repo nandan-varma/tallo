@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { memoryBlobs, obsoleteRunQueries, pruneRuns, rawKey, schema } from "../src/index.ts";
-import { testDb } from "../src/testing.ts";
+import { queryPlan, testDb } from "../src/testing.ts";
 
 const DAY = 86400;
 const T = 2_000_000_000;
@@ -12,11 +12,6 @@ beforeEach(() => {
   db = testDb();
   blobs = memoryBlobs();
 });
-
-async function queryPlan(query: { getSQL(): ReturnType<typeof sql> }): Promise<string> {
-  const rows = await db.all<unknown[]>(sql`EXPLAIN QUERY PLAN ${query.getSQL()}`);
-  return rows.map((r) => String(r.at(-1))).join("\n");
-}
 
 async function packRun(id: string, sourceId: string, startedAt: number, status = "complete") {
   const key = rawKey(sourceId, id);
@@ -35,25 +30,28 @@ async function packRun(id: string, sourceId: string, startedAt: number, status =
 describe("run retention plans", () => {
   it("finds aged runs through runs_started_idx, not a scan of runs", async () => {
     const [aged] = obsoleteRunQueries(db, T);
-    const details = await queryPlan(aged);
+    const details = (await queryPlan(db, aged.getSQL())).join("\n");
     expect(details).toContain("runs_started_idx");
     expect(details).not.toMatch(/SCAN runs(?! USING)/);
   });
 
   it("finds superseded packs through runs_pack_idx, not a scan of runs", async () => {
     const [, superseded] = obsoleteRunQueries(db, T);
-    const details = await queryPlan(superseded);
+    const details = (await queryPlan(db, superseded.getSQL())).join("\n");
     expect(details).toContain("runs_pack_idx");
     expect(details).not.toMatch(/SCAN runs(?! USING)/);
   });
 
   it("finds expired history through runs_started_idx", async () => {
-    const details = await queryPlan(
-      db
-        .select({ id: schema.runs.id })
-        .from(schema.runs)
-        .where(sql`${schema.runs.startedAt} < ${T - 30 * DAY} AND ${schema.runs.rawKey} IS NULL`),
-    );
+    const details = (
+      await queryPlan(
+        db,
+        db
+          .select({ id: schema.runs.id })
+          .from(schema.runs)
+          .where(sql`${schema.runs.startedAt} < ${T - 30 * DAY} AND ${schema.runs.rawKey} IS NULL`),
+      )
+    ).join("\n");
     expect(details).toContain("runs_started_idx");
     expect(details).not.toMatch(/SCAN runs(?! USING)/);
   });

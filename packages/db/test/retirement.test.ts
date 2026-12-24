@@ -240,8 +240,9 @@ describe("source retirement", () => {
       firstSeenAt: NOW,
       updatedAt: NOW,
     }));
-    for (let i = 0; i < rows.length; i += 500)
-      await db.insert(schema.jobs).values(rows.slice(i, i + 500));
+    // D1 allows 100 bound parameters per statement; each job binds 13.
+    for (let i = 0; i < rows.length; i += 5)
+      await db.insert(schema.jobs).values(rows.slice(i, i + 5));
     const ownPack = rawKey(OLD, "run-own");
     await addRun("run-own", OLD, NOW - 300, ownPack);
     await blobs.put(ownPack, new Uint8Array([1]));
@@ -357,8 +358,9 @@ describe("source retirement", () => {
       status: "complete" as const,
       rawKey: i === 0 ? ownPack : null,
     }));
-    for (let i = 0; i < history.length; i += 500)
-      await db.insert(schema.runs).values(history.slice(i, i + 500));
+    // D1 allows 100 bound parameters per statement; each run binds 7.
+    for (let i = 0; i < history.length; i += 10)
+      await db.insert(schema.runs).values(history.slice(i, i + 10));
     await blobs.put(ownPack, new Uint8Array([1]));
 
     const dry = await retireSources(db, [OLD], { dryRun: true, now: NOW });

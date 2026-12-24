@@ -8,7 +8,9 @@ import {
   drainBlobGc,
   enqueueBlobGc,
   jdKey,
+  measure,
   memoryBlobs,
+  meterD1,
   pruneRuns,
   rawKey,
   retireSources,
@@ -22,7 +24,6 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { getPlatformProxy } from "wrangler";
 import { createApp } from "../src/app.ts";
-import { measure, meterD1 } from "../src/meter.ts";
 import { r2 } from "../src/r2.ts";
 
 // The other API tests run on a SQLite proxy. This one uses wrangler's local D1 (workerd, the same binding code path

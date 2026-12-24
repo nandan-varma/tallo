@@ -159,7 +159,8 @@ export async function seedFixture(db: Db, now: number): Promise<void> {
       requisitionId: req ?? null,
     };
   });
-  for (let i = 0; i < values.length; i += 200) {
-    await db.insert(schema.jobs).values(values.slice(i, i + 200));
+  // D1 allows 100 bound parameters per statement; each job binds 16.
+  for (let i = 0; i < values.length; i += 5) {
+    await db.insert(schema.jobs).values(values.slice(i, i + 5));
   }
 }
