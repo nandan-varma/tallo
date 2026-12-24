@@ -21,11 +21,37 @@ public struct PassRecord: Decodable, Equatable, Sendable {
 
   public var duration: TimeInterval { max(0, endedAt.timeIntervalSince(startedAt)) }
 
+  public struct Scan: Equatable, Sendable {
+    public var last: PassRecord?
+    public var skippedLines: Int
+    public init(last: PassRecord?, skippedLines: Int) {
+      self.last = last
+      self.skippedLines = skippedLines
+    }
+  }
+
   /// The last finished pass in the file text, ignoring lines that do not parse and passes the owner stopped.
   public static func last(inLines text: String) -> PassRecord? {
-    text.split(separator: "\n").reversed().lazy
-      .compactMap { try? SweepJSON.decoder.decode(PassRecord.self, from: Data($0.utf8)) }
-      .first { $0.reason == "finished" }
+    scan(inLines: text).last
+  }
+
+  /// Like `last(inLines:)`, also counting the lines that did not parse.
+  public static func scan(inLines text: String) -> Scan {
+    var last: PassRecord?
+    var skipped = 0
+    for line in text.split(separator: "\n").reversed() {
+      do {
+        let record = try SweepJSON.decoder.decode(PassRecord.self, from: Data(line.utf8))
+        if record.reason == "finished" {
+          last = record
+          break
+        }
+      } catch {
+        skipped += 1
+      }
+    }
+    if skipped > 0 { SweepLog.files.warning("Skipped \(skipped, privacy: .public) unreadable line(s) in passes.jsonl") }
+    return Scan(last: last, skippedLines: skipped)
   }
 }
 

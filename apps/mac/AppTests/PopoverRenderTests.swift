@@ -41,7 +41,7 @@ struct PopoverRenderTests {
     settings.keepAwake = false
     configure(&settings)
     let store = SettingsStore(defaults: defaults)
-    store.save(settings)
+    try store.save(settings)
     return Rig(
       model: SweepModel(paths: paths, store: store), paths: paths, directory: directory, defaults: defaults,
       suiteName: suiteName)

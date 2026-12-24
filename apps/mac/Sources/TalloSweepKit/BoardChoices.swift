@@ -40,7 +40,7 @@ public struct BoardChoicesFile: Sendable {
   /// What is saved; empty when there is no file. A file that is not valid throws, so a bad one is never overwritten
   /// by an empty list.
   public func read() throws -> BoardChoices {
-    guard let data = try? Data(contentsOf: url), !data.isEmpty else { return BoardChoices() }
+    guard let data = try SweepFile.readIfPresent(url), !data.isEmpty else { return BoardChoices() }
     let body = try JSONDecoder().decode(Body.self, from: data)
     return BoardChoices(pinned: Set(body.pinned), skipped: Set(body.skipped))
   }

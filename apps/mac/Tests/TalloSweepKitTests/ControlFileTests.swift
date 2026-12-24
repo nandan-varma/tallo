@@ -53,6 +53,18 @@ struct ControlFileTests {
     try Data("[1,2]".utf8).write(to: file.url)
     #expect(throws: ControlFile.ControlError.notAnObject) { try file.setPaused(true) }
     #expect(try String(contentsOf: file.url, encoding: .utf8) == "[1,2]")
+    #expect(throws: ControlFile.ControlError.notAnObject) { try file.lanes() }
+    #expect(throws: ControlFile.ControlError.notAnObject) { try file.maxRowsWritten() }
+  }
+
+  @Test func anUnreadableControlFileThrowsInsteadOfReadingAsEmpty() throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "control-dir-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let file = ControlFile(url: url)
+    #expect(throws: (any Error).self) { try file.read() }
+    #expect(throws: (any Error).self) { try file.lanes() }
+    #expect(throws: (any Error).self) { try file.maxRowsWritten() }
   }
 }
 
@@ -68,14 +80,14 @@ struct LaneControlTests {
     try file.set(["budget", "maxRowsWritten"], to: 8_000_000)
     let content = try file.read()
     #expect((content["_stamps"] as? [String: Any])?["lanes.ashby.concurrency"] as? Int == 100_000)
-    #expect(file.lanes() == ["ashby": .init(enabled: false, paused: nil, concurrency: 3)])
-    #expect(file.maxRowsWritten() == 8_000_000)
+    #expect(try file.lanes() == ["ashby": .init(enabled: false, paused: nil, concurrency: 3)])
+    #expect(try file.maxRowsWritten() == 8_000_000)
   }
 
   @Test func aLaneTheFileDoesNotMentionIsNotListed() throws {
     let file = temporaryFile()
-    #expect(file.lanes().isEmpty && file.maxRowsWritten() == nil)
+    #expect(try file.lanes().isEmpty && file.maxRowsWritten() == nil)
     try file.setPaused(true)
-    #expect(file.lanes().isEmpty)
+    #expect(try file.lanes().isEmpty)
   }
 }

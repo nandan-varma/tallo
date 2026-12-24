@@ -84,6 +84,12 @@ struct ProblemList: View {
           id: "write", title: "A setting was not saved", detail: error,
           primary: Action(title: "Show Log") { showLog.run() }))
     }
+    if !model.readErrors.isEmpty {
+      items.append(
+        Item(
+          id: "read", title: "Couldn't read the sweep's files", detail: model.readErrors.joined(separator: "\n"),
+          primary: Action(title: "Show Log") { showLog.run() }))
+    }
     if let error = model.lookError, model.setupFailure == nil {
       items.append(
         Item(

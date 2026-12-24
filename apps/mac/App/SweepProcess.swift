@@ -34,7 +34,7 @@ final class SweepProcess {
     process.standardError = output
     process.terminationHandler = { finished in
       let exit = Exit(status: finished.terminationStatus, signalled: finished.terminationReason == .uncaughtSignal)
-      try? output.close()
+      try? output.close()  // the process is gone; closing its pipe cannot be acted on
       Task { @MainActor in onExit(exit) }
     }
     try process.run()

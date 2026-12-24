@@ -38,7 +38,7 @@ struct SweepModelTests {
     settings.keepAwake = false
     settings.rules = rules
     let store = SettingsStore(defaults: defaults)
-    store.save(settings)
+    try store.save(settings)
     let rig = Rig(
       model: SweepModel(paths: paths, store: store),
       paths: paths,
@@ -380,7 +380,7 @@ struct SweepModelTests {
     #expect(rig.model.laneControls["ashby"] == .init(enabled: false, paused: nil, concurrency: 2))
     rig.model.setBudget(8_000_000)
     #expect(rig.model.budget == 8_000_000)
-    #expect(rig.control.maxRowsWritten() == 8_000_000)
+    #expect(try rig.control.maxRowsWritten() == 8_000_000)
   }
 
   @Test func pinningAndSkippingAreSavedForTheRunner() async throws {
@@ -416,5 +416,152 @@ struct SweepModelTests {
     #expect(SweepModel.summary(of: log, ok: true, status: 0) == "Collected: sync finished")
     #expect(SweepModel.summary(of: #"{"error":"409 busy"}"#, ok: false, status: 1) == "Failed (code 1). 409 busy")
     #expect(SweepModel.summary(of: "", ok: true, status: 0) == "Collected.")
+  }
+
+  // MARK: Surfacing failed reads and writes
+
+  @Test func corruptStatusIsReportedInsteadOfShownAsRunning() async throws {
+    let rig = try rig()
+    try Data("{nope".utf8).write(to: rig.paths.status)
+    await rig.model.refresh()
+    #expect(rig.model.status == nil)
+    #expect(rig.model.readErrors.contains { $0.contains("status.json") })
+  }
+
+  @Test func corruptFreshnessAndPlanAreReported() async throws {
+    let rig = try rig()
+    try Data("{nope".utf8).write(to: rig.paths.freshness)
+    try Data("{nope".utf8).write(to: rig.paths.plan)
+    await rig.model.refresh()
+    #expect(rig.model.readErrors.contains { $0.contains("freshness.json") })
+    #expect(rig.model.readErrors.contains { $0.contains("plan.json") })
+  }
+
+  @Test func corruptControlFileIsReported() async throws {
+    let rig = try rig()
+    await rig.model.refresh()
+    try Data("{nope".utf8).write(to: rig.paths.control)
+    await rig.model.refresh()
+    #expect(rig.model.readErrors.contains { $0.contains("control.json") })
+    #expect(rig.model.laneControls.isEmpty)
+  }
+
+  @Test func missingOptionalFilesAreNotProblems() async throws {
+    let rig = try rig()
+    await rig.model.refresh()
+    await rig.model.loadBoards()
+    #expect(rig.model.readErrors.isEmpty)
+    #expect(rig.model.boardsReadErrors.isEmpty)
+  }
+
+  @Test func badEventLinesAreSkippedAndUnreadableLogIsReported() async throws {
+    let rig = try rig()
+    let good = #"{"t":"2026-11-27T06:00:00.000Z","level":"info","message":"ok"}"#
+    try Data(("not json\n" + good + "\n").utf8).write(to: rig.paths.events)
+    await rig.model.refresh()
+    #expect(rig.model.events.map(\.message) == ["ok"])
+    #expect(rig.model.readErrors.isEmpty)
+    try FileManager.default.removeItem(at: rig.paths.events)
+    try FileManager.default.createDirectory(at: rig.paths.events, withIntermediateDirectories: true)
+    rig.model.viewerAppeared()  // the activity log is only read while someone is looking
+    await rig.model.refresh()
+    #expect(rig.model.readErrors.contains { $0.contains("events.jsonl") })
+  }
+
+  @Test func corruptBoardsFileIsReportedAndKeepsLastChoices() async throws {
+    let rig = try rig()
+    rig.model.togglePin("a:x")
+    #expect(rig.model.choices.pinned == ["a:x"])
+    try Data("{nope".utf8).write(to: rig.paths.boards)
+    await rig.model.loadBoards()
+    #expect(rig.model.boardsReadErrors.contains { $0.contains("boards.json") })
+    #expect(rig.model.choices.pinned == ["a:x"])
+  }
+
+  @Test func corruptBoardsIndexIsReportedAndRetried() async throws {
+    let rig = try rig()
+    try Data("{nope".utf8).write(to: rig.paths.boardsIndex)
+    await rig.model.loadBoards()
+    #expect(rig.model.boardsReadErrors.contains { $0.contains("boards-index.json") })
+    #expect(rig.model.boards.isEmpty)
+    // A failed read is not treated as "unchanged": fixing the file loads it on the next call.
+    try Data(#"[{"source":"a:x","pinned":false,"skipped":false,"dead":false}]"#.utf8)
+      .write(to: rig.paths.boardsIndex)
+    await rig.model.loadBoards()
+    #expect(rig.model.boards.map(\.id) == ["a:x"])
+    #expect(rig.model.boardsReadErrors.isEmpty)
+  }
+
+  @Test func corruptSavedSettingsAreReportedAndDefaultsUsed() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(
+      path: "sweep-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let suite = "tallo-model-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: directory)
+    }
+    defaults.set(Data("{nope".utf8), forKey: "tallo.sweep.settings.v1")
+    let model = SweepModel(paths: SweepPaths(directory: directory), store: SettingsStore(defaults: defaults))
+    #expect(model.readErrors.contains { $0.contains("saved settings") })
+    #expect(model.settings == SweepSettings())
+  }
+
+  @Test func settingsSaveFailureIsReported() throws {
+    let rig = try rig()
+    rig.model.settings.rules.settleAfterWake = .nan
+    #expect(rig.model.writeError?.contains("Could not save settings") == true)
+  }
+
+  @Test func controlWriteFailureIsReported() async throws {
+    let rig = try rig()
+    await rig.model.refresh()
+    try FileManager.default.createDirectory(at: rig.paths.control, withIntermediateDirectories: true)
+    rig.model.setLane("ashby", "enabled", to: false)
+    #expect(rig.model.writeError?.contains("Could not write the control file") == true)
+    #expect(rig.model.readErrors.contains { $0.contains("control.json") })
+  }
+
+  /// A fake tallo checkout that `SweepCommand.make` accepts, so only the launch itself can fail.
+  private func fakeRepo(_ rig: Rig) throws -> URL {
+    let repo = rig.paths.directory.appending(path: "repo", directoryHint: .isDirectory)
+    let runner = repo.appending(path: "apps/runner", directoryHint: .isDirectory)
+    let src = runner.appending(path: "src", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+    try Data("// cli".utf8).write(to: src.appending(path: "cli.ts"))
+    try Data().write(to: runner.appending(path: ".env"))
+    return repo
+  }
+
+  @Test func aBoardRunWhoseOldLogCannotBeClearedFailsVisibly() throws {
+    let rig = try rig()
+    rig.model.settings.repoPath = try fakeRepo(rig).path
+    rig.model.settings.nodePath = "/usr/bin/true"
+    let log = rig.paths.boardLog("a:x")
+    try Data("old\n".utf8).write(to: log)
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: rig.paths.directory.path)
+    defer {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: rig.paths.directory.path)
+    }
+    rig.model.runBoard("a:x")
+    guard case .finished(let ok, let detail) = rig.model.boardRuns["a:x"] else {
+      Issue.record("expected a failed hand run")
+      return
+    }
+    #expect(!ok && detail.contains("Could not clear"))
+  }
+
+  @Test func aFailedProcessLaunchIsReported() throws {
+    let rig = try rig()
+    let repo = try fakeRepo(rig)
+    let node = rig.paths.directory.appending(path: "fake-node")
+    try Data("not an executable\n".utf8).write(to: node)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: node.path)
+    rig.model.settings.repoPath = repo.path
+    rig.model.settings.nodePath = node.path
+    rig.model.start()
+    #expect(rig.model.launchError != nil)
+    if case .failed = rig.model.phase {} else { Issue.record("expected the failed phase") }
   }
 }

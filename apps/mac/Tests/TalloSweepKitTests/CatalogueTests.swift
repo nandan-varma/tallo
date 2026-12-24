@@ -57,6 +57,27 @@ struct BoardIndexTests {
     #expect(board.age(now: at.addingTimeInterval(60)) == 60)
     #expect(BoardEntry(source: "a:c").age() == nil)
   }
+
+  @Test func aMalformedIndexIsAnErrorNotAnEmptyList() {
+    #expect(throws: (any Error).self) { try BoardEntry.decodeList(Data("{nope".utf8)) }
+  }
+}
+
+struct SweepFileTests {
+  @Test func readsAnExistingFileAndTreatsAMissingOneAsAbsent() throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "sweep-file-\(UUID().uuidString)")
+    #expect(try SweepFile.readIfPresent(url) == nil)
+    try Data("content".utf8).write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    #expect(try SweepFile.readIfPresent(url) == Data("content".utf8))
+  }
+
+  @Test func aDirectoryInPlaceOfAFileThrows() throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "unreadable-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: url) }
+    #expect(throws: (any Error).self) { _ = try SweepFile.readIfPresent(url) }
+  }
 }
 
 struct BoardChoicesTests {
@@ -89,6 +110,13 @@ struct BoardChoicesTests {
     try Data("{nope".utf8).write(to: file.url)
     #expect(throws: (any Error).self) { try file.read() }
   }
+
+  @Test func anUnreadableChoicesFileThrowsInsteadOfReadingAsEmpty() throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "boards-dir-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: url) }
+    #expect(throws: (any Error).self) { try BoardChoicesFile(url: url).read() }
+  }
 }
 
 struct PassTests {
@@ -99,12 +127,18 @@ struct PassTests {
       #"{"startedAt":"\#(f.string(from: t0))","endedAt":"\#(f.string(from: t0.addingTimeInterval(Double(secs))))","reason":"\#(reason)","due":\#(due),"done":\#(due),"failed":0,"stuck":0,"rowsWritten":5}"#
   }
 
-  @Test func theLastFinishedPassIgnoresStoppedOnesAndJunk() {
+  @Test func theLastFinishedPassIgnoresStoppedOnesAndCountsSkippedJunk() {
     let text = [line(100, secs: 600), line(200, secs: 1200), line(50, secs: 5, reason: "stopped"), "garbage"]
       .joined(separator: "\n")
-    let last = PassRecord.last(inLines: text)
-    #expect(last?.due == 200 && last?.duration == 1200)
+    let scan = PassRecord.scan(inLines: text)
+    #expect(scan.last?.due == 200 && scan.last?.duration == 1200)
+    #expect(scan.skippedLines == 1)
     #expect(PassRecord.last(inLines: "") == nil)
+    #expect(PassRecord.scan(inLines: "").skippedLines == 0)
+  }
+
+  @Test func aMalformedPlanIsAnErrorNotAnEmptyPlan() {
+    #expect(throws: (any Error).self) { try DuePlan.decode(Data("{nope".utf8)) }
   }
 
   private func freshness(due: Int) throws -> Freshness {
