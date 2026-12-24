@@ -40,21 +40,21 @@ public struct ControlFile: Sendable {
   }
 
   /// The lane orders in the file. They outlive a pass: the runner applies them again when the next one starts.
-  public func lanes() -> [String: LaneControl] {
-    guard let lanes = (try? read())?["lanes"] as? [String: [String: Any]] else { return [:] }
+  public func lanes() throws -> [String: LaneControl] {
+    guard let lanes = try read()["lanes"] as? [String: [String: Any]] else { return [:] }
     return lanes.mapValues {
       LaneControl(enabled: $0["enabled"] as? Bool, paused: $0["paused"] as? Bool, concurrency: $0["concurrency"] as? Int)
     }
   }
 
   /// The row budget the file orders, if any.
-  public func maxRowsWritten() -> Int? {
-    ((try? read())?["budget"] as? [String: Any])?["maxRowsWritten"] as? Int
+  public func maxRowsWritten() throws -> Int? {
+    (try read()["budget"] as? [String: Any])?["maxRowsWritten"] as? Int
   }
 
   /// The values currently in the file (empty when there is none).
   public func read() throws -> [String: Any] {
-    guard let data = try? Data(contentsOf: url), !data.isEmpty else { return [:] }
+    guard let data = try SweepFile.readIfPresent(url), !data.isEmpty else { return [:] }
     guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
       throw ControlError.notAnObject
     }

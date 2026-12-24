@@ -80,6 +80,7 @@ public struct SweepSettings: Equatable, Codable, Sendable {
     userPaused = try c.decodeIfPresent(Bool.self, forKey: .userPaused) ?? d.userPaused
     rules = try c.decodeIfPresent(PauseRules.self, forKey: .rules) ?? d.rules
     notifications = try c.decodeIfPresent(Notifications.self, forKey: .notifications) ?? d.notifications
+    // A style written by a newer build is not a failure: show the default until this build knows it.
     menuBar = (try? c.decodeIfPresent(MenuBarStyle.self, forKey: .menuBar)) ?? d.menuBar
   }
 }
@@ -110,14 +111,14 @@ public struct SettingsStore: Sendable {
 
   public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
-  public func load() -> SweepSettings {
-    guard let data = defaults.data(forKey: key),
-      let settings = try? JSONDecoder().decode(SweepSettings.self, from: data)
-    else { return SweepSettings() }
-    return settings
+  /// Missing settings are the defaults; saved settings that cannot be decoded throw instead of being reset.
+  public func load() throws -> SweepSettings {
+    guard let data = defaults.data(forKey: key) else { return SweepSettings() }
+    return try JSONDecoder().decode(SweepSettings.self, from: data)
   }
 
-  public func save(_ settings: SweepSettings) {
-    if let data = try? JSONEncoder().encode(settings) { defaults.set(data, forKey: key) }
+  public func save(_ settings: SweepSettings) throws {
+    let data = try JSONEncoder().encode(settings)
+    defaults.set(data, forKey: key)
   }
 }

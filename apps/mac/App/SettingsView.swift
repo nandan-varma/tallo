@@ -509,8 +509,13 @@ private struct AboutSettings: View {
   private func copyDiagnostics() {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    let settings = (try? encoder.encode(model.settings)).map { String(decoding: $0, as: UTF8.self) }
-      ?? "Could not encode settings."
+    let settings: String
+    do {
+      settings = String(decoding: try encoder.encode(model.settings), as: UTF8.self)
+    } catch {
+      settings = "Could not encode settings: \(error.localizedDescription)"
+      SweepLog.model.error("Could not encode diagnostics settings: \(error.localizedDescription, privacy: .public)")
+    }
     let text = """
     Tallo Sweep \(version)
     macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
@@ -523,7 +528,7 @@ private struct AboutSettings: View {
     NSPasteboard.general.setString(text, forType: .string)
     copied = true
     Task {
-      try? await Task.sleep(for: .seconds(2))
+      try? await Task.sleep(for: .seconds(2))  // cancelled when the window closes
       copied = false
     }
   }

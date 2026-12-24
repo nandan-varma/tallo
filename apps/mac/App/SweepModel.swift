@@ -34,9 +34,19 @@ final class SweepModel {
   private(set) var launchError: String?
   private(set) var lastExit: SweepProcess.Exit?
   private(set) var crashDetail = ""
-  /// The last failed write of `control.json` or `boards.json`, shown whatever the phase; cleared by the next one
-  /// that succeeds.
+  /// The last failed write of `control.json`, `boards.json` or the saved settings, shown whatever the phase;
+  /// cleared by the next one that succeeds.
   private(set) var writeError: String?
+  /// Sweep files that exist but could not be read or decoded on the last read, shown in the problem banner.
+  private(set) var sweepReadErrors: [String] = []
+  /// `boards.json` or `boards-index.json` could not be read on the last Boards load.
+  private(set) var boardsReadErrors: [String] = []
+  /// Saved settings could not be decoded at launch; stays shown until they are saved successfully.
+  private(set) var settingsReadError: String?
+  /// Every read failure the problem banner shows.
+  var readErrors: [String] {
+    sweepReadErrors + boardsReadErrors + [settingsReadError].compactMap { $0 }
+  }
   private(set) var isStarting = false
   /// Passes this app has tried to start since launch, by itself or by hand.
   private(set) var startAttempts = 0
@@ -78,7 +88,13 @@ final class SweepModel {
   var settings: SweepSettings {
     didSet {
       guard settings != oldValue else { return }
-      store.save(settings)
+      do {
+        try store.save(settings)
+        settingsReadError = nil
+        if writeError?.hasPrefix(Self.settingsSaveErrorPrefix) == true { writeError = nil }
+      } catch {
+        noteWriteError("\(Self.settingsSaveErrorPrefix): \(error.localizedDescription)")
+      }
       if settings.rules != oldValue.rules {
         let before = pause
         pause.rules = settings.rules
@@ -136,10 +152,21 @@ final class SweepModel {
   init(paths: SweepPaths = .standard, store: SettingsStore = SettingsStore()) {
     self.paths = paths
     self.store = store
-    let loaded = store.load()
+    var settingsError: String?
+    let loaded: SweepSettings
+    do {
+      loaded = try store.load()
+    } catch {
+      loaded = SweepSettings()
+      settingsError = "Could not read saved settings: \(error.localizedDescription)"
+    }
     settings = loaded
     pause = PauseCoordinator(rules: loaded.rules)
     if loaded.userPaused { pause.apply(.userPaused(true)) }
+    if let settingsError {
+      settingsReadError = settingsError
+      SweepLog.model.error("\(settingsError, privacy: .public)")
+    }
   }
 
   // MARK: Lifecycle
@@ -266,6 +293,7 @@ final class SweepModel {
         isStarting = true
       } catch {
         launchError = error.localizedDescription
+        SweepLog.model.error("Could not launch the sweep: \(error.localizedDescription, privacy: .public)")
       }
     }
     refreshKeepAwake()
@@ -395,6 +423,7 @@ final class SweepModel {
       let scheduled = next.map { $0 <= interval } ?? false
       let tolerance = scheduled ? 0 : PollCadence.tolerance(for: interval)
       try? await Task.sleep(for: .seconds(interval), tolerance: .seconds(tolerance))
+      // A cancelled sleep is how the loop is replaced or stopped; the loop condition ends it.
     }
   }
 
@@ -437,6 +466,7 @@ final class SweepModel {
     if snapshot.laneControls != laneControls { laneControls = snapshot.laneControls }
     if snapshot.budget != orderedBudget { orderedBudget = snapshot.budget }
     if let events = snapshot.events, events != self.events { self.events = events }
+    if snapshot.readErrors != sweepReadErrors { sweepReadErrors = snapshot.readErrors }
     let previous = health
     health = SweepHealth.evaluate(status: snapshot.status, awakeSince: wokeAt)
     if isAlive || health == .alive { isStarting = false }
@@ -542,25 +572,43 @@ final class SweepModel {
     } catch {
       catalogueRun = nil
       lookError = error.localizedDescription
+      SweepLog.model.error("Could not look at the catalogue: \(error.localizedDescription, privacy: .public)")
     }
   }
 
   private func lookFinished(_ exit: SweepProcess.Exit) async {
+    defer {
+      catalogueRun = nil
+      readSoon()
+    }
     if exit.status == 0 {
       // A runner from before plan.json exits cleanly without one; planning from nothing would ask again every minute.
-      let written = (try? Data(contentsOf: paths.plan)).flatMap { try? DuePlan.decode($0) }
+      let written: DuePlan?
+      do {
+        if let data = try SweepFile.readIfPresent(paths.plan) {
+          written = try DuePlan.decode(data)
+        } else {
+          written = nil
+        }
+      } catch {
+        let message = "Could not read plan.json: \(error.localizedDescription)"
+        lookError = message
+        SweepLog.model.error("\(message, privacy: .public)")
+        return
+      }
       if let written, written.updatedAt >= lastCatalogueAttempt.addingTimeInterval(-5) {
         lookError = nil
         plan = written
       } else {
         lookError = "The runner did not write plan.json. Update the tallo checkout (git pull) so it plans passes."
+        SweepLog.model.error("The runner did not write plan.json")
       }
     } else {
       let tail = await SweepReader.logTail(paths.dryRunLog, lines: 4)
-      lookError = Self.summary(of: tail, ok: false, status: exit.status)
+      let message = Self.summary(of: tail, ok: false, status: exit.status)
+      lookError = message
+      SweepLog.model.error("\(message, privacy: .public)")
     }
-    catalogueRun = nil
-    readSoon()
   }
 
   /// A posting disappears from search 14 days after its board's last complete listing: warn at 10.
@@ -597,6 +645,7 @@ final class SweepModel {
   /// How long the sweep may take to show a change we wrote to the control file (it reads every 3 seconds, writes
   /// its status every 5).
   private static let reportLag: TimeInterval = 10
+  private static let settingsSaveErrorPrefix = "Could not save settings"
 
   // MARK: Pausing
 
@@ -624,7 +673,17 @@ final class SweepModel {
     do {
       try control.setPaused(paused)
       writeError = nil
-    } catch { writeError = "Could not write the control file: \(error.localizedDescription)" }
+    } catch { noteWriteError("Could not write the control file: \(error.localizedDescription)") }
+  }
+
+  private func noteWriteError(_ message: String) {
+    writeError = message
+    SweepLog.model.error("\(message, privacy: .public)")
+  }
+
+  private func noteReadError(_ message: String) {
+    if !sweepReadErrors.contains(message) { sweepReadErrors.append(message) }
+    SweepLog.model.error("\(message, privacy: .public)")
   }
 
   private func refreshKeepAwake() {
@@ -680,9 +739,10 @@ final class SweepModel {
       try control.set(["lanes", lane, key], to: value)
       writeError = nil
     } catch {
-      writeError = "Could not write the control file: \(error.localizedDescription)"
+      noteWriteError("Could not write the control file: \(error.localizedDescription)")
     }
-    laneControls = control.lanes()
+    do { laneControls = try control.lanes() }
+    catch { noteReadError("Could not read control.json: \(error.localizedDescription)") }
     if launchError == Self.noLanesOn, batching.lanes?.isEmpty != true { launchError = nil }
     readSoon()
   }
@@ -694,9 +754,10 @@ final class SweepModel {
       try control.set(["budget", "maxRowsWritten"], to: rows)
       writeError = nil
     } catch {
-      writeError = "Could not write the control file: \(error.localizedDescription)"
+      noteWriteError("Could not write the control file: \(error.localizedDescription)")
     }
-    orderedBudget = control.maxRowsWritten()
+    do { orderedBudget = try control.maxRowsWritten() }
+    catch { noteReadError("Could not read control.json: \(error.localizedDescription)") }
   }
 
   /// The row budget in force: what the control file orders, else what the running sweep reports.
@@ -705,13 +766,14 @@ final class SweepModel {
   /// Reads the board list if the runner rewrote it since the last read (it is about 2 MB, so an unchanged one is
   /// not decoded again).
   func loadBoards() async {
-    guard let snapshot = await SweepReader.readBoards(paths, unlessModified: boardsModified) else { return }
+    let snapshot = await SweepReader.readBoards(paths, unlessModified: boardsModified)
     boardsModified = snapshot.modified
     if let list = snapshot.boards {
       boards = list
       boardsByID = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
-    if snapshot.choices != choices { choices = snapshot.choices }
+    if let choices = snapshot.choices, choices != self.choices { self.choices = choices }
+    if snapshot.readErrors != boardsReadErrors { boardsReadErrors = snapshot.readErrors }
   }
 
   func togglePin(_ id: String) { change { $0.togglePin(id) } }
@@ -763,7 +825,7 @@ final class SweepModel {
       }
       choices = next
     } catch {
-      writeError = "Could not save boards.json: \(error.localizedDescription)"
+      noteWriteError("Could not save boards.json: \(error.localizedDescription)")
     }
   }
 
@@ -775,7 +837,15 @@ final class SweepModel {
       boardRuns[id] = .finished(ok: false, detail: failure.problems.first?.message ?? "Could not start.")
     case .success(let command):
       let log = paths.boardLog(id)
-      try? FileManager.default.removeItem(at: log)
+      if FileManager.default.fileExists(atPath: log.path) {
+        do { try FileManager.default.removeItem(at: log) }
+        catch {
+          let message = "Could not clear the board's log: \(error.localizedDescription)"
+          boardRuns[id] = .finished(ok: false, detail: message)
+          SweepLog.model.error("\(message, privacy: .public)")
+          return
+        }
+      }
       let run = SweepProcess()
       boardProcesses[id] = run
       do {
@@ -786,6 +856,8 @@ final class SweepModel {
       } catch {
         boardProcesses[id] = nil
         boardRuns[id] = .finished(ok: false, detail: error.localizedDescription)
+        SweepLog.model.error(
+          "Could not launch collection of \(id, privacy: .public): \(error.localizedDescription, privacy: .public)")
       }
     }
   }
@@ -806,6 +878,7 @@ final class SweepModel {
   static func summary(of tail: String, ok: Bool, status: Int32) -> String {
     let messages = tail.split(separator: "\n").compactMap { line -> String? in
       guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else {
+        // Runner output is not always JSON; a plain line is the message itself.
         return String(line)
       }
       return (object["error"] as? String) ?? (object["msg"] as? String)

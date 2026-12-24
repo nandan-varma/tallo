@@ -17,30 +17,41 @@ struct EventLogTests {
   @Test func returnsTheLastEventsOldestFirst() throws {
     let (events, url) = try log((0..<20).map { line($0) })
     defer { try? FileManager.default.removeItem(at: url) }
-    let recent = events.recent(limit: 5)
+    let recent = try events.recent(limit: 5).events
     #expect(recent.map(\.message) == ["event 15", "event 16", "event 17", "event 18", "event 19"])
   }
 
-  @Test func skipsLinesThatDoNotParse() throws {
+  @Test func skipsLinesThatDoNotParseAndCountsThem() throws {
     let (events, url) = try log(
-      [line(1), "not json", line(2, level: "warn"), #"{"t":"bad","message":"x"}"#])
+      [line(1), "not json", line(2, level: "warn"), #"{"t":"bad","message":"x"}"#,
+       #"{"t":"2026-11-27T06:03:00.000Z","level":"loud","message":"x"}"#])
     defer { try? FileManager.default.removeItem(at: url) }
-    let recent = events.recent()
-    #expect(recent.map(\.message) == ["event 1", "event 2"])
-    #expect(recent.last?.level == .warn)
+    let page = try events.recent()
+    #expect(page.events.map(\.message) == ["event 1", "event 2"])
+    #expect(page.events.last?.level == .warn)
+    #expect(page.skippedLines == 3)
   }
 
-  @Test func aMissingFileIsEmpty() {
-    #expect(EventLog(url: URL(fileURLWithPath: "/nonexistent/events.jsonl")).recent().isEmpty)
+  @Test func aMissingFileIsEmpty() throws {
+    let page = try EventLog(url: URL(fileURLWithPath: "/nonexistent/events.jsonl")).recent()
+    #expect(page.events.isEmpty && page.skippedLines == 0)
+  }
+
+  @Test func anUnreadableFileThrowsInsteadOfLookingEmpty() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: "events-dir-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    #expect(throws: (any Error).self) { try EventLog(url: directory).recent() }
   }
 
   @Test func readsOnlyTheEndOfALargeFile() throws {
     let filler = (0..<6000).map { _ in line(1) }
     let (events, url) = try log(filler + [line(42)])
     defer { try? FileManager.default.removeItem(at: url) }
-    let recent = events.recent(limit: 3, tailBytes: 4096)
-    #expect(recent.last?.message == "event 42")
-    #expect(recent.count == 3)
+    let page = try events.recent(limit: 3, tailBytes: 4096)
+    #expect(page.events.last?.message == "event 42")
+    #expect(page.events.count == 3)
+    #expect(page.skippedLines == 0)
   }
 }
 
@@ -206,16 +217,34 @@ struct SweepSettingsTests {
     #expect(settings.userPaused)
   }
 
-  @Test func roundTripsThroughTheStore() {
+  @Test func roundTripsThroughTheStore() throws {
     let suite = "tallo-test-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let store = SettingsStore(defaults: defaults)
-    #expect(store.load() == SweepSettings())
+    #expect(try store.load() == SweepSettings())
     var settings = SweepSettings()
     settings.lanes = ["ashby"]
     settings.rules.pauseOnLowBattery = true
-    store.save(settings)
-    #expect(store.load() == settings)
+    try store.save(settings)
+    #expect(try store.load() == settings)
+  }
+
+  @Test func corruptSavedSettingsThrowInsteadOfUsingDefaults() throws {
+    let suite = "tallo-test-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(Data("{nope".utf8), forKey: "tallo.sweep.settings.v1")
+    let store = SettingsStore(defaults: defaults)
+    #expect(throws: (any Error).self) { try store.load() }
+  }
+
+  @Test func settingsThatCannotBeEncodedThrow() {
+    var settings = SweepSettings()
+    settings.rules.settleAfterWake = .nan
+    let suite = "tallo-test-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    #expect(throws: (any Error).self) { try SettingsStore(defaults: defaults).save(settings) }
   }
 }

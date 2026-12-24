@@ -58,10 +58,22 @@ struct SweepStatusTests {
     #expect(SweepStatus(lanes: [.init(name: "a")]).etaMinutes == nil)
   }
 
-  @Test func lanesComeInTheRunnersOrderThenByName() {
+  @Test func lanesComeInTheRunnersOrderThenByName() throws {
     let json = #"{"lanes":{"zeta":{},"workday":{},"greenhouse":{},"alpha":{}}}"#
-    let status = try? SweepStatus.decode(Data(json.utf8))
-    #expect(status?.lanes.map(\.name) == ["greenhouse", "workday", "alpha", "zeta"])
+    let status = try SweepStatus.decode(Data(json.utf8))
+    #expect(status.lanes.map(\.name) == ["greenhouse", "workday", "alpha", "zeta"])
+  }
+
+  @Test func aMalformedStatusFieldThrowsInsteadOfUsingADefault() {
+    #expect(throws: (any Error).self) { try SweepStatus.decode(Data(#"{"pid":"many"}"#.utf8)) }
+    #expect(throws: (any Error).self) { try SweepStatus.decode(Data(#"{"lanes":{"x":{"inFlight":"none"}}}"#.utf8)) }
+    #expect(throws: (any Error).self) { try SweepStatus.decode(Data(#"{"lanes":{"x":{"state":5}}}"#.utf8)) }
+    #expect(throws: (any Error).self) { try SweepStatus.decode(Data(#"{"lanes":{"x":{"boardsPerMin":"fast"}}}"#.utf8)) }
+  }
+
+  @Test func aFractionalCountIsRounded() throws {
+    let status = try SweepStatus.decode(Data(#"{"pid":799.4,"elapsedSec":12}"#.utf8))
+    #expect(status.pid == 799 && status.elapsedSec == 12)
   }
 
   @Test func aLaneWithNothingDueIsFinished() {

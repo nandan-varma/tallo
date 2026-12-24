@@ -22,8 +22,8 @@ public struct SweepStatus: Decodable, Equatable, Sendable {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? .distantPast
     startedAt = try c.decodeIfPresent(Date.self, forKey: .startedAt) ?? .distantPast
-    elapsedSec = c.count(.elapsedSec) ?? 0
-    pid = c.count(.pid) ?? 0
+    elapsedSec = try c.count(.elapsedSec) ?? 0
+    pid = try c.count(.pid) ?? 0
     state = try c.decodeIfPresent(RunState.self, forKey: .state) ?? .unknown("")
     global = try c.decodeIfPresent(Global.self, forKey: .global) ?? Global()
     cost = try c.decodeIfPresent(Cost.self, forKey: .cost) ?? Cost()
@@ -83,10 +83,10 @@ public struct SweepStatus: Decodable, Equatable, Sendable {
 
 extension KeyedDecodingContainer {
   /// A count the sweep wrote as a whole number or, for a rate it averaged, with a fraction (`799.4`).
-  fileprivate func count(_ key: Key) -> Int? {
-    if let whole = try? decodeIfPresent(Int.self, forKey: key) { return whole }
-    if let fraction = try? decodeIfPresent(Double.self, forKey: key), fraction.isFinite { return Int(fraction.rounded()) }
-    return nil
+  fileprivate func count(_ key: Key) throws -> Int? {
+    guard contains(key), try !decodeNil(forKey: key) else { return nil }
+    let number = try decode(Double.self, forKey: key)
+    return number.isFinite ? Int(number.rounded()) : nil
   }
 }
 
@@ -126,12 +126,12 @@ extension SweepStatus {
     public init() {}
     public init(from decoder: any Decoder) throws {
       let c = try decoder.container(keyedBy: CodingKeys.self)
-      inFlight = c.count(.inFlight) ?? 0
-      maxInFlight = c.count(.maxInFlight) ?? 0
-      capacity = c.count(.capacity) ?? 0
+      inFlight = try c.count(.inFlight) ?? 0
+      maxInFlight = try c.count(.maxInFlight) ?? 0
+      capacity = try c.count(.capacity) ?? 0
       paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
       stop = try c.decodeIfPresent(Bool.self, forKey: .stop) ?? false
-      ingestLatencyMs = c.count(.ingestLatencyMs) ?? 0
+      ingestLatencyMs = try c.count(.ingestLatencyMs) ?? 0
     }
     enum CodingKeys: String, CodingKey {
       case inFlight, maxInFlight, capacity, paused, stop, ingestLatencyMs
@@ -150,10 +150,10 @@ extension SweepStatus {
     public init() {}
     public init(from decoder: any Decoder) throws {
       let c = try decoder.container(keyedBy: CodingKeys.self)
-      rowsWritten = c.count(.rowsWritten) ?? 0
-      r2Puts = c.count(.r2Puts) ?? 0
-      rowsPerMin = c.count(.rowsPerMin) ?? 0
-      budget = c.count(.budget) ?? 0
+      rowsWritten = try c.count(.rowsWritten) ?? 0
+      r2Puts = try c.count(.r2Puts) ?? 0
+      rowsPerMin = try c.count(.rowsPerMin) ?? 0
+      budget = try c.count(.budget) ?? 0
       budgetUsedPct = try c.decodeIfPresent(Double.self, forKey: .budgetUsedPct) ?? 0
       budgetHeld = try c.decodeIfPresent(Bool.self, forKey: .budgetHeld) ?? false
     }
@@ -201,7 +201,7 @@ extension SweepStatus {
       public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        runningSec = c.count(.runningSec) ?? 0
+        runningSec = try c.count(.runningSec) ?? 0
       }
 
       /// The board without its platform prefix: `workday:cvshealth/CVS_Health_Careers` is `cvshealth/CVS_Health_Careers`.
@@ -234,22 +234,22 @@ extension SweepStatus {
 
       init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        state = try? c.decodeIfPresent(String.self, forKey: .state)
-        due = c.count(.due)
-        done = c.count(.done)
-        pending = c.count(.pending)
-        failedPermanent = c.count(.failedPermanent)
-        stuck = c.count(.stuck)
-        deferred = c.count(.deferred)
-        inFlight = try? c.decodeIfPresent([Board].self, forKey: .inFlight)
-        requests = c.count(.requests)
-        r429 = c.count(.r429)
-        requestsPerMin = c.count(.requestsPerMin)
-        boardsPerMin = try? c.decodeIfPresent(Double.self, forKey: .boardsPerMin)
-        etaMin = c.count(.etaMin)
-        errors = try? c.decodeIfPresent([String].self, forKey: .errors)
-        concurrency = c.count(.concurrency)
-        ceiling = c.count(.ceiling)
+        state = try c.decodeIfPresent(String.self, forKey: .state)
+        due = try c.count(.due)
+        done = try c.count(.done)
+        pending = try c.count(.pending)
+        failedPermanent = try c.count(.failedPermanent)
+        stuck = try c.count(.stuck)
+        deferred = try c.count(.deferred)
+        inFlight = try c.decodeIfPresent([Board].self, forKey: .inFlight)
+        requests = try c.count(.requests)
+        r429 = try c.count(.r429)
+        requestsPerMin = try c.count(.requestsPerMin)
+        boardsPerMin = try c.decodeIfPresent(Double.self, forKey: .boardsPerMin)
+        etaMin = try c.count(.etaMin)
+        errors = try c.decodeIfPresent([String].self, forKey: .errors)
+        concurrency = try c.count(.concurrency)
+        ceiling = try c.count(.ceiling)
       }
     }
 

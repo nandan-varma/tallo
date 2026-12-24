@@ -80,7 +80,7 @@ struct BoardsView: View {
     .task {
       while !Task.isCancelled {
         await model.loadBoards()
-        try? await Task.sleep(for: .seconds(10))
+        try? await Task.sleep(for: .seconds(10))  // cancelled when the window closes
       }
     }
   }
