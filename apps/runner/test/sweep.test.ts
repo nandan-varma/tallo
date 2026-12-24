@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Outcome, Timings } from "@tallo/collect";
 import type { SourceConfig } from "@tallo/contracts";
-import { createHostLimiter, podKey } from "@tallo/http";
+import { breakerFor, createHostLimiter, HttpError, podKey } from "@tallo/http";
+import { requestHosts } from "@tallo/platforms";
 import { afterEach, describe, expect, it } from "vitest";
 import { estimateCost, guardedFetch, planSweep, withErrorText } from "../src/sweep/board.ts";
 import { classifyError, classifyOutcome } from "../src/sweep/classify.ts";
@@ -51,6 +52,21 @@ const outcome = (over: Partial<Outcome> = {}): Outcome =>
     ...over,
   }) as Outcome;
 const ok = { outcome: outcome(), cost: { rows: 10, r2Puts: 1 } };
+const refusedOutcome = (wait: number, host = "ats.rippling.com") => ({
+  outcome: outcome({
+    listingComplete: false,
+    issues: [
+      {
+        code: "blocked",
+        message: `${host} refused 3 requests in a row (403 or 429); not asking again for ${Math.ceil(wait / 1000)} s`,
+        retryable: false,
+        retryAfterMs: wait,
+        host,
+      } as never,
+    ],
+  }),
+  cost: { rows: 0, r2Puts: 0 },
+});
 const fast: Timing = {
   tickMs: 5,
   controlMs: 20,
@@ -283,6 +299,176 @@ describe("adaptive perHost", () => {
     expect(second.status().lanes.ashby!.learned).toBe(true);
     const stale = await run(t + 8 * 24 * 3_600_000);
     expect(stale.lanes[0]!.learned).toBe(false);
+  });
+});
+
+describe("request hosts", () => {
+  const src = (platform: string, key: string, params: Record<string, string> = {}) => ({
+    id: `${platform}:${key}`,
+    platform,
+    key,
+    company: key,
+    params,
+  });
+  it("picks the platform's real hosts instead of every allowlisted host", () => {
+    expect(requestHosts(src("greenhouse", "a"))).toEqual(["boards-api.greenhouse.io"]);
+    expect(requestHosts(src("greenhouse", "a", { region: "eu" }))).toEqual([
+      "boards-api.eu.greenhouse.io",
+    ]);
+    expect(requestHosts(src("lever", "a"))).toEqual(["api.lever.co"]);
+    expect(requestHosts(src("lever", "a", { region: "eu" }))).toEqual(["api.eu.lever.co"]);
+    expect(requestHosts(src("phenom", "www.jobs-ups.com"))).toEqual(["www.jobs-ups.com"]);
+    expect(requestHosts(src("successfactors", "jobs.deere.com"))).toEqual(["jobs.deere.com"]);
+    expect(requestHosts(src("radancy", "www.att.jobs"))).toEqual(["www.att.jobs"]);
+    expect(requestHosts(src("icims", "careers-acme"))).toEqual(["careers-acme.icims.com"]);
+    expect(requestHosts(src("icims", "careers-acme", { jibeHost: "jobs.wakemed.org" }))).toEqual([
+      "jobs.wakemed.org",
+    ]);
+    expect(requestHosts(src("personio", "acme"))).toEqual(["acme.jobs.personio.de"]);
+    expect(requestHosts(src("teamtailor", "acme"))).toEqual(["acme.teamtailor.com"]);
+    expect(requestHosts(src("bestbuy", "jobs.bestbuy.com"))).toEqual([
+      "jobs.bestbuy.com",
+      "bestbuy.service-now.com",
+    ]);
+    expect(requestHosts(src("workday", "a/x", { wd: "wd1" }))).toEqual(["wd1.myworkdayjobs.com"]);
+    expect(requestHosts(src("oraclecloud", "jpmc.fa.oraclecloud.com"))).toEqual([
+      "fa.oraclecloud.com",
+    ]);
+    expect(requestHosts(src("oraclecloud", "enterpriseplatform.dell.com"))).toEqual([
+      "enterpriseplatform.dell.com",
+    ]);
+    expect(requestHosts(src("unknown", "x"))).toEqual([]);
+  });
+});
+
+describe("refused hosts", () => {
+  it("gates a Teamtailor board only by its own per-company host", () => {
+    const l = new Lane(
+      def("teamtailor", 2),
+      [board("teamtailor", "alpha"), board("teamtailor", "beta")],
+      tuning,
+      () => {},
+    );
+    const now = Date.now();
+    breakerFor(l.limiterFor("teamtailor")).restore(
+      {
+        "alpha.teamtailor.com": { trips: 1, openUntil: now + 60_000, lastRefusalAt: now },
+      },
+      now,
+    );
+    expect(l.take(now)!.source.key).toBe("beta");
+    expect(l.take(now)).toBeUndefined();
+  });
+
+  it("gates only the Workday pod whose breaker is open", () => {
+    const d = { ...def("workday", 4), multiHost: true };
+    const wdBoard = (key: string, wd: string): SourceConfig => ({
+      ...board("workday", key),
+      params: { wd },
+    });
+    const l = new Lane(d, [wdBoard("a/x", "wd1"), wdBoard("b/y", "wd5")], tuning, () => {});
+    const now = Date.now();
+    breakerFor(l.limiterFor("workday")).restore(
+      {
+        "wd1.myworkdayjobs.com": { trips: 1, openUntil: now + 60_000, lastRefusalAt: now },
+      },
+      now,
+    );
+    expect(l.take(now)!.source.id).toBe("workday:b/y");
+  });
+
+  it("gates a custom Oracle host independently of a pod", () => {
+    const custom: SourceConfig = {
+      id: "oraclecloud:enterpriseplatform.dell.com",
+      platform: "oraclecloud",
+      key: "enterpriseplatform.dell.com",
+      company: "Dell",
+      params: { siteNumber: "1" },
+    };
+    const pod: SourceConfig = {
+      id: "oraclecloud:jpmc.fa.oraclecloud.com",
+      platform: "oraclecloud",
+      key: "jpmc.fa.oraclecloud.com",
+      company: "JPMC",
+      params: { siteNumber: "1" },
+    };
+    const laneDef = { ...def("oracle-icims", 2), platforms: ["oraclecloud"] };
+    const l = new Lane(laneDef, [custom, pod], tuning, () => {});
+    const now = Date.now();
+    breakerFor(l.limiterFor("oraclecloud")).restore(
+      {
+        "enterpriseplatform.dell.com": {
+          trips: 1,
+          openUntil: now + 60_000,
+          lastRefusalAt: now,
+        },
+      },
+      now,
+    );
+    expect(l.take(now)!.source.id).toBe("oraclecloud:jpmc.fa.oraclecloud.com");
+  });
+
+  const probeLane = () => {
+    const l = new Lane(
+      def("rippling", 2),
+      [board("rippling", "a"), board("rippling", "b")],
+      tuning,
+      () => {},
+    );
+    const breaker = breakerFor(l.limiterFor("rippling"));
+    const now = Date.now();
+    breaker.restore(
+      { "ats.rippling.com": { trips: 1, openUntil: now - 1, lastRefusalAt: now } },
+      now,
+    );
+    return { l, breaker, now };
+  };
+
+  it("a probe whose first request succeeds releases other boards while it is still in flight", () => {
+    const { l, breaker, now } = probeLane();
+    const probe = l.take(now)!;
+    expect(probe.source.key).toBe("a");
+    l.inFlight.set(probe.source.id, now);
+    expect(l.take(now)).toBeUndefined();
+    breaker.admit("ats.rippling.com", "https://ats.rippling.com/x");
+    breaker.report("ats.rippling.com", 200);
+    expect(l.take(now)!.source.key).toBe("b");
+  });
+
+  it("a probe that fails before contacting the host keeps other boards held until it finishes", () => {
+    const { l, breaker, now } = probeLane();
+    const probe = l.take(now)!;
+    l.inFlight.set(probe.source.id, now);
+    breaker.admit("ats.rippling.com", "https://ats.rippling.com/x");
+    breaker.report("ats.rippling.com", 0);
+    expect(breaker.state("ats.rippling.com")).toMatchObject({ probing: false, tripped: true });
+    expect(l.take(now)).toBeUndefined();
+    l.boardFinished(probe.source);
+    l.inFlight.delete(probe.source.id);
+    expect(l.take(now)!.source.key).toBe("b");
+  });
+
+  it("a board that finishes without touching the tripped host does not serialize others", () => {
+    const l = new Lane(
+      def("phenom", 4),
+      [board("phenom", "careers.rtx.com"), board("phenom", "careers.usbank.com")],
+      tuning,
+      () => {},
+    );
+    const breaker = breakerFor(l.limiterFor("phenom"));
+    const now = Date.now();
+    breaker.restore(
+      {
+        "www.jobs-ups.com": { trips: 1, openUntil: now - 1, lastRefusalAt: now },
+      },
+      now,
+    );
+    const first = l.take(now)!;
+    expect(first.source.key).toBe("careers.rtx.com");
+    l.inFlight.set(first.source.id, now);
+    expect(l.take(now)?.source.key).toBe("careers.usbank.com");
+    l.boardFinished(first.source);
+    l.inFlight.delete(first.source.id);
   });
 });
 
@@ -861,6 +1047,161 @@ describe("sweep", () => {
     expect(t.lane("a").done).toBe(1);
   });
 
+  it("a refused verdict defers without spending an attempt", async () => {
+    let now = 1_000_000;
+    let calls = 0;
+    const t = setup(
+      [def("rippling", 1)],
+      { rippling: ["x"] },
+      async () => {
+        calls++;
+        return calls === 1 ? refusedOutcome(20_000) : ok;
+      },
+      { now: () => now },
+    );
+    const run = t.sweep.run();
+    await until(() => t.lane("rippling").deferred.length === 1);
+    const l = t.lane("rippling");
+    expect(l.deferred[0]!.attempts).toBe(0);
+    expect(l.stuck).toBe(0);
+    expect(l.failedPermanent).toBe(0);
+    expect(l.refused).toBe(0);
+    now += 20_001;
+    expect(await run).toBe("finished");
+    expect(calls).toBe(2);
+    expect(l.done).toBe(1);
+  });
+
+  it("a long refusal skips the board for the pass and counts it refused", async () => {
+    const t = setup([def("rippling", 1)], { rippling: ["x"] }, async () =>
+      refusedOutcome(30 * 60_000),
+    );
+    await t.sweep.run();
+    const l = t.lane("rippling");
+    expect(l.refused).toBe(1);
+    expect(l.due).toBe(1);
+    expect(l.failedPermanent).toBe(0);
+    expect(l.stuck).toBe(0);
+    expect(l.done).toBe(0);
+    expect(t.sweep.status().lanes.rippling!.refused).toBe(1);
+    expect(formatStatus(t.sweep.status(), [])).toMatch(/refd/);
+    expect(readFileSync(t.paths.events, "utf8")).toMatch(
+      /rippling: x skipped this pass: ats\.rippling\.com refusing for 30 min/,
+    );
+    const pass = JSON.parse(readFileSync(t.paths.passes, "utf8").trim().split("\n").at(-1)!);
+    expect(pass).toMatchObject({ due: 1, refused: 1 });
+  });
+
+  it("restores learned breakers for a Workday pod and a single-host platform", async () => {
+    let calls = 0;
+    const wd: SourceConfig = {
+      id: "workday:a/x",
+      platform: "workday",
+      key: "a/x",
+      company: "A",
+      params: { wd: "wd1" },
+    };
+    dir = mkdtempSync(join(tmpdir(), "sweep-"));
+    const paths = sweepPaths(dir);
+    const sweep = new Sweep({
+      lanes: [def("workday", 1), def("rippling", 1)],
+      work: new Map([
+        ["workday", [wd]],
+        ["rippling", [board("rippling", "x")]],
+      ]),
+      runBoard: async () => {
+        calls++;
+        return ok;
+      },
+      paths,
+      tuning,
+      timing: fast,
+      random: () => 0.5,
+    });
+    const now = Date.now();
+    writeFileSync(
+      paths.learned,
+      JSON.stringify({
+        savedAt: now,
+        lanes: "invalid",
+        breakers: {
+          workday: {
+            "wd1.myworkdayjobs.com": {
+              trips: 1,
+              openUntil: now + 200,
+              lastRefusalAt: now,
+            },
+          },
+          rippling: {
+            "ats.rippling.com": { trips: 1, openUntil: now + 200, lastRefusalAt: now },
+          },
+        },
+      }),
+    );
+    const run = sweep.run();
+    await sleep(40);
+    expect(calls).toBe(0);
+    expect(sweep.status().lanes.workday!.state).toBe("waiting");
+    expect(sweep.status().lanes.rippling!.state).toBe("waiting");
+    expect(await run).toBe("finished");
+    expect(calls).toBe(2);
+  });
+
+  it("drops a board whose restored breaker is held beyond refusalWaitMs without a run", async () => {
+    let calls = 0;
+    const t = setup([def("rippling", 1)], { rippling: ["x"] }, async () => {
+      calls++;
+      return ok;
+    });
+    const now = Date.now();
+    writeFileSync(
+      t.paths.learned,
+      JSON.stringify({
+        savedAt: now,
+        lanes: {},
+        breakers: {
+          rippling: {
+            "ats.rippling.com": {
+              trips: 1,
+              openUntil: now + 30 * 60_000,
+              lastRefusalAt: now,
+            },
+          },
+        },
+      }),
+    );
+    await t.sweep.run();
+    expect(calls).toBe(0);
+    expect(t.lane("rippling").refused).toBe(1);
+    expect(t.lane("rippling").due).toBe(1);
+    expect(readFileSync(t.paths.events, "utf8")).toMatch(
+      /rippling: x skipped this pass: ats\.rippling\.com refusing for 30 min/,
+    );
+  });
+
+  it("saves breaker snapshots in learned.json", async () => {
+    const t = setup([def("rippling", 1)], { rippling: ["x"] }, async (_source, lane) => {
+      breakerFor(lane.limiterFor("rippling")).report("ats.rippling.com", 403, {
+        cfMitigated: true,
+      });
+      return refusedOutcome(30 * 60_000);
+    });
+    await t.sweep.run();
+    const saved = JSON.parse(readFileSync(t.paths.learned, "utf8"));
+    expect(saved.breakers.rippling["ats.rippling.com"]).toMatchObject({ trips: 1 });
+  });
+
+  it("ignores learned breakers that are absent or invalid", async () => {
+    const t = setup([def("rippling", 1)], { rippling: ["x"] }, async () => ok);
+    writeFileSync(
+      t.paths.learned,
+      JSON.stringify({ savedAt: Date.now(), lanes: {}, breakers: "nonsense" }),
+    );
+    await t.sweep.run();
+    expect(t.lane("rippling").done).toBe(1);
+    expect(t.sweep.events.some((e) => e.includes("learned breakers ignored"))).toBe(true);
+  });
+
   it("does not retry a permanent failure", async () => {
     let calls = 0;
     const t = setup([def("a", 1)], { a: ["gone", "fine"] }, async (source) => {
@@ -1144,6 +1485,81 @@ describe("settings and classification", () => {
         }),
       ),
     ).toMatchObject({ kind: "retryable", busy: true });
+    expect(
+      classifyError(
+        new HttpError(
+          "blocked",
+          "ats.rippling.com refused 3 requests in a row (403 or 429); not asking again for 600 s",
+          "https://ats.rippling.com/jobs",
+          0,
+          600_000,
+          "ats.rippling.com",
+          true,
+        ),
+      ),
+    ).toMatchObject({
+      kind: "refused",
+      host: "ats.rippling.com",
+      retryAfterMs: 600_000,
+    });
+    expect(
+      classifyOutcome(
+        outcome({
+          listingComplete: false,
+          issues: [
+            {
+              code: "blocked",
+              message:
+                "ats.rippling.com refused 3 requests in a row (403 or 429); not asking again for 600 s",
+              retryAfterMs: 600_000,
+              host: "ats.rippling.com",
+              breaker: true,
+            } as never,
+          ],
+        }),
+      ),
+    ).toMatchObject({
+      kind: "refused",
+      host: "ats.rippling.com",
+      retryAfterMs: 600_000,
+    });
+    // Ordinary 403 responses carrying Retry-After (even a long one or 0) are not breaker refusals.
+    for (const retryAfterMs of [3_600_000, 0]) {
+      expect(
+        classifyError(
+          new HttpError("http", "HTTP 403", "https://h.example.com/x", 403, retryAfterMs),
+        ).kind,
+      ).toBe("permanent");
+      expect(
+        classifyOutcome(
+          outcome({
+            listingComplete: false,
+            issues: [
+              {
+                code: "http",
+                message: "HTTP 403",
+                status: 403,
+                retryable: false,
+                retryAfterMs,
+              },
+            ],
+          }),
+        ).kind,
+      ).toBe("permanent");
+    }
+    // The egress guard also says blocked, but carries no breaker origin: it stays permanent.
+    expect(
+      classifyError(new HttpError("blocked", "Host not allowed: evil.com", "https://evil.com/x"))
+        .kind,
+    ).toBe("permanent");
+    expect(
+      classifyOutcome(
+        outcome({
+          listingComplete: false,
+          issues: [{ code: "blocked", message: "Redirected off the allowlist" }],
+        }),
+      ).kind,
+    ).toBe("permanent");
     expect(classifyError(http(422)).kind).toBe("permanent");
     expect(classifyError(new TypeError("fetch failed")).kind).toBe("retryable");
     expect(classifyError(new Error("invalid shape")).kind).toBe("permanent");

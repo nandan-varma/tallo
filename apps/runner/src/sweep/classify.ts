@@ -19,7 +19,26 @@ function errorText(error: unknown): string {
 export type Verdict =
   | { kind: "ok" }
   | { kind: "retryable"; reason: string; retryAfterMs?: number; busy?: true }
+  | { kind: "refused"; host: string; retryAfterMs: number; reason: string }
   | { kind: "permanent"; reason: string };
+
+function hostOf(error: unknown): string {
+  const host = (error as { host?: unknown } | null)?.host;
+  if (typeof host === "string" && host) return host;
+  const url = (error as { url?: unknown } | null)?.url;
+  if (typeof url === "string") {
+    try {
+      return new URL(url).host;
+    } catch {
+      // fall through
+    }
+  }
+  return "";
+}
+
+function hostFromMessage(message: string): string {
+  return /^([a-z0-9.-]+) (?:refused|is refusing) /i.exec(message)?.[1] ?? "";
+}
 
 /** A board that threw (ingest 503 'Database busy', 409 busy, network, or a bug). */
 export function classifyError(error: unknown): Verdict {
@@ -27,6 +46,23 @@ export function classifyError(error: unknown): Verdict {
   const text = errorText(error);
   const failure = failureOf(error);
   const after = failure.retryAfterMs === undefined ? {} : { retryAfterMs: failure.retryAfterMs };
+  const raw = error as {
+    kind?: unknown;
+    host?: unknown;
+    breaker?: unknown;
+    retryAfterMs?: unknown;
+  } | null;
+  const retryAfterMs =
+    failure.retryAfterMs ?? (typeof raw?.retryAfterMs === "number" ? raw.retryAfterMs : undefined);
+  const host = failure.host ?? (typeof raw?.host === "string" && raw.host ? raw.host : undefined);
+  const fromBreaker = failure.breaker === true || raw?.breaker === true || host !== undefined;
+  if (raw?.kind === "blocked" && retryAfterMs !== undefined && fromBreaker)
+    return {
+      kind: "refused",
+      host: host ?? hostOf(error),
+      retryAfterMs,
+      reason: message.slice(0, 160),
+    };
   if (failure.retryable) {
     if (failure.status === 409 && NOT_RUNNING.test(text))
       return { kind: "retryable", reason: RUN_LAPSED_REASON, ...after };
@@ -56,6 +92,19 @@ export function classifyOutcome(outcome: Outcome): Verdict {
   if (outcome.notModified) return { kind: "ok" };
   if (outcome.boardNotFound) return { kind: "permanent", reason: "404 board gone" };
   const issues = outcome.issues;
+  const breaker = issues.find((i) => {
+    const meta = i as { host?: unknown; breaker?: unknown };
+    const fromBreaker =
+      meta.breaker === true || (typeof meta.host === "string" && meta.host !== "");
+    return i.retryAfterMs !== undefined && i.retryable !== true && fromBreaker;
+  });
+  if (breaker)
+    return {
+      kind: "refused",
+      host: (breaker as { host?: string }).host ?? hostFromMessage(breaker.message),
+      retryAfterMs: breaker.retryAfterMs!,
+      reason: breaker.message.slice(0, 120),
+    };
   const retry = issues.find((i) => i.retryable === true);
   if (retry) {
     const lapsed = retry.status === 409 && NOT_RUNNING.test(retry.message);

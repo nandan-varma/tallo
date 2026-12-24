@@ -38,7 +38,11 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/i;
 const jibeHostOf = (source: SourceConfig): string | undefined =>
   typeof source.params.jibeHost === "string" ? source.params.jibeHost : undefined;
 
-const portalUrl = (source: SourceConfig) => `https://${source.key}.icims.com`;
+const portalHost = (source: SourceConfig) => `${source.key}.icims.com`;
+export const requestHosts = (source: SourceConfig): string[] => [
+  jibeHostOf(source) ?? portalHost(source),
+];
+const portalUrl = (source: SourceConfig) => `https://${portalHost(source)}`;
 const clean = (text: string | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
 
 /** `{label, value}` pairs from an `iCIMS_JobHeaderGroup` (label: its text, else its screen-reader text). */

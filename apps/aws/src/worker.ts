@@ -320,6 +320,7 @@ export async function handleMessage(
     runDate: string,
   ): { options: import("@tallo/collect").EngineOptions; ingest: Ingest } => {
     const sleep = runtime.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+    // Its host breaker is per message here only: the cloud has no persisted/shared breaker in this change.
     const baseLimiter = createHostLimiter({
       hostKey: podKey,
       perHostConcurrency: (host) => policyForHost(host).concurrency,
@@ -406,8 +407,9 @@ export async function handleMessage(
     progress: Progress,
     planStored: boolean,
     slices: number,
+    built: ReturnType<typeof makeOptions>,
   ): Promise<WorkerSummary> => {
-    const { options, ingest } = makeOptions(source, runId, runDate);
+    const { options, ingest } = built;
     let asked = 0;
     const sliceStarted = nowMs();
     const stop = () => {
@@ -469,6 +471,7 @@ export async function handleMessage(
 
   if (message.kind === "slice") {
     const plan = await loadPlan(scratchOf(objects), message.runId);
+    const built = makeOptions(plan.source, message.runId, message.runDate);
     return resume(
       plan.source,
       message.runId,
@@ -477,6 +480,7 @@ export async function handleMessage(
       message.progress,
       true,
       message.slices ?? 1,
+      built,
     );
   }
 
@@ -490,10 +494,10 @@ export async function handleMessage(
   }
   const startedAt = nowSec();
   await markStart(store, source, runId, startedAt);
-  const { options } = makeOptions(source, runId, runDate);
+  const built = makeOptions(source, runId, runDate);
   let begun: Awaited<ReturnType<typeof begin>>;
   try {
-    begun = await begin(options, {
+    begun = await begin(built.options, {
       runId,
       source,
       runnerId: runtime.config.runnerId,
@@ -510,7 +514,7 @@ export async function handleMessage(
   if ("finished" in begun) {
     return finish(source, runId, runDate, startedAt, begun.finished, message.slices ?? 1);
   }
-  return resume(source, runId, runDate, begun.plan, begun.progress, false, 0);
+  return resume(source, runId, runDate, begun.plan, begun.progress, false, 0, built);
 }
 
 // --- Lambda entry point -------------------------------------------------------

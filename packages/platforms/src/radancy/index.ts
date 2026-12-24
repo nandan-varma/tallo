@@ -187,6 +187,8 @@ function* sitemapPostings(xml: string, host: string): Generator<RawPosting> {
   }
 }
 
+export const requestHosts = (source: SourceConfig): string[] => [source.key];
+
 export const radancy: Platform = {
   id: "radancy",
   version: 1,

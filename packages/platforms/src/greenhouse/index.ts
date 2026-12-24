@@ -12,8 +12,11 @@ import {
   workModeOf,
 } from "../kit.ts";
 
-const base = (s: SourceConfig) =>
-  `https://${s.params.region === "eu" ? "boards-api.eu.greenhouse.io" : "boards-api.greenhouse.io"}/v1/boards/${s.key}/jobs`;
+const HOST = "boards-api.greenhouse.io";
+const EU_HOST = "boards-api.eu.greenhouse.io";
+const hostOf = (s: SourceConfig) => (s.params.region === "eu" ? EU_HOST : HOST);
+export const requestHosts = (s: SourceConfig): string[] => [hostOf(s)];
+const base = (s: SourceConfig) => `https://${hostOf(s)}/v1/boards/${s.key}/jobs`;
 
 /**
  * Pay ranges are cents with a free-text title ("Annual Salary:"). The interval is what the title states;

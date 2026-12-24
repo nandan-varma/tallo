@@ -2,7 +2,10 @@ import type { Money, PayInterval, Platform, SourceConfig } from "@tallo/contract
 import { arr, id, num, obj, str } from "@tallo/contracts";
 import { describe, isoFromMs, locations, requireKey, rows, workModeOf } from "../kit.ts";
 
-const host = (s: SourceConfig) => (s.params.region === "eu" ? "api.eu.lever.co" : "api.lever.co");
+const HOST = "api.lever.co";
+const EU_HOST = "api.eu.lever.co";
+const host = (s: SourceConfig) => (s.params.region === "eu" ? EU_HOST : HOST);
+export const requestHosts = (s: SourceConfig): string[] => [host(s)];
 
 const INTERVALS: Record<string, PayInterval> = {
   "per-year-salary": "year",

@@ -80,6 +80,8 @@ function parseJobPage(html: string): JsonObject {
   return { jsonLd: ld };
 }
 
+export const requestHosts = (source: SourceConfig): string[] => [source.key];
+
 export const phenom: Platform = {
   id: "phenom",
   version: 1,

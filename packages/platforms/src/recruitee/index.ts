@@ -1,4 +1,4 @@
-import type { Json, Money, PayInterval, Platform, WorkMode } from "@tallo/contracts";
+import type { Json, Money, PayInterval, Platform, SourceConfig, WorkMode } from "@tallo/contracts";
 import { arr, id, isObject, obj, str } from "@tallo/contracts";
 import { describe, locations, lookup, requireKey, SchemaError } from "../kit.ts";
 
@@ -38,6 +38,9 @@ function workModeOf(flags: {
   return set.length === 1 ? set[0] : undefined;
 }
 
+const HOST_SUFFIX = "recruitee.com";
+export const requestHosts = (source: SourceConfig): string[] => [`${source.key}.${HOST_SUFFIX}`];
+
 export const recruitee: Platform = {
   id: "recruitee",
   version: 1,
@@ -46,7 +49,7 @@ export const recruitee: Platform = {
 
   async *list(source, ctx) {
     // One request per board: the public offers feed carries the full description.
-    const { data } = await ctx.http.getJson(`https://${source.key}.recruitee.com/api/offers/`);
+    const { data } = await ctx.http.getJson(`https://${requestHosts(source)[0]}/api/offers/`);
     const offers = obj(data).offers;
     if (!Array.isArray(offers) || !offers.every(isObject))
       throw new SchemaError("Expected {offers: [...]} from Recruitee");
