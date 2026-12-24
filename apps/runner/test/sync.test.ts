@@ -185,6 +185,20 @@ describe("verifySource", () => {
   });
 });
 
+describe("verifySource full listing", () => {
+  it("lists the whole board when fullList is on and still fetches only the sample", async () => {
+    let requests = 0;
+    const fetch = greenhouse();
+    const counted: typeof fetch = async (input, init) => {
+      requests++;
+      return fetch(input, init);
+    };
+    const report = await verifySource(source, 1, counted, undefined, true);
+    expect(report).toMatchObject({ listed: 2, sampled: 1, complete: true });
+    expect(requests).toBe(1);
+  });
+});
+
 describe("dead boards", () => {
   const gone = () => greenhouse({ listing: () => new Response("", { status: 404 }) });
   const sourceRow = async (app: ReturnType<typeof stack>["app"]) =>

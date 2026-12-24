@@ -67,6 +67,7 @@ export async function verifySource(
   sampleSize = 5,
   fetchImpl?: typeof fetch,
   limiter?: HostLimiter,
+  fullList = false,
 ): Promise<Verification> {
   const platform = platformFor(source);
   const issues: Issue[] = [];
@@ -76,7 +77,7 @@ export async function verifySource(
       ...(limiter ? { limiter } : { perHostConcurrency: 4 }),
       ...(fetchImpl ? { fetch: fetchImpl } : {}),
     }),
-    maxPostings: sampleSize,
+    maxPostings: fullList ? Number.MAX_SAFE_INTEGER : sampleSize,
     record: (i) => void issues.push(i),
   };
   const listed: RawPosting[] = [];
@@ -89,7 +90,7 @@ export async function verifySource(
       break;
     }
     listed.push(next.value);
-    if (listed.length >= sampleSize) {
+    if (!fullList && listed.length >= sampleSize) {
       await gen.return({ complete: false, emptyIsAuthoritative: false });
       break;
     }
@@ -100,7 +101,7 @@ export async function verifySource(
   const unread = new Set<string>();
   const mapped: MappedJob[] = [];
   const warnings: string[] = [];
-  for (const posting of listed) {
+  for (const posting of fullList ? listed.slice(0, sampleSize) : listed) {
     const full: RawPosting = platform.detail
       ? { ...posting, detail: await platform.detail(source, posting, ctx) }
       : posting;

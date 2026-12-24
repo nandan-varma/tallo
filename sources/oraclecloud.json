@@ -171,12 +171,185 @@
     }
   },
   {
-    "key": "ibxwjb.fa.ocs.oraclecloud.com",
+    "key": "ibxwjb.fa.ocs.oraclecloud.com/2016-01-01-2016-08-25",
     "company": "Dollar General",
     "params": {
       "siteNumber": "CX_1",
       "sitePath": "CX_1",
-      "defaultSite": true
+      "defaultSite": true,
+      "postingStartDate": "2016-01-01",
+      "postingEndDate": "2016-08-25"
+    }
+  },
+  {
+    "key": "ibxwjb.fa.ocs.oraclecloud.com/2016-08-26-a",
+    "company": "Dollar General",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true,
+      "postingStartDate": "2016-08-26",
+      "postingEndDate": "2016-08-26",
+      "selectedLocationsFacet": "100000008868300;100000008867806"
+    }
+  },
+  {
+    "key": "ibxwjb.fa.ocs.oraclecloud.com/2016-08-26-b",
+    "company": "Dollar General",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true,
+      "postingStartDate": "2016-08-26",
+      "postingEndDate": "2016-08-26",
+      "selectedLocationsFacet": "100000008867793;100000008868157;100000008868261"
+    }
+  },
+  {
+    "key": "ibxwjb.fa.ocs.oraclecloud.com/2016-08-26-c",
+    "company": "Dollar General",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true,
+      "postingStartDate": "2016-08-26",
+      "postingEndDate": "2016-08-26",
+      "selectedLocationsFacet": "100000008868287;100000008868053;100000008868183"
+    }
+  },
+  {
+    "key": "ibxwjb.fa.ocs.oraclecloud.com/2016-08-26-d",
+    "company": "Dollar General",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true,
+      "postingStartDate": "2016-08-26",
+      "postingEndDate": "2016-08-26",
+      "selectedLocationsFacet": "100000008868222;100000008867923;100000008867871;100000008867975;100000008867910"
+    }
+  },
+  {
+    "key": "ibxwjb.fa.ocs.oraclecloud.com/2016-08-26-e",
+    "company": "Dollar General",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true,
+      "postingStartDate": "2016-08-26",
+      "postingEndDate": "2016-08-26",
+      "selectedLocationsFacet": "100000008868014;100000008868196;100000008867897;100000008868378;100000008867884;100000008868391;100000008868040;100000008868131;100000008868469;100000008868547;100000008868274;100000008868092;100000008868105;100000008868209;100000008868326;100000008868248"
+    }
+  },
+  {
+    "key": "ibxwjb.fa.ocs.oraclecloud.com/2016-08-27-2017-12-31",
+    "company": "Dollar General",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true,
+      "postingStartDate": "2016-08-27",
+      "postingEndDate": "2017-12-31"
+    }
+  },
+  {
+    "key": "ibxwjb.fa.ocs.oraclecloud.com/2018-2019",
+    "company": "Dollar General",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true,
+      "postingStartDate": "2018-01-01",
+      "postingEndDate": "2019-12-31"
+    }
+  },
+  {
+    "key": "ibxwjb.fa.ocs.oraclecloud.com/2020-2021",
+    "company": "Dollar General",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true,
+      "postingStartDate": "2020-01-01",
+      "postingEndDate": "2021-12-31"
+    }
+  },
+  {
+    "key": "ibxwjb.fa.ocs.oraclecloud.com/2022-2023",
+    "company": "Dollar General",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true,
+      "postingStartDate": "2022-01-01",
+      "postingEndDate": "2023-12-31"
+    }
+  },
+  {
+    "key": "ibxwjb.fa.ocs.oraclecloud.com/2024-2025",
+    "company": "Dollar General",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true,
+      "postingStartDate": "2024-01-01",
+      "postingEndDate": "2025-12-31"
+    }
+  },
+  {
+    "key": "ibxwjb.fa.ocs.oraclecloud.com/2026-01-01-2026-09-19",
+    "company": "Dollar General",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true,
+      "postingStartDate": "2026-01-01",
+      "postingEndDate": "2026-09-19"
+    }
+  },
+  {
+    "key": "ibxwjb.fa.ocs.oraclecloud.com/2026-09-20-key-carrier",
+    "company": "Dollar General",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true,
+      "postingStartDate": "2026-09-20",
+      "postingEndDate": "2026-09-20",
+      "selectedCategoriesFacet": "300000009146085"
+    }
+  },
+  {
+    "key": "ibxwjb.fa.ocs.oraclecloud.com/2026-09-20-other",
+    "company": "Dollar General",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true,
+      "postingStartDate": "2026-09-20",
+      "postingEndDate": "2026-09-20",
+      "selectedCategoriesFacet": "300000009146102;300000009146069;300000009146142"
+    }
+  },
+  {
+    "key": "ibxwjb.fa.ocs.oraclecloud.com/2026-09-21-2026-12-24",
+    "company": "Dollar General",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true,
+      "postingStartDate": "2026-09-21",
+      "postingEndDate": "2026-12-24"
+    }
+  },
+  {
+    "key": "ibxwjb.fa.ocs.oraclecloud.com/since-2026-12-25",
+    "company": "Dollar General",
+    "params": {
+      "siteNumber": "CX_1",
+      "sitePath": "CX_1",
+      "defaultSite": true,
+      "postingStartDate": "2026-12-25"
     }
   },
   {

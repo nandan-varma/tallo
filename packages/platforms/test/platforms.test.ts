@@ -9,6 +9,7 @@ import {
   PostingGone,
   platformFor,
   recruitee,
+  requestHosts,
   SchemaError,
   smartrecruiters,
   workable,
@@ -1170,6 +1171,123 @@ describe("oraclecloud", () => {
         source("oraclecloud", "eofd.fa.us9.oraclecloud.com", { siteNumber: "CX_1" }),
       ),
     ).toThrow(/oraclecloud/);
+  });
+
+  it("validates partition keys, date ranges and facet id lists", () => {
+    const partition = source("oraclecloud", "eluq.fa.us2.oraclecloud.com/2020-2021", {
+      siteNumber: "CX_2001",
+      postingStartDate: "2020-01-01",
+      postingEndDate: "2021-12-31",
+      selectedLocationsFacet: "100000008868300;100000008867806",
+      selectedCategoriesFacet: "300000009146085",
+    });
+    expect(() => oraclecloud.validate(partition)).not.toThrow();
+    expect(requestHosts(partition)).toEqual(["fa.us2.oraclecloud.com"]);
+    expect(() =>
+      oraclecloud.validate(
+        source("oraclecloud", "eluq.fa.us2.oraclecloud.com/", { siteNumber: "CX_2001" }),
+      ),
+    ).toThrow(/partition/);
+    expect(() =>
+      oraclecloud.validate(
+        source("oraclecloud", "eluq.fa.us2.oraclecloud.com/a/b", { siteNumber: "CX_2001" }),
+      ),
+    ).toThrow(/partition/);
+    expect(() =>
+      oraclecloud.validate(
+        source("oraclecloud", "eluq.fa.us2.oraclecloud.com/a", {
+          siteNumber: "CX_2001",
+          postingStartDate: "2020-1-1",
+        }),
+      ),
+    ).toThrow(/postingStartDate/);
+    expect(() =>
+      oraclecloud.validate(
+        source("oraclecloud", "eluq.fa.us2.oraclecloud.com/a", {
+          siteNumber: "CX_2001",
+          postingStartDate: "2020-02-31",
+        }),
+      ),
+    ).toThrow(/postingStartDate/);
+    expect(() =>
+      oraclecloud.validate(
+        source("oraclecloud", "eluq.fa.us2.oraclecloud.com/a", {
+          siteNumber: "CX_2001",
+          postingStartDate: "2022-01-01",
+          postingEndDate: "2021-12-31",
+        }),
+      ),
+    ).toThrow(/after/);
+    expect(() =>
+      oraclecloud.validate(
+        source("oraclecloud", "eluq.fa.us2.oraclecloud.com/a", {
+          siteNumber: "CX_2001",
+          selectedLocationsFacet: "TX",
+        }),
+      ),
+    ).toThrow(/selectedLocationsFacet/);
+    expect(() =>
+      oraclecloud.validate(
+        source("oraclecloud", "eluq.fa.us2.oraclecloud.com/a", {
+          siteNumber: "CX_2001",
+          selectedCategoriesFacet: "1;",
+        }),
+      ),
+    ).toThrow(/selectedCategoriesFacet/);
+  });
+
+  it("sends partition filters in the finder query and keeps the host in detail and apply URLs", async () => {
+    const partition = source("oraclecloud", "eluq.fa.us2.oraclecloud.com/2020-2021", {
+      siteNumber: "CX_2001",
+      defaultSite: true,
+      postingStartDate: "2020-01-01",
+      postingEndDate: "2021-12-31",
+      selectedLocationsFacet: "100000008868300;100000008867806",
+      selectedCategoriesFacet: "300000009146085",
+    });
+    const { ctx, urls } = pages(250);
+    const { items, result } = await drain(oraclecloud.list(partition, ctx));
+    expect(items).toHaveLength(250);
+    expect(result).toEqual({ complete: true, emptyIsAuthoritative: false });
+    expect(realCalls(urls)).toHaveLength(2);
+    expect(realCalls(urls)[0]).toContain(
+      "https://eluq.fa.us2.oraclecloud.com/hcmRestApi/resources/latest/recruitingCEJobRequisitions?",
+    );
+    expect(realCalls(urls)[0]).toContain(
+      "postingStartDate=2020-01-01,postingEndDate=2021-12-31,selectedLocationsFacet=100000008868300;100000008867806,selectedCategoriesFacet=300000009146085",
+    );
+    const envelope = fixture("oraclecloud-detail");
+    const detailCtx = fakeCtx(() => envelope);
+    await oraclecloud.detail!(partition, { id: "210574363", listing: null }, detailCtx.ctx);
+    expect(detailCtx.urls[0]).toContain(
+      "https://eluq.fa.us2.oraclecloud.com/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?",
+    );
+    const detail = (obj(envelope).items as Json[])[0];
+    const job = oraclecloud.map({ id: "210574363", listing: rowsFx[0]!, detail }, partition);
+    expect(job.applyUrl).toContain(
+      "https://eluq.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_2001/job/210574363",
+    );
+  });
+
+  it("fails fast when a partition exceeds the finder cap", async () => {
+    const partition = source("oraclecloud", "eluq.fa.us2.oraclecloud.com/2020-2021", {
+      siteNumber: "CX_2001",
+      defaultSite: true,
+      postingStartDate: "2020-01-01",
+      postingEndDate: "2021-12-31",
+    });
+    const { ctx, urls, issues } = pages(11790);
+    const { items, result } = await drain(oraclecloud.list(partition, ctx));
+    expect(items).toEqual([]);
+    expect(result).toEqual({ complete: false, emptyIsAuthoritative: false });
+    expect(realCalls(urls)).toHaveLength(1);
+    expect(issues).toEqual([
+      {
+        code: "pagination",
+        message:
+          "Oracle Cloud partition eluq.fa.us2.oraclecloud.com/2020-2021 has 11790 postings, over the 10000 cap",
+      },
+    ]);
   });
 
   it("accepts the three seeded pod shapes and rejects a non-boolean defaultSite", () => {
