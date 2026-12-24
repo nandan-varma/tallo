@@ -256,6 +256,37 @@ async function extraCases(id: string, source: SourceConfig): Promise<FixturePost
         { posting: { id: String(obj(rows[1]).jobId), listing: rows[1]!, detail: corp }, source },
       ];
     }
+    case "successfactors": {
+      const sap = makeSource("successfactors", "careers.sap.com");
+      const posting = {
+        id: "1451503133",
+        listing: {
+          id: "1451503133",
+          url: "https://careers.sap.com/job/Tokyo-High-tech-Business-Process-Senior-Consultant-Japan-Toky-100-0004/1451503133/",
+        },
+      };
+      const detail = await successfactors.detail?.(
+        sap,
+        posting,
+        textCtx(textFixture("successfactors-sap-job.html")).ctx,
+      );
+      const streetPosting = {
+        id: "1452354533",
+        listing: {
+          id: "1452354533",
+          url: "https://careers.sap.com/job/Bangalore-Cyber-Security-Design-Sr-Specialist-560066/1452354533/",
+        },
+      };
+      const streetDetail = await successfactors.detail?.(
+        sap,
+        streetPosting,
+        textCtx(textFixture("successfactors-sap-street-job.html")).ctx,
+      );
+      return [
+        { posting: { ...posting, detail }, source: sap },
+        { posting: { ...streetPosting, detail: streetDetail }, source: sap },
+      ];
+    }
     case "radancy":
       return [
         {

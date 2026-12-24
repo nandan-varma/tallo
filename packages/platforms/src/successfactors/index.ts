@@ -28,6 +28,7 @@ const HOSTS = [
   "jobs.nexteraenergy.com",
   "jobs.exxonmobil.com",
   "jobs.deere.com",
+  "careers.sap.com",
 ];
 
 /** The text of each `<loc>` (urlset) or `<link>` (RSS) element. */
@@ -50,9 +51,11 @@ function parseJobPage(html: string, origin: string): JsonObject {
   const properties: JsonObject = {};
   for (const el of posting.querySelectorAll("[data-careersite-propertyid]")) {
     const key = el.getAttribute("data-careersite-propertyid");
+    if (!key || key === "title" || key === "description" || key in properties) continue;
+    // Embedded <style>/<script> rules are page markup, not the field's text.
+    for (const hidden of el.querySelectorAll("style, script")) hidden.remove();
     const value = stated(el.text.replace(/\s+/g, " ").trim());
-    if (key && value && key !== "title" && key !== "description" && !(key in properties))
-      properties[key] = value;
+    if (value) properties[key] = value;
   }
   const apply = posting.querySelector("a.apply")?.getAttribute("href");
   const addresses = posting.querySelectorAll('[itemprop="address"]').map((address) => ({
@@ -66,6 +69,9 @@ function parseJobPage(html: string, origin: string): JsonObject {
       stated(address.querySelector('meta[itemprop="postalCode"]')?.getAttribute("content")) ?? null,
     country:
       stated(address.querySelector('meta[itemprop="addressCountry"]')?.getAttribute("content")) ??
+      null,
+    street:
+      stated(address.querySelector('meta[itemprop="streetAddress"]')?.getAttribute("content")) ??
       null,
   }));
   return {
@@ -145,7 +151,7 @@ export const requestHosts = (source: SourceConfig): string[] => [source.key];
 
 export const successfactors: Platform = {
   id: "successfactors",
-  version: 3,
+  version: 4,
   hosts: HOSTS,
   validate(source) {
     if (!HOSTS.includes(source.key))
@@ -167,11 +173,11 @@ export const successfactors: Platform = {
     try {
       return parseJobPage((await ctx.http.getText(url)).data, `https://${source.key}`);
     } catch (error) {
-      // A closed requisition is a 404, or a page without the posting, while the sitemap may still list it.
-      if ((error as { status?: unknown } | null)?.status === 404)
-        throw new PostingGone(`SuccessFactors job ${posting.id} is gone (404)`);
-      if (error instanceof SchemaError)
-        throw new PostingGone(`SuccessFactors job ${posting.id} has no posting on its page`);
+      // A closed requisition answers 404/410 while the sitemap may still list it. A page whose markup no
+      // longer matches is a failed posting/run, never a gone posting (rule 2).
+      const status = (error as { status?: unknown } | null)?.status;
+      if (status === 404 || status === 410)
+        throw new PostingGone(`SuccessFactors job ${posting.id} is gone (${status})`);
       throw error;
     }
   },
@@ -197,15 +203,17 @@ export const successfactors: Platform = {
     if (postedAt === undefined) put("datePosted", stated(page("datePosted")));
     if (validThrough === undefined) put("validThrough", stated(page("validThrough")));
     const locationDetails: Json[] = [];
+    const propertyLocation = stated(properties("location"));
     const places = arr(page("addresses")).map((value) => {
       const address = obj(value);
-      const [city, region, country, postalCode] = [
+      const [city, region, country, postalCode, street] = [
         stated(address.city),
         stated(address.region),
         stated(address.country),
         stated(address.postalCode),
+        stated(address.street),
       ];
-      const text = [city, region, country].filter(Boolean).join(", ");
+      const text = [city, region, country].filter(Boolean).join(", ") || street || "";
       if (postalCode) {
         locationDetails.push({
           ...(text ? { location: text } : {}),
@@ -214,6 +222,11 @@ export const successfactors: Platform = {
       }
       return { text, hints: { city, region, country } };
     });
+    if (places.every((place) => !place.text) && propertyLocation)
+      places.push({
+        text: propertyLocation,
+        hints: { city: undefined, region: undefined, country: undefined },
+      });
     if (locationDetails.length) put("locationDetails", locationDetails);
     return {
       postingId,

@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "jobs": [
     {
       "postingId": "1435275200",
@@ -24,7 +24,7 @@
       "extras": {
         "organization": "JetBlue Airways Corporation",
         "properties": {
-          "location": "Long Island City, NY, US, 11101 #job-location.job-location-inline { display: inline; }",
+          "location": "Long Island City, NY, US, 11101",
           "facility": "58742",
           "department": "Finance"
         },
