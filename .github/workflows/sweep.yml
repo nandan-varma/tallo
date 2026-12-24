@@ -1,7 +1,8 @@
 # Runs `tallo sync` for one platform across parallel jobs, each on its own GitHub-hosted machine (so each has its own
 # IP address). Started by hand; nothing here runs on a schedule or from a pull request.
 #
-# Needs two repository secrets: TALLO_API_URL and TALLO_INGEST_TOKEN. A board is collected by exactly one job (a hash
+# Needs three repository secrets: TALLO_API_URL, TALLO_INGEST_TOKEN and TALLO_RUNNER_KEY (skips the zone's per-IP
+# limit, as for the Mac runner). A board is collected by exactly one job (a hash
 # of its id picks the shard), and a board finished within `stale_hours` is skipped, so starting the workflow again
 # resumes where the last run stopped. Boards that need the Mac's network (egress: local) are never run here.
 name: sweep
@@ -63,6 +64,7 @@ jobs:
         env:
           TALLO_API_URL: ${{ secrets.TALLO_API_URL }}
           TALLO_INGEST_TOKEN: ${{ secrets.TALLO_INGEST_TOKEN }}
+          TALLO_RUNNER_KEY: ${{ secrets.TALLO_RUNNER_KEY }}
           TALLO_RUNNER_ID: gha-${{ inputs.platform }}-${{ matrix.shard }}
           PLATFORM: ${{ inputs.platform }}
           SHARDS: ${{ inputs.shards }}
