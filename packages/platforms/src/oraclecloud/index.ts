@@ -1,5 +1,6 @@
 import type {
   CollectContext,
+  Json,
   JsonObject,
   Platform,
   RawPosting,
@@ -127,9 +128,109 @@ async function assertNotHostDefault(
     );
 }
 
+/** A stated scalar fact: trimmed string, finite number or boolean, else unstated. */
+const scalar = (value: unknown): Json | undefined => {
+  if (typeof value === "string") return str(value);
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "boolean") return value;
+  return undefined;
+};
+
+/** Oracle's `requisitionFlexFields` prompt/value pairs, dropping blank or over-500-char text. */
+function flexFields(value: unknown): JsonObject | undefined {
+  const out: JsonObject = {};
+  for (const entry of arr(value)) {
+    const field = obj(entry);
+    const prompt = str(field.Prompt);
+    const raw = field.Value;
+    const val =
+      typeof raw === "string"
+        ? str(raw)
+        : typeof raw === "number" && Number.isFinite(raw)
+          ? raw
+          : typeof raw === "boolean"
+            ? raw
+            : undefined;
+    if (!prompt || val === undefined) continue;
+    if (typeof val === "string" && val.length > 500) continue;
+    out[prompt] = val;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * Source fields deliberately not stored: internal numeric ids and API links, geo coordinates/location
+ * plumbing, internal or boilerplate HTML, recruiter/contact personal data, marketing/search flags,
+ * thumbnail image URLs, district codes and empty placeholder profile/version fields.
+ */
+export const IGNORED_FIELDS = [
+  "Id",
+  "ApplyWhenNotPostedFlag",
+  "BeFirstToApplyFlag",
+  "HotJobFlag",
+  "TrendingFlag",
+  "Relevancy",
+  "Distance",
+  "BusinessUnitId",
+  "LegalEmployerId",
+  "OrganizationId",
+  "GeographyId",
+  "GeographyNodeId",
+  "JobFamilyId",
+  "ObjectVerNumberProfile",
+  "ExternalContactName",
+  "ExternalContactEmail",
+  "HiringManager",
+  "CorporateDescriptionStr",
+  "OrganizationDescriptionStr",
+  "InternalQualificationsStr",
+  "InternalResponsibilitiesStr",
+  "MediaThumbURL",
+  "links[].href",
+  "links[].kind",
+  "links[].name",
+  "links[].rel",
+  "primaryLocationCoordinates[].CountryCode",
+  "primaryLocationCoordinates[].GeographyId",
+  "primaryLocationCoordinates[].GeographyNodeId",
+  "primaryLocationCoordinates[].Latitude",
+  "primaryLocationCoordinates[].Longitude",
+  "primaryLocationCoordinates[].links[].href",
+  "primaryLocationCoordinates[].links[].kind",
+  "primaryLocationCoordinates[].links[].name",
+  "primaryLocationCoordinates[].links[].rel",
+  "requisitionFlexFields[].ControlType",
+  "requisitionFlexFields[].SequenceNumber",
+  "requisitionFlexFields[].links[].href",
+  "requisitionFlexFields[].links[].kind",
+  "requisitionFlexFields[].links[].name",
+  "requisitionFlexFields[].links[].rel",
+  "skills[].ContentItemId",
+  "skills[].SectionId",
+  "skills[].SectionName",
+  "skills[].SkillId",
+  "skills[].SkillType",
+  "skills[].links[].href",
+  "skills[].links[].kind",
+  "skills[].links[].name",
+  "skills[].links[].rel",
+  "workLocation[].LocationId",
+  "workLocation[].Country",
+  "workLocation[].Latitude",
+  "workLocation[].Longitude",
+  "workLocation[].Region1",
+  "workLocation[].Region2",
+  "workLocation[].Region3",
+  "secondaryLocations[].GeographyId",
+  "secondaryLocations[].GeographyNodeId",
+  "secondaryLocations[].Latitude",
+  "secondaryLocations[].Longitude",
+  "secondaryLocations[].RequisitionLocationId",
+] as const;
+
 export const oraclecloud: Platform = {
   id: "oraclecloud",
-  version: 4,
+  version: 5,
   hosts: [
     "*.fa.oraclecloud.com",
     ...["us2", "us6", "em2", "em3", "em5", "ocs"].map((pod) => `*.fa.${pod}.oraclecloud.com`),
@@ -237,23 +338,48 @@ export const oraclecloud: Platform = {
     const sitePath = str(source.params.sitePath) ?? siteOf(source);
     const country = str(j("PrimaryLocationCountry"));
     // The detail's structured work location names the city; Region1/Region2 are not ISO regions.
-    const city = str(obj(arr(j("workLocation"))[0]).TownOrCity);
+    const workLocation = arr(j("workLocation"));
+    const loc = obj(workLocation[0]);
+    const city = str(loc.TownOrCity);
     const applyUrl = `https://${hostOf(source)}/hcmUI/CandidateExperience/en/sites/${sitePath}/job/${postingId}`;
     const secondary = [
       ...arr(lookup(detail)("secondaryLocations")),
       ...arr(lookup(listing)("secondaryLocations")),
+    ];
+    const externalDescription = describe(
+      j("ExternalDescriptionStr"),
+      j("ExternalResponsibilitiesStr"),
+      j("ExternalQualificationsStr"),
+    );
+    const shortDescription = describe(j("ShortDescriptionStr"));
+    const externalPostedStart = str(j("ExternalPostedStartDate"));
+    const postedDate = str(j("PostedDate"));
+    const externalPostedEnd = str(j("ExternalPostedEndDate"));
+    const postingEndDate = str(j("PostingEndDate"));
+    const departmentName = str(j("Department"));
+    const category = str(j("Category"));
+    const jobFamily = str(j("JobFamily"));
+    const jobFunction = str(j("JobFunction"));
+    const jobSchedule = str(j("JobSchedule"));
+    const workMonths = scalar(j("WorkMonths"));
+    const workDurationMonths = scalar(j("WorkDurationMonths"));
+    const workYears = scalar(j("WorkYears"));
+    const workDurationYears = scalar(j("WorkDurationYears"));
+    const flex = flexFields(j("requisitionFlexFields"));
+    const skills = [
+      ...new Set(
+        arr(j("skills")).flatMap((entry) => {
+          const skill = str(obj(entry).Skill);
+          return skill ? [skill] : [];
+        }),
+      ),
     ];
     return {
       postingId,
       title: str(j("Title")) ?? "",
       url: applyUrl,
       applyUrl,
-      description:
-        describe(
-          j("ExternalDescriptionStr"),
-          j("ExternalResponsibilitiesStr"),
-          j("ExternalQualificationsStr"),
-        ) || describe(j("ShortDescriptionStr")),
+      description: externalDescription || shortDescription,
       locations: locations([
         { text: j("PrimaryLocation"), hints: { city, countryCode: country } },
         ...secondary.map((s) => ({
@@ -262,21 +388,50 @@ export const oraclecloud: Platform = {
         })),
       ]),
       workMode: workModeOf(j("WorkplaceType"), WORK_MODES),
-      department: str(j("Department")) ?? str(j("Category")),
-      team: str(j("JobFamily")) ?? str(j("JobFunction")),
-      employmentType: str(j("JobSchedule")),
+      department: departmentName ?? category,
+      team: jobFamily ?? jobFunction,
+      employmentType: jobSchedule,
       requisitionId: str(j("RequisitionId")),
-      postedAt: str(j("ExternalPostedStartDate")) ?? str(j("PostedDate")),
-      expiresAt: str(j("ExternalPostedEndDate")) ?? str(j("PostingEndDate")),
+      postedAt: externalPostedStart ?? postedDate,
+      expiresAt: externalPostedEnd ?? postingEndDate,
       compensation: [],
       experience: [],
       extras: definedOnly({
         language: str(j("Language")),
         businessUnit: str(j("BusinessUnit")),
-        jobFunction: str(j("JobFunction")),
+        jobFunction,
         jobGrade: str(j("JobGrade")),
         workplaceTypeCode: str(j("WorkplaceTypeCode")),
         workplaceType: str(j("WorkplaceType")),
+        contentLocale: str(j("ContentLocale")),
+        contractType: scalar(j("ContractType")),
+        domesticTravelRequired: scalar(j("DomesticTravelRequired")),
+        internationalTravelRequired: scalar(j("InternationalTravelRequired")),
+        jobFunctionCode: str(j("JobFunctionCode")),
+        jobLevel: scalar(j("JobLevel")),
+        managerLevel: scalar(j("ManagerLevel")),
+        jobShift: scalar(j("JobShift")),
+        jobType: scalar(j("JobType")),
+        legalEmployer: str(j("LegalEmployer")),
+        numberOfOpenings: scalar(j("NumberOfOpenings")),
+        organization: str(j("Organization")),
+        otherRequisitionTitle: str(j("OtherRequisitionTitle")),
+        requisitionType: str(j("RequisitionType")),
+        studyLevel: str(j("StudyLevel")),
+        workerType: str(j("WorkerType")),
+        workDays: scalar(j("WorkDays")),
+        workHours: scalar(j("WorkHours")),
+        workMonths: workMonths ?? workDurationMonths,
+        workYears: workYears ?? workDurationYears,
+        addressLine1: str(loc.AddressLine1),
+        addressLine2: str(loc.AddressLine2),
+        addressLine3: str(loc.AddressLine3),
+        addressLine4: str(loc.AddressLine4),
+        building: str(loc.Building),
+        locationName: str(loc.LocationName),
+        postalCode: str(loc.PostalCode),
+        ...(skills.length ? { skills } : {}),
+        ...(flex ? { flexFields: flex } : {}),
       }),
     };
   },

@@ -2,9 +2,12 @@ import type { JobLocation, Platform } from "@tallo/contracts";
 import { arr, id, obj, str } from "@tallo/contracts";
 import { describe, locations, lookup, requireKey, rows, SchemaError } from "../kit.ts";
 
+/** Posting id/URL aliases and the per-place careers-page visibility flag. */
+export const IGNORED_FIELDS = ["shortcode", "shortlink", "locations[].hidden"] as const;
+
 export const workable: Platform = {
   id: "workable",
-  version: 2,
+  version: 3,
   hosts: ["apply.workable.com"],
   validate: (source) => requireKey(source),
 
@@ -29,6 +32,11 @@ export const workable: Platform = {
     const j = lookup(listing);
     const remote = j("telecommuting") === true;
     const text = (key: string) => str(j(key)) || undefined;
+    const jobCity = text("city");
+    const jobState = text("state");
+    const jobCountry = text("country");
+    const postedAt = str(j("published_on"));
+    const createdAt = str(j("created_at"));
     const places: { text: unknown; hints: Partial<JobLocation> }[] = arr(j("locations"))
       .map(obj)
       // `hidden` only hides the place from the careers page; the source still states it.
@@ -45,11 +53,11 @@ export const workable: Platform = {
     // The widget also states the place at the job level; use it when every per-place entry is blank.
     if (places.every((place) => !place.text))
       places.push({
-        text: [text("city"), text("state"), text("country")].filter(Boolean).join(", "),
+        text: [jobCity, jobState, jobCountry].filter(Boolean).join(", "),
         hints: {
-          city: text("city"),
-          region: text("state"),
-          country: text("country"),
+          city: jobCity,
+          region: jobState,
+          country: jobCountry,
           ...(remote ? { remote: true } : {}),
         },
       });
@@ -64,10 +72,11 @@ export const workable: Platform = {
       department: text("department"),
       employmentType: text("employment_type"),
       requisitionId: text("code"),
-      postedAt: str(j("published_on")),
+      postedAt,
       compensation: [],
       experience: [],
       extras: {
+        ...(createdAt && createdAt !== postedAt ? { createdAt } : {}),
         ...(text("function") ? { function: text("function") as string } : {}),
         ...(text("industry") ? { industry: text("industry") as string } : {}),
         ...(text("education") ? { education: text("education") as string } : {}),

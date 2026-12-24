@@ -218,9 +218,31 @@ function requisitionId(value: unknown): string | undefined {
   return text;
 }
 
+/** Source fields deliberately not stored: UI/legal flags, consent config, internal ids and HTML pay blurbs. */
+export const IGNORED_FIELDS = [
+  "ai_disclaimer",
+  "ai_opt_out_request_url",
+  "include_ai_disclaimer",
+  "data_compliance[].type",
+  "data_compliance[].requires_consent",
+  "data_compliance[].requires_processing_consent",
+  "data_compliance[].requires_retention_consent",
+  "data_compliance[].retention_period",
+  "data_compliance[].demographic_data_consent_applies",
+  "departments[].id",
+  "departments[].parent_id",
+  "offices[].id",
+  "offices[].parent_id",
+  "offices[].child_ids[]",
+  "metadata[].id",
+  "metadata[].value_type",
+  "pay_input_ranges[].blurb",
+  "id",
+] as const;
+
 export const greenhouse: Platform = {
   id: "greenhouse",
-  version: 4,
+  version: 5,
   hosts: ["boards-api.greenhouse.io", "boards-api.eu.greenhouse.io"],
   validate: (source) => requireKey(source),
 
@@ -242,7 +264,11 @@ export const greenhouse: Platform = {
     const departments = arr(j("departments"))
       .map((d) => str(obj(d).name))
       .filter((n): n is string => !!n);
-    const offices = arr(j("offices")).map((o) => str(obj(o).location) ?? str(obj(o).name));
+    const offices = arr(j("offices")).map((o) => {
+      const location = str(obj(o).location);
+      const name = str(obj(o).name);
+      return location ?? name;
+    });
     const place = str(obj(j("location")).name);
     return {
       postingId,
@@ -264,6 +290,7 @@ export const greenhouse: Platform = {
       compensation: pay(j("pay_input_ranges")),
       experience: [],
       extras: {
+        ...(str(j("company_name")) ? { companyName: str(j("company_name")) } : {}),
         departments,
         ...(Object.keys(metadata).length ? { metadata } : {}),
         ...(j("education") ? { education: j("education") } : {}),

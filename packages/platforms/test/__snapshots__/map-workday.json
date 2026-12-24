@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "jobs": [
     {
       "postingId": "/job/1",
@@ -21,8 +21,8 @@
       "compensation": [],
       "experience": [],
       "extras": {
-        "remoteType": null,
-        "organization": "1001 Target Corporation"
+        "organization": "1001 Target Corporation",
+        "bulletFields": ["261009486"]
       }
     }
   ]

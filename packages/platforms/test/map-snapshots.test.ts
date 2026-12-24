@@ -17,6 +17,7 @@ import { WORK_MODES as NETFLIX_MODES } from "../src/netflix/index.ts";
 import { WORK_MODES as ORACLE_MODES } from "../src/oraclecloud/index.ts";
 import { WORK_MODES as PINPOINT_MODES } from "../src/pinpoint/index.ts";
 import { WORK_MODES as TEAMTAILOR_MODES } from "../src/teamtailor/index.ts";
+import { WORK_MODES as WORKDAY_MODES } from "../src/workday/index.ts";
 import { type FixtureCase, fixtureCases } from "./map-fixtures.ts";
 
 const SNAPSHOT_DIR = new URL("./__snapshots__/", import.meta.url);
@@ -215,6 +216,11 @@ function modeEvidence(entry: FixtureCase): ModeEvidence {
       };
     case "teamtailor":
       return { values: listing.remoteStatus, vocab: TEAMTAILOR_MODES };
+    case "workday":
+      return {
+        values: obj(obj(detail).jobPostingInfo).remoteType,
+        vocab: WORKDAY_MODES,
+      };
     case "microsoft":
     case "starbucks":
     case "qualcomm":

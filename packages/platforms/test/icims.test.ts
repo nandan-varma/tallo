@@ -179,7 +179,10 @@ describe("icims", () => {
     expect(job.requisitionId).toBe("2026-3771");
     expect(job.description).toContain("Dynamic Energy Solutions");
     expect(job.compensation).toEqual([]);
-    expect(job.extras).toMatchObject({ occupationalCategory: "Accounting" });
+    expect(job.extras).toMatchObject({
+      occupationalCategory: "Accounting",
+      hiringOrganization: "Pattern Energy Group LP",
+    });
   });
 
   it("keeps a multi-place card's places and reads other tenants' field labels", async () => {
@@ -315,10 +318,41 @@ describe("icims", () => {
     expect(job.locations[0]).toMatchObject({ countryCode: "US" });
     // salary_* are 0 with no currency or interval: unstated, so no pay line.
     expect(job.compensation).toEqual([]);
+    expect(job.extras).toMatchObject({
+      createdAt: "2026-11-20T22:37:43+0000",
+      language: "en-us",
+      locationType: "ANY",
+      hiringOrganization: "GitHub, Inc.",
+    });
+    expect(job.extras).not.toHaveProperty("multipleLocations");
     expect(job.description).toContain("GitHub");
     // The row states no department and no expiry, so neither is invented.
     expect(job.expiresAt).toBeUndefined();
     expect(job.department).toBe("Product");
+  });
+
+  it("maps positive Jibe salary fields as a pay band with unknown interval and keeps extra flags", () => {
+    const fx = fixture("icims-jibe-list") as { jobs: Json[] };
+    const row = obj(fx.jobs[0]);
+    const data = obj(row.data);
+    const job = icims.map(
+      {
+        id: "7998",
+        listing: {
+          data: {
+            ...data,
+            salary_min_value: 90000,
+            salary_max_value: 120000,
+            multipleLocations: true,
+          },
+        },
+      },
+      jibe,
+    );
+    expect(job.compensation).toEqual([
+      { min: 90000, max: 120000, interval: "unknown", component: "unknown" },
+    ]);
+    expect(job.extras).toMatchObject({ multipleLocations: true });
   });
 
   it("maps the Jibe expiry date and prefers a stated department over the category", () => {

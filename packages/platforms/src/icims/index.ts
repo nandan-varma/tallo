@@ -2,6 +2,7 @@ import type {
   CollectContext,
   Json,
   JsonObject,
+  Money,
   Platform,
   RawPosting,
   SourceConfig,
@@ -154,9 +155,49 @@ function parseJobPage(html: string): JsonObject {
   return { rawHtml: html, jsonLd: ld ?? null, fields: headerFields(root), sections };
 }
 
+/** Duplicate HTML, display attributes, schema boilerplate, internal/workflow ids and flags, tenant codes, image URLs and coordinates. */
+export const IGNORED_FIELDS = [
+  "rawHtml",
+  "id",
+  "anchorTitle",
+  "snippet",
+  "header[].side",
+  "header[].title",
+  "jsonLd.@context",
+  "jsonLd.@type",
+  "jsonLd.directApply",
+  "jsonLd.url",
+  "jsonLd.hiringOrganization.@type",
+  "jsonLd.hiringOrganization.sameAs",
+  "jsonLd.jobLocation[].@type",
+  "jsonLd.jobLocation[].address.@type",
+  "jsonLd.jobLocation[].address.streetAddress",
+  "jsonLd.jobLocation[].address.postalCode",
+  "jsonLd.jobLocation[].address.postOfficeBoxNumber",
+  "data.applyable",
+  "data.ats_code",
+  "data.category[]",
+  "data.client_code",
+  "data.external",
+  "data.hiring_flow_name",
+  "data.hiring_organization_logo",
+  "data.internal",
+  "data.isApplyFlowJob",
+  "data.isFrontLineAIJob",
+  "data.languages[]",
+  "data.latitude",
+  "data.li_easy_applyable",
+  "data.longitude",
+  "data.searchable",
+  "data.short_location",
+  "data.meta_data.icims.primary_posted_site_object.datePosted",
+  "data.meta_data.icims.primary_posted_site_object.site",
+  "data.meta_data.icims.primary_posted_site_object.siteId",
+] as const;
+
 export const icims: Platform = {
   id: "icims",
-  version: 6,
+  version: 7,
   hosts: ["*.icims.com", ...JIBE_HOSTS],
 
   validate(source) {
@@ -215,6 +256,9 @@ export const icims: Platform = {
     const card = lookup(listing);
     const page = lookup(detail);
     const ld = lookup(page("jsonLd"));
+    const hiringOrganization = str(obj(ld("hiringOrganization")).name);
+    const ldTitle = str(ld("title"));
+    const cardTitle = str(card("title"));
     const header = arr(card("header")).map(obj);
     const fieldList = [...arr(card("fields")), ...arr(page("fields"))]
       .map(obj)
@@ -255,7 +299,7 @@ export const icims: Platform = {
       : sections.map((s) => `<h3>${htmlText(str(s.title) ?? "")}</h3>${str(s.html) ?? ""}`);
     return {
       postingId,
-      title: str(ld("title")) ?? str(card("title")) ?? "",
+      title: ldTitle ?? cardTitle ?? "",
       url: str(card("url")),
       description: describe(...html),
       locations: placeList,
@@ -271,6 +315,7 @@ export const icims: Platform = {
       compensation: [],
       experience: [],
       extras: {
+        ...(hiringOrganization ? { hiringOrganization } : {}),
         ...(str(ld("occupationalCategory"))
           ? { occupationalCategory: str(ld("occupationalCategory")) }
           : {}),
@@ -289,8 +334,39 @@ function mapJibe(postingId: string, listing: Json, host: string) {
   const country = str(j("country_code"));
   const extras: JsonObject = {};
   for (const key of ["tags2", "tags3", "tags4", "tags5", "tags6", "tags7", "categories"]) {
-    if (arr(j(key)).length) extras[key] = j(key) as Json;
+    const values = arr(j(key));
+    if (values.length) extras[key] = values;
   }
+  const categories = arr(j("categories"));
+  const categoryNames = categories.flatMap((entry) => {
+    const name = str(obj(entry).name);
+    return name ? [name] : [];
+  });
+  const department = str(j("department"));
+  const createdAt = str(j("create_date"));
+  const language = str(j("language"));
+  const locationType = str(j("location_type"));
+  const multipleLocations = j("multipleLocations") === true;
+  const hiringOrganization = str(j("hiring_organization"));
+  const locationName = str(j("location_name"));
+  const positive = (value: number | undefined) =>
+    value !== undefined && value > 0 ? value : undefined;
+  const salaryValue = positive(num(j("salary_value")));
+  const salaryMin = positive(num(j("salary_min_value")));
+  const salaryMax = positive(num(j("salary_max_value")));
+  const min = salaryMin ?? salaryValue;
+  const max = salaryMax ?? salaryValue;
+  const compensation: Money[] =
+    min !== undefined || max !== undefined
+      ? [
+          {
+            ...(min !== undefined ? { min } : {}),
+            ...(max !== undefined ? { max } : {}),
+            interval: "unknown",
+            component: "unknown",
+          },
+        ]
+      : [];
   return {
     postingId,
     title: str(j("title")) ?? "",
@@ -308,20 +384,22 @@ function mapJibe(postingId: string, listing: Json, host: string) {
         },
       },
     ]),
-    department: str(j("department")) ?? str(obj(arr(j("categories"))[0]).name),
+    department: department ?? categoryNames[0],
     employmentType: str(j("employment_type")),
     requisitionId: str(j("req_id")),
     postedAt: str(j("posted_date")),
     updatedAt: str(j("update_date")),
     expiresAt: str(j("posting_expiry_date")),
-    compensation: [],
+    compensation,
     experience: [],
     extras: {
       ...extras,
-      ...(str(j("hiring_organization"))
-        ? { hiringOrganization: str(j("hiring_organization")) }
-        : {}),
-      ...(str(j("location_name")) ? { locationName: str(j("location_name")) } : {}),
+      ...(createdAt ? { createdAt } : {}),
+      ...(language ? { language } : {}),
+      ...(locationType ? { locationType } : {}),
+      ...(multipleLocations ? { multipleLocations } : {}),
+      ...(hiringOrganization ? { hiringOrganization } : {}),
+      ...(locationName ? { locationName } : {}),
     },
   };
 }

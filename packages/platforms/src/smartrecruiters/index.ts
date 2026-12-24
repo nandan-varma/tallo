@@ -1,4 +1,4 @@
-import type { Platform, RawPosting } from "@tallo/contracts";
+import type { Money, PayInterval, Platform, RawPosting } from "@tallo/contracts";
 import { arr, id, num, obj, str } from "@tallo/contracts";
 import { describe, locations, lookup, PostingGone, pairs, requireKey, rows } from "../kit.ts";
 
@@ -10,10 +10,58 @@ const SECTIONS = [
   "qualifications",
   "additionalInformation",
 ];
+const PERIODS: Readonly<Record<string, PayInterval>> = {
+  YEARLY: "year",
+  MONTHLY: "month",
+  WEEKLY: "week",
+  DAILY: "day",
+  HOURLY: "hour",
+};
+
+function compensation(value: unknown): Money[] {
+  const c = obj(value);
+  const min = num(c.min);
+  const max = num(c.max);
+  if (!min && !max) return [];
+  return [
+    {
+      ...(min ? { min } : {}),
+      ...(max ? { max } : {}),
+      ...(str(c.currency) ? { currency: str(c.currency) } : {}),
+      interval: PERIODS[(str(c.period) ?? "").toUpperCase()] ?? "unknown",
+      component: "base",
+    },
+  ];
+}
+
+/** Internal ids, recruiter personal data, display labels, workflow flags and duplicate URLs. */
+export const IGNORED_FIELDS = [
+  "id",
+  "uuid",
+  "jobAdId",
+  "jobId",
+  "ref",
+  "referralUrl",
+  "visibility",
+  "active",
+  "defaultJobAd",
+  "company.identifier",
+  "creator.name",
+  "creator.avatarUrl",
+  "language.label",
+  "language.labelNative",
+  "department.id",
+  "function.id",
+  "industry.id",
+  "experienceLevel.id",
+  "typeOfEmployment.id",
+  "customField[].fieldId",
+  "customField[].valueId",
+] as const;
 
 export const smartrecruiters: Platform = {
   id: "smartrecruiters",
-  version: 3,
+  version: 4,
   hosts: ["api.smartrecruiters.com"],
   validate: (source) => requireKey(source),
 
@@ -54,9 +102,14 @@ export const smartrecruiters: Platform = {
     const j = lookup(detail, listing);
     const sections = obj(obj(j("jobAd")).sections);
     const loc = obj(j("location"));
+    const remote = loc.remote === true;
+    const hybrid = loc.hybrid === true;
+    const company = obj(j("company"));
     const html = SECTIONS.flatMap((key) => {
       const section = obj(sections[key]);
-      return str(section.text) ? [`<h3>${str(section.title) ?? ""}</h3>${str(section.text)}`] : [];
+      const text = str(section.text);
+      const title = str(section.title);
+      return text ? [`<h3>${title ?? ""}</h3>${text}`] : [];
     });
     return {
       postingId,
@@ -71,20 +124,23 @@ export const smartrecruiters: Platform = {
             city: str(loc.city),
             region: str(loc.region),
             countryCode: str(loc.country)?.toUpperCase(),
-            remote: loc.remote === true || undefined,
+            remote: remote || undefined,
           },
         },
       ]),
-      workMode: loc.remote === true ? "remote" : loc.hybrid === true ? "hybrid" : undefined,
+      workMode: remote ? "remote" : hybrid ? "hybrid" : undefined,
       department: str(obj(j("department")).label),
       team: str(obj(j("function")).label),
       employmentType: str(obj(j("typeOfEmployment")).label),
       requisitionId: str(j("refNumber")),
       postedAt: str(j("releasedDate")),
       expiresAt: str(j("unpublishOn")),
-      compensation: [],
+      compensation: compensation(j("compensation")),
       experience: [],
       extras: {
+        ...(str(company.name) ? { companyName: str(company.name) } : {}),
+        ...(str(loc.address) ? { locationAddress: str(loc.address) } : {}),
+        ...(str(loc.postalCode) ? { locationPostalCode: str(loc.postalCode) } : {}),
         ...(str(obj(j("experienceLevel")).label)
           ? { experienceLevel: str(obj(j("experienceLevel")).label) }
           : {}),
