@@ -8,7 +8,7 @@ import type { EdgeCache } from "@/lib/public";
 
 /**
  * The snapshot behind /status, through the edge cache. The API stores it hourly, so a miss is a one-row read: an entry
- * is served for five minutes from when it was fetched, an older one (up to a week) when the API cannot answer.
+ * is served for an hour from when it was fetched, an older one (up to a week) when the API cannot answer.
  */
 const KEY = `${PUBLIC_ORIGIN}/__site-stats`;
 const KEEP_SECONDS = 7 * 86400;

@@ -103,10 +103,23 @@ async function liveStats(db: Db, sources: SourceRow[], now: number): Promise<Liv
     .from(runs)
     .where(gt(runs.startedAt, now - 7 * DAY));
   const active = sources.filter((s) => s.status === "active");
+  const byPlatform: SiteStats["health"]["byPlatform"] = {};
+  for (const s of active) {
+    let row = byPlatform[s.platform];
+    if (!row) {
+      row = { boards: 0, listed1d: 0, listed7d: 0, failing: 0 };
+      byPlatform[s.platform] = row;
+    }
+    row.boards += 1;
+    if (s.listed !== null && s.listed >= now - DAY) row.listed1d += 1;
+    if (s.listed !== null && s.listed >= now - STALE_FLAG_DAYS * DAY) row.listed7d += 1;
+    if (s.failures > 0) row.failing += 1;
+  }
   return {
     boards: active.length,
     platforms: new Set(active.map((s) => s.platform)).size,
     freshness: {
+      listed1d: active.filter((s) => s.listed !== null && s.listed >= now - DAY).length,
       listed7d: active.filter((s) => s.listed !== null && s.listed >= now - STALE_FLAG_DAYS * DAY)
         .length,
       listed14d: active.filter((s) => isFresh(s, now)).length,
@@ -121,6 +134,7 @@ async function liveStats(db: Db, sources: SourceRow[], now: number): Promise<Liv
     health: {
       failing: active.filter((s) => s.failures > 0).length,
       dead: sources.filter((s) => s.status === "dead").length,
+      byPlatform,
     },
   };
 }

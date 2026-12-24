@@ -13,32 +13,13 @@ const DATE = new Intl.DateTimeFormat("en-US", {
 });
 const stamp = (epoch: number) => `${DATE.format(new Date(epoch * 1000))} UTC`;
 
-const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const DAY = 24 * 3600;
 
-const regions = new Intl.DisplayNames(["en"], { type: "region" });
-const countryName = (code: string) => {
-  try {
-    return regions.of(code) ?? code;
-  } catch {
-    return code;
-  }
-};
-
-/** "3 hours ago" style age, from two epoch seconds. */
-function ago(from: number, to: number): string {
-  const s = Math.max(0, to - from);
-  if (s < 90) return "moments ago";
-  if (s < 5400) return `${Math.round(s / 60)} minutes ago`;
-  if (s < 129600) return `${Math.round(s / 3600)} hours ago`;
-  return `${Math.round(s / 86400)} days ago`;
-}
-
-function Card({ label, value, note }: { label: string; value: string; note?: string }) {
+function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <UICard className="grid content-start gap-1 px-4">
+    <UICard size="sm" className="grid content-start gap-1 px-4">
       <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-2xl font-semibold tracking-tight tabular-nums break-words">{value}</dd>
-      {note ? <dd className="text-xs text-muted-foreground">{note}</dd> : null}
+      <dd className="text-2xl font-semibold tracking-tight tabular-nums">{value}</dd>
     </UICard>
   );
 }
@@ -55,9 +36,9 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section aria-labelledby={id} className="grid gap-4 break-inside-avoid">
+    <section aria-labelledby={id} className="grid gap-4">
       <div className="grid gap-1">
-        <h2 id={id} className="text-lg font-semibold tracking-tight">
+        <h2 id={id} className="text-base font-semibold tracking-tight">
           {title}
         </h2>
         {lead ? <p className="text-sm text-muted-foreground">{lead}</p> : null}
@@ -67,142 +48,134 @@ function Section({
   );
 }
 
-interface Row {
-  label: string;
-  /** 0 to 1: the bar's length. */
-  fraction: number;
-  value: string;
-  extra?: string;
-}
-
-/** Horizontal bars as a real table: the bar is decoration, the numbers are the content. */
-function Bars({ caption, rows, column }: { caption: string; rows: Row[]; column: string }) {
-  return (
-    <div className="rounded-xl border bg-card p-4">
-      <table className="w-full table-fixed border-collapse text-sm">
-        <caption className="sr-only">{caption}</caption>
-        <thead className="sr-only">
-          <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Share of the largest</th>
-            <th scope="col">{column}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.label}>
-              <th
-                scope="row"
-                className="w-[38%] truncate py-1.5 pr-3 text-left font-normal sm:w-[30%]"
-                title={row.label}
-              >
-                {row.label}
-              </th>
-              <td className="py-1.5" aria-hidden="true">
-                <div className="h-2 rounded-full bg-border">
-                  <div
-                    className="h-2 rounded-full bg-foreground/80"
-                    style={{ width: `${Math.max(1, Math.round(row.fraction * 100))}%` }}
-                  />
-                </div>
-              </td>
-              <td className="w-[5.5rem] py-1.5 pl-3 text-right tabular-nums sm:w-28">
-                {row.value}
-                {row.extra ? (
-                  <span className="block text-xs text-muted-foreground">{row.extra}</span>
-                ) : null}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function bars(items: { label: string; n: number; value?: string; extra?: string }[]): Row[] {
-  const max = Math.max(1, ...items.map((i) => i.n));
-  return items.map((i) => ({
-    label: i.label,
-    fraction: i.n / max,
-    value: i.value ?? num(i.n),
-    extra: i.extra,
-  }));
-}
-
-/** One 100% stacked bar with a legend table beneath it. */
-function Split({ caption, parts }: { caption: string; parts: { label: string; share: number }[] }) {
-  const tones = ["bg-foreground", "bg-foreground/60", "bg-foreground/35", "bg-border"];
-  return (
-    <div className="grid gap-3 rounded-xl border bg-card p-4">
-      <div className="flex h-3 overflow-hidden rounded-full bg-border" aria-hidden="true">
-        {parts.map((p, i) => (
-          <div
-            key={p.label}
-            className={tones[i % tones.length]}
-            style={{ width: `${p.share * 100}%` }}
-          />
-        ))}
-      </div>
-      <table className="w-full border-collapse text-sm">
-        <caption className="sr-only">{caption}</caption>
-        <tbody>
-          {parts.map((p, i) => (
-            <tr key={p.label}>
-              <th scope="row" className="py-1 text-left font-normal">
-                <span
-                  aria-hidden="true"
-                  className={`mr-2 inline-block size-2.5 rounded-sm border ${tones[i % tones.length]}`}
-                />
-                {p.label}
-              </th>
-              <td className="py-1 text-right tabular-nums">{pct(p.share)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function Meter({ label, share, note }: { label: string; share: number; note: string }) {
+function Meter({ label, count, total }: { label: string; count: number; total: number }) {
+  const share = ratio(count, total);
+  const value = pct(share);
   return (
     <div className="grid gap-2 rounded-xl border bg-card p-4">
       <div className="flex items-baseline justify-between gap-3">
         <span className="text-sm">{label}</span>
-        <span className="text-2xl font-semibold tabular-nums">{pct(share)}</span>
+        <span className="text-2xl font-semibold tracking-tight tabular-nums">{value}</span>
       </div>
       <div
+        role="progressbar"
+        aria-label={`${label}: ${value}`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(share * 100)}
         className="h-2 rounded-full bg-border"
-        role="img"
-        aria-label={`${pct(share)} ${label.toLowerCase()}`}
       >
         <div className="h-2 rounded-full bg-foreground/80" style={{ width: `${share * 100}%` }} />
       </div>
-      <p className="text-xs text-muted-foreground">{note}</p>
+      <p className="text-xs text-muted-foreground">
+        {num(count)} of {num(total)} boards
+      </p>
     </div>
   );
 }
 
-/**
- * Collection is run by hand (`tallo sweep`), so "recent" means a run within the day: within the hour is a sweep in
- * progress or just finished, and anything older than a day means the catalog is drifting toward its 14-day horizon.
- */
-const RECENT_WITHIN = 24 * 3600;
+function PlatformHealth({ stats }: { stats: SiteStats }) {
+  const rows = [...stats.byPlatform].sort(
+    (a, b) => b.boards - a.boards || b.open - a.open || a.platform.localeCompare(b.platform),
+  );
+  if (rows.length === 0) {
+    return (
+      <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+        No platforms yet.
+      </p>
+    );
+  }
+  const health = stats.health.byPlatform;
+  return (
+    <>
+      <div className="overflow-x-auto rounded-xl border bg-card">
+        <table className="w-full min-w-[32rem] border-collapse text-sm">
+          <caption className="sr-only">
+            Boards, open jobs, seven-day listing share and failing boards by platform
+          </caption>
+          <thead>
+            <tr className="border-b text-xs text-muted-foreground">
+              <th scope="col" className="px-4 py-2 text-left font-medium">
+                Platform
+              </th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">
+                Boards
+              </th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">
+                Open jobs
+              </th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">
+                Listed 7d
+              </th>
+              <th scope="col" className="px-4 py-2 text-right font-medium">
+                Failing
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((p) => {
+              const h = health[p.platform];
+              const boards = h?.boards ?? p.boards;
+              return (
+                <tr key={p.platform} className="border-b last:border-b-0">
+                  <th scope="row" className="px-4 py-2 text-left font-medium whitespace-nowrap">
+                    {p.platform}
+                  </th>
+                  <td className="px-3 py-2 text-right tabular-nums">{num(boards)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{num(p.open)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">
+                    {h ? (
+                      <>
+                        {pct(ratio(h.listed7d, boards))}
+                        <span className="sr-only">
+                          {" "}
+                          ({num(h.listed7d)} of {num(boards)} boards listed in the last 7 days)
+                        </span>
+                      </>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td
+                    className={`px-4 py-2 text-right tabular-nums${h && h.failing > 0 ? " font-medium" : ""}`}
+                  >
+                    {h ? (
+                      h.failing > 0 ? (
+                        num(h.failing)
+                      ) : (
+                        <span className="text-muted-foreground">0</span>
+                      )
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Listed 7d is the share of each platform's boards listed in the last 7 days.
+      </p>
+    </>
+  );
+}
 
-export function StatusPage({ stats, now }: { stats: SiteStats | null; now: number }) {
+export function StatusPage({ stats }: { stats: SiteStats | null }) {
   return (
     <div className="mx-auto grid max-w-3xl gap-8 px-4 py-8 sm:px-6 sm:py-12">
       <header className="grid gap-2">
         <h1 className="text-2xl font-semibold tracking-tight">Tallo status</h1>
         <p className="max-w-prose text-muted-foreground">
-          Catalog counts and collection freshness.
+          Catalog size, collection freshness and platform health.
         </p>
         {stats ? (
           <p className="text-sm text-muted-foreground">
-            Health as of{" "}
-            <time dateTime={new Date(stats.asOf * 1000).toISOString()}>{stamp(stats.asOf)}</time>,
-            catalog counted{" "}
+            Snapshot{" "}
+            <time dateTime={new Date(stats.asOf * 1000).toISOString()}>{stamp(stats.asOf)}</time>
+            {" · "}
+            Catalog counted{" "}
             <time dateTime={new Date(stats.catalogAsOf * 1000).toISOString()}>
               {stamp(stats.catalogAsOf)}
             </time>
@@ -211,7 +184,7 @@ export function StatusPage({ stats, now }: { stats: SiteStats | null; now: numbe
         ) : null}
       </header>
 
-      {stats ? <Body stats={stats} now={now} /> : <Unavailable />}
+      {stats ? <Body stats={stats} /> : <Unavailable />}
     </div>
   );
 }
@@ -228,164 +201,71 @@ function Unavailable() {
   );
 }
 
-function Body({ stats, now }: { stats: SiteStats; now: number }) {
-  const { freshness: f, mix } = stats;
-  const recent = f.newestRunAt !== null && now - f.newestRunAt < RECENT_WITHIN;
+function Body({ stats }: { stats: SiteStats }) {
+  const f = stats.freshness;
+  const recent = f.newestRunAt !== null && stats.asOf - f.newestRunAt < DAY;
+  const hasDay = f.listed1d !== undefined;
   return (
     <>
-      <Section id="headline" title="At a glance">
-        <p
-          role="status"
-          className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-4 text-sm font-medium"
-        >
-          <span
-            aria-hidden="true"
-            className={`size-2.5 rounded-full ${recent ? "bg-emerald-500" : "bg-amber-500"}`}
-          />
-          {f.newestRunAt
-            ? `Last collection run ${ago(f.newestRunAt, now)}`
-            : "No collection run yet"}
-          <span className="font-normal text-muted-foreground">
-            {recent
-              ? "a sweep is under way or just finished"
-              : "sweeps are run by hand; postings hide after 14 days without one"}
-          </span>
-        </p>
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-          <Card label="Open jobs" value={num(stats.openJobs)} note="hidden duplicates folded" />
-          <Card label="Postings collected" value={num(stats.collectedTotal)} note="all time" />
-          <Card label="Employers" value={num(stats.employers)} />
-          <Card label="Boards tracked" value={num(stats.boards)} />
-          <Card label="Platforms" value={num(stats.platforms)} />
-          <Card label="Countries" value={num(stats.countries.distinct)} />
+      <Section id="catalog" title="Catalog">
+        <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Stat label="Open jobs" value={num(stats.openJobs)} />
+          <Stat label="Boards" value={num(stats.boards)} />
+          <Stat label="Platforms" value={num(stats.platforms)} />
         </dl>
       </Section>
 
       <Section
-        id="fresh"
+        id="freshness"
         title="Freshness"
         lead="Postings from a board that has not listed for 14 days are hidden from search."
       >
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Meter
-            label="of boards listed in the last 7 days"
-            share={ratio(f.listed7d, stats.boards)}
-            note={`${num(f.listed7d)} of ${num(stats.boards)} boards`}
-          />
-          <Meter
-            label="of boards listed in the last 14 days"
-            share={ratio(f.listed14d, stats.boards)}
-            note={`${num(f.listed14d)} of ${num(stats.boards)} boards`}
-          />
+        <div className={`grid gap-3${hasDay ? " sm:grid-cols-2" : ""}`}>
+          {f.listed1d !== undefined ? (
+            <Meter label="Listed in the last day" count={f.listed1d} total={stats.boards} />
+          ) : null}
+          <Meter label="Listed in the last 7 days" count={f.listed7d} total={stats.boards} />
         </div>
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Card
-            label="Newest collection run"
-            value={f.newestRunAt ? ago(f.newestRunAt, now) : "none yet"}
-            note={f.newestRunAt ? stamp(f.newestRunAt) : undefined}
+        <p
+          role="status"
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border bg-card px-4 py-3 text-sm"
+        >
+          <span
+            aria-hidden="true"
+            className={`size-2.5 shrink-0 rounded-full ${
+              f.newestRunAt === null
+                ? "bg-muted-foreground/50"
+                : recent
+                  ? "bg-emerald-500"
+                  : "bg-amber-500"
+            }`}
           />
-          <Card label="New postings, 24 hours" value={num(f.added24h)} />
-          <Card label="New postings, 7 days" value={num(f.added7d)} />
-          <Card label="Closed, 7 days" value={num(f.closed7d)} />
-          <Card
-            label="Boards not listing cleanly"
-            value={num(stats.health.failing)}
-            note="partial or failed runs; the next sweep retries them"
-          />
-          <Card
-            label="Boards retired"
-            value={num(stats.health.dead)}
-            note="retired after repeated 404s"
-          />
-        </dl>
-      </Section>
-
-      {stats.history.length > 1 ? (
-        <Section id="history" title="Open jobs over time" lead="One point per day, UTC.">
-          <Bars
-            caption="Open jobs per day"
-            column="Open jobs"
-            rows={bars(
-              stats.history
-                .slice(-14)
-                .reverse()
-                .map((p) => ({
-                  label: DAY.format(new Date(p.day * 1000)),
-                  n: p.openJobs,
-                  extra: `+${num(p.added)} new`,
-                })),
-            )}
-          />
-        </Section>
-      ) : null}
-
-      <Section
-        id="platforms"
-        title="Open jobs by platform"
-        lead="Applicant tracking systems read, with their boards."
-      >
-        <Bars
-          caption="Open jobs by platform"
-          column="Open jobs"
-          rows={bars(
-            stats.byPlatform.map((p) => ({
-              label: p.platform,
-              n: p.open,
-              extra: `${num(p.boards)} ${p.boards === 1 ? "board" : "boards"}`,
-            })),
+          {f.newestRunAt ? (
+            <>
+              <span>
+                Last collection run{" "}
+                <time dateTime={new Date(f.newestRunAt * 1000).toISOString()}>
+                  {stamp(f.newestRunAt)}
+                </time>
+              </span>
+              <span className="text-muted-foreground">
+                {recent
+                  ? "within a day of this snapshot"
+                  : "more than a day before this snapshot; postings hide after 14 days without one"}
+              </span>
+            </>
+          ) : (
+            <span>No collection run yet</span>
           )}
-        />
-      </Section>
-
-      <Section id="employers" title="Top employers" lead="By open postings.">
-        <Bars
-          caption="Top 15 employers by open postings"
-          column="Open jobs"
-          rows={bars(stats.topEmployers.map((e) => ({ label: e.name, n: e.open })))}
-        />
-      </Section>
-
-      <Section id="countries" title="Top countries" lead="Share of open postings.">
-        <Bars
-          caption="Top 12 countries by share of open postings"
-          column="Share"
-          rows={bars(
-            stats.countries.top.map((c) => ({
-              label: countryName(c.code),
-              n: c.share,
-              value: pct(c.share),
-            })),
-          )}
-        />
-        <p className="text-xs text-muted-foreground">
-          {pct(1 - mix.countryStated)} of postings do not state a country: not stated by the source.
         </p>
       </Section>
 
-      <Section id="mix" title="What postings state" lead="Share of open postings.">
-        <div className="grid gap-3 lg:grid-cols-[1.4fr_1fr]">
-          <Split
-            caption="Work mode of open postings"
-            parts={[
-              { label: "Remote", share: mix.remote },
-              { label: "Hybrid", share: mix.hybrid },
-              { label: "On-site", share: mix.onsite },
-              { label: "Not stated by the source", share: mix.unstated },
-            ]}
-          />
-          <div className="grid gap-3">
-            <Meter
-              label="state pay"
-              share={mix.payStated}
-              note="Pay is shown only when the source states it."
-            />
-            <Meter
-              label="state a posted date"
-              share={mix.postedStated}
-              note="Otherwise not stated by the source."
-            />
-          </div>
-        </div>
+      <Section
+        id="platforms"
+        title="Platforms"
+        lead={`Collection health by applicant tracking system. ${num(stats.health.failing)} boards have recent failures; ${num(stats.health.dead)} retired.`}
+      >
+        <PlatformHealth stats={stats} />
       </Section>
     </>
   );
