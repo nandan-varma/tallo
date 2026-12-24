@@ -146,6 +146,9 @@ what ran where and when. Failures finalize the run as `partial`; nothing is infe
 
 ## Data model (D1, `packages/db/src/schema.ts`)
 
+Catalog writes live in `packages/db/src/ingest/` (`runs.ts`, `diff.ts`, `apply.ts`, `finish.ts`, `retire.ts`, `prune.ts`,
+with shared internals in `internal.ts`) and `dedupe.ts`.
+
 - `sources`: configured boards + last run status, consecutive 404 count and `active`/`dead` status.
 - `runs`: bounded operational history.
 - `jobs`: hot narrow row: identity (`source_id`, `posting_id`), display facts as the source stated them (location
@@ -174,7 +177,7 @@ The public surface is GET-only and served through the web Worker, which keeps an
 edge cache in front of it (see `docs/runbook.md`, "Public API"). The response shapes, limits and cursor rules are defined
 once in `packages/contracts/src/public-api.ts`; `/llms.txt` and `/v1/openapi.json` are generated from the same schemas.
 Public answers are CORS-open (`*`) and answer `OPTIONS`: the reads are credential-free and GET-only. Discovery endpoints
-read the small `companies` and `title_tokens` tables that `ingest.ts` maintains, never a scan of `jobs`.
+read the small `companies` and `title_tokens` tables that `packages/db/src/ingest/apply.ts` maintains, never a scan of `jobs`.
 
 ## Search
 
