@@ -252,16 +252,19 @@ backlog, scratch cursor, and regroup `checked_at` age/cursor.
 
 ## Status page
 
-`https://tallo.nandan.fyi/status` shows the catalog's numbers (open jobs, postings collected, employers, boards,
-platforms, freshness and collection health, a daily history, coverage by platform, employer and country, work mode,
-share with stated pay). All counts are exact. The API's hourly cron (`refreshSiteStats`) stores them in one row of
-`site_snapshot`: boards, freshness and health every hour (about 30k rows read), and the catalog count (every open job,
-once, paged by id, about 1.5M rows) when the stored one is 20 hours old, which also adds the day's history point.
-That is roughly 50M rows read a month, far inside the plan's 25B. A page view never reads the catalog: the web Worker
-asks the internal route `GET /v1/site-stats` (one row; refused on the API's own host like the other public reads, not
-in `PUBLIC_PATHS`, `llms.txt` or OpenAPI; 503 until the first cron run) and keeps the answer at the edge for five
-minutes. A failed refresh leaves the last row in place (logged as `job: "site-stats"`). To refresh by hand, run the
-hourly cron from the dashboard. Change the numbers in `packages/db/src/site-stats.ts`.
+`https://tallo.nandan.fyi/status` shows catalog size (open jobs, boards, platforms), freshness (share of boards
+listed in the last day and week) and per-platform health (boards, open jobs, 7-day listing share, failing boards).
+All counts are exact. The API's hourly cron (`refreshSiteStats`) stores them in one row of `site_snapshot`: boards,
+freshness and health every hour (about 30k rows read), and the catalog count (every open job, once, paged by id,
+about 1.5M rows) when the stored one is 20 hours old, which also adds the day's history point. That is roughly 50M
+rows read a month, far inside the plan's 25B. A page view served from the edge HTML cache costs one Worker request and
+no API or D1 work. On a miss, the web Worker asks the internal route `GET /v1/site-stats` (one row; refused on the
+API's own host like the other public reads, not in `PUBLIC_PATHS`, `llms.txt` or OpenAPI; 503 until the first cron
+run), keeps that JSON at the edge for an hour, renders the page and keeps the HTML at the edge for 12 hours
+(`STATUS_HTML_TTL_SECONDS` in `apps/web/src/lib/status-cache.ts`) with `s-maxage` and `stale-while-revalidate`.
+The page shows the snapshot's as-of time rather than relative labels, so a cached page stays true. A failed refresh
+leaves the last row in place (logged as `job: "site-stats"`). To refresh by hand, run the hourly cron from the
+dashboard. Change the numbers in `packages/db/src/site-stats.ts`.
 
 ## Weekly check (five minutes)
 

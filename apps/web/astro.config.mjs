@@ -8,7 +8,10 @@ export default defineConfig({
   // No sessions or image transforms: no KV namespace or Images binding to provision.
   adapter: cloudflare({ imageService: "passthrough" }),
   integrations: [react()],
-  vite: { plugins: [tailwindcss()] },
+  vite: {
+    plugins: [tailwindcss()],
+    define: { __STATUS_BUILD__: JSON.stringify(Date.now().toString(36)) },
+  },
   session: false,
   security: { checkOrigin: true },
 });

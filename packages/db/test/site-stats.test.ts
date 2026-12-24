@@ -88,8 +88,21 @@ describe("refreshSiteStats", () => {
     // Counted, not estimated: job 1, 2 (fresh board a) and 3 (b); closed and duplicate rows are left out.
     expect(stats.openJobs).toBe(3);
     expect(stats.collectedTotal).toBe(5);
-    expect(stats.health).toEqual({ failing: 0, dead: 0 });
-    expect(stats.freshness).toMatchObject({ listed7d: 1, listed14d: 2, newestRunAt: NOW - 3600 });
+    expect(stats.health).toEqual({
+      failing: 0,
+      dead: 0,
+      byPlatform: {
+        greenhouse: { boards: 1, listed1d: 1, listed7d: 1, failing: 0 },
+        lever: { boards: 2, listed1d: 0, listed7d: 0, failing: 0 },
+        ashby: { boards: 1, listed1d: 0, listed7d: 0, failing: 0 },
+      },
+    });
+    expect(stats.freshness).toMatchObject({
+      listed1d: 1,
+      listed7d: 1,
+      listed14d: 2,
+      newestRunAt: NOW - 3600,
+    });
     expect(stats.freshness.added24h).toBe(2);
     expect(stats.freshness.added7d).toBe(4);
     expect(stats.freshness.closed7d).toBe(6);
@@ -111,8 +124,10 @@ describe("refreshSiteStats", () => {
       boards: 0,
       collectedTotal: 0,
       mix: { payStated: 0 },
+      health: { failing: 0, dead: 0, byPlatform: {} },
     });
     expect(stats.freshness.newestRunAt).toBeNull();
+    expect(stats.freshness.listed1d).toBe(0);
   });
 
   it("recounts the catalog about daily and keeps one history point per day", async () => {
@@ -141,7 +156,11 @@ describe("refreshSiteStats", () => {
     ]);
     await db.insert(schema.jobs).values(job(1, "lever:c"));
     const stats = await refreshSiteStats(db, NOW);
-    expect(stats.health).toEqual({ failing: 1, dead: 1 });
+    expect(stats.health).toEqual({
+      failing: 1,
+      dead: 1,
+      byPlatform: { greenhouse: { boards: 1, listed1d: 1, listed7d: 1, failing: 1 } },
+    });
     expect(stats.boards).toBe(1);
     expect(stats.platforms).toBe(1);
     expect(stats.openJobs).toBe(0);
