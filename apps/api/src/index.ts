@@ -1,5 +1,4 @@
 import type { CollectMessage } from "@tallo/collect";
-import type { BlobStore } from "@tallo/db";
 import {
   drainBlobGc,
   pruneRuns,
@@ -25,6 +24,7 @@ import {
 import type { HostGate } from "./host-gate.ts";
 import { housekeeping } from "./housekeeping.ts";
 import { meterD1 } from "./meter.ts";
+import { r2 } from "./r2.ts";
 
 export { HostGate } from "./host-gate.ts";
 
@@ -50,38 +50,6 @@ export interface Env {
   /** Wall-time budget per queue invocation (ms) before it hands off a slice. */
   COLLECT_SLICE_MS?: string;
 }
-
-const r2 = (bucket: R2Bucket): BlobStore => ({
-  has: async (key) => (await bucket.head(key)) !== null,
-  put: async (key, bytes) => void (await bucket.put(key, bytes)),
-  get: async (key) => {
-    const object = await bucket.get(key);
-    return object ? new Uint8Array(await object.arrayBuffer()) : null;
-  },
-  delete: (key) => bucket.delete(key),
-  deleteMany: async (keys) => {
-    for (let i = 0; i < keys.length; i += 1000) {
-      const part = keys.slice(i, i + 1000);
-      if (part.length > 0) await bucket.delete(part);
-    }
-  },
-  list: async ({ prefix, cursor, limit } = {}) => {
-    const listed = await bucket.list({
-      ...(prefix ? { prefix } : {}),
-      ...(cursor ? { cursor } : {}),
-      ...(limit ? { limit } : {}),
-    });
-    return {
-      objects: listed.objects.map((o) => ({
-        key: o.key,
-        uploaded: Math.floor(o.uploaded.getTime() / 1000),
-        size: o.size,
-      })),
-      cursor: listed.truncated ? (listed.cursor ?? null) : null,
-      truncated: listed.truncated,
-    };
-  },
-});
 
 /** Defaults apply only when absent; malformed production settings must be visible. */
 const intVar = (raw: string | undefined, fallback: number): number => {

@@ -32,8 +32,13 @@ export const nowSeconds = () => Math.floor(Date.now() / 1000);
 export const jsonIds = (ids: readonly (string | number)[]) =>
   sql`(SELECT value FROM json_each(${JSON.stringify(ids)}))`;
 
-/** D1 reports the affected row count in `meta.changes`; fail loudly if a result lacks it. */
+/**
+ * Affected row count of a write. D1's `meta.changes` also counts rows touched by triggers (jobs has FTS
+ * triggers, so a delete reports 3x its rows), so writes whose count matters use `.returning()` and their
+ * returned rows are counted here. Plain D1 results still expose `meta.changes`; fail loudly if it lacks it.
+ */
 export function changedRows(result: unknown, label = "statement"): number {
+  if (Array.isArray(result)) return result.length;
   const meta = (result as { meta?: { changes?: unknown } } | null)?.meta;
   if (!meta || typeof meta.changes !== "number")
     throw new Error(`D1 result for ${label} is missing meta.changes`);

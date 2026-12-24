@@ -63,31 +63,45 @@ interface ResultLike {
 const inner = new WeakMap<object, StatementLike>();
 
 function wrapStatement(statement: StatementLike): StatementLike {
-  const wrapped: StatementLike = {
-    bind: (...values: unknown[]) => wrapStatement(statement.bind(...values)),
-    all: async () => {
-      const result = await statement.all();
-      record(result.meta, result.results?.length ?? 0);
-      return result;
+  const wrapped = new Proxy(statement, {
+    get(target, prop) {
+      if (prop === "bind") {
+        return (...values: unknown[]) => wrapStatement(target.bind(...values));
+      }
+      if (prop === "all") {
+        return async () => {
+          const result = await target.all();
+          record(result.meta, result.results?.length ?? 0);
+          return result;
+        };
+      }
+      if (prop === "run") {
+        return async () => {
+          const result = await target.run();
+          record(result.meta, result.results?.length ?? 0);
+          return result;
+        };
+      }
+      if (prop === "first") {
+        return async (column?: string) => {
+          const row = await (column === undefined ? target.first() : target.first(column));
+          record(undefined, row === null ? 0 : 1);
+          return row;
+        };
+      }
+      if (prop === "raw") {
+        return async (options?: unknown) => {
+          const rows = await target.raw(options);
+          record(undefined, rows.length);
+          return rows;
+        };
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
     },
-    run: async () => {
-      const result = await statement.run();
-      record(result.meta, result.results?.length ?? 0);
-      return result;
-    },
-    first: async (column?: string) => {
-      const row = await (column === undefined ? statement.first() : statement.first(column));
-      record(undefined, row === null ? 0 : 1);
-      return row;
-    },
-    raw: async (options?: unknown) => {
-      const rows = await statement.raw(options);
-      record(undefined, rows.length);
-      return rows;
-    },
-  };
+  });
   inner.set(wrapped, statement);
-  return wrapped;
+  return wrapped as StatementLike;
 }
 
 /**
