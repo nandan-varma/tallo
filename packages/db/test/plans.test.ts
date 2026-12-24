@@ -8,7 +8,7 @@ const scans = (plan: string[]) => plan.filter((step) => /^SCAN\b/.test(step));
 describe("query plans", () => {
   it("listVariants seeks the canonical row and its siblings by index, never a scan", async () => {
     const db = testDb();
-    const plan = queryPlan(db, variantsQuery(db, { id: 7, dupOf: null }));
+    const plan = await queryPlan(db, variantsQuery(db, { id: 7, dupOf: null }));
 
     expect(scans(plan)).toEqual([]);
     expect(plan).toContain("SEARCH jobs USING INTEGER PRIMARY KEY (rowid=?)");
@@ -17,7 +17,7 @@ describe("query plans", () => {
 
   it("the companies prefix range is an index seek on lower(name)", async () => {
     const db = testDb();
-    const plan = queryPlan(db, companiesQuery(db, { prefix: "goo", limit: 10 }));
+    const plan = await queryPlan(db, companiesQuery(db, { prefix: "goo", limit: 10 }));
 
     expect(scans(plan)).toEqual([]);
     expect(plan.join("\n")).toContain("USING INDEX companies_lower_name_idx");

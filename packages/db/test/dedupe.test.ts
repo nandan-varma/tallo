@@ -1,9 +1,9 @@
 import { STALE_HIDE_DAYS } from "@tallo/contracts";
-import { eq, type SQL, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { crossedKeys, laterCrossedSources } from "../src/dedupe.ts";
 import { finalize, listVariants, rebuildDuplicates, schema, startRun } from "../src/index.ts";
-import { getJob, inspectJobs, testDb } from "../src/testing.ts";
+import { getJob, inspectJobs, queryPlan, testDb } from "../src/testing.ts";
 
 const DAY = 86400;
 const NOW = 2_000_000_000;
@@ -257,12 +257,6 @@ describe("duplicate groups", () => {
   });
 });
 
-/** The planner's detail lines for a query. The proxy returns rows as arrays; detail is the last column. */
-async function queryPlan(query: SQL): Promise<string> {
-  const rows = await db.all<unknown[]>(sql`EXPLAIN QUERY PLAN ${query}`);
-  return rows.map((r) => String(r.at(-1))).join("\n");
-}
-
 describe("incremental pass", () => {
   beforeEach(sources);
 
@@ -383,18 +377,21 @@ describe("incremental pass", () => {
 
   it("uses the updated_at index for the window and the dedupe index for the regroup", async () => {
     // Guards the hourly pass: a scan of jobs here reads every open row each hour.
-    const details = await queryPlan(
-      sql`SELECT DISTINCT dedupe_key FROM jobs WHERE dedupe_key IS NOT NULL AND updated_at >= ${NOW}`,
-    );
+    const details = (
+      await queryPlan(
+        db,
+        sql`SELECT DISTINCT dedupe_key FROM jobs WHERE dedupe_key IS NOT NULL AND updated_at >= ${NOW}`,
+      )
+    ).join("\n");
     expect(details).toContain("jobs_updated_idx");
     expect(details).not.toMatch(/SCAN jobs(?! USING)/);
   });
 
   it("finds crossed sources' keys through jobs_source_posting_idx, not a scan of jobs", async () => {
     // Plans the function the hourly pass runs. A join from jobs to sources scanned every open keyed row.
-    const details = await queryPlan(
-      crossedKeys(db, NOW - 3 * 3600, NOW - STALE_HIDE_DAYS * DAY).getSQL(),
-    );
+    const details = (
+      await queryPlan(db, crossedKeys(db, NOW - 3 * 3600, NOW - STALE_HIDE_DAYS * DAY).getSQL())
+    ).join("\n");
     expect(details).toContain("jobs_source_posting_idx");
     expect(details).not.toContain("jobs_dedupe_idx");
     expect(details).not.toMatch(/SCAN jobs(?! USING)/);
@@ -402,31 +399,37 @@ describe("incremental pass", () => {
 
   it("walks later crossed sources in id order, with no sort of the whole join before the LIMIT", async () => {
     // Regression: a temp b-tree here read every open job of every crossed source on each hourly page (~2M rows).
-    const details = await queryPlan(
-      laterCrossedSources(
+    const details = (
+      await queryPlan(
         db,
-        {
-          at: NOW,
-          since: NOW - 3600,
-          phase: "stale",
-          updatedAt: NOW - 3600,
-          id: 0,
-          duplicateId: 0,
-          source: "",
-          posting: "",
-        },
-        3000,
-      ).getSQL(),
-    );
+        laterCrossedSources(
+          db,
+          {
+            at: NOW,
+            since: NOW - 3600,
+            phase: "stale",
+            updatedAt: NOW - 3600,
+            id: 0,
+            duplicateId: 0,
+            source: "",
+            posting: "",
+          },
+          3000,
+        ).getSQL(),
+      )
+    ).join("\n");
     expect(details).toContain("jobs_source_posting_idx");
     expect(details).not.toContain("TEMP B-TREE");
     expect(details).not.toMatch(/SCAN jobs(?! USING)/);
   });
 
   it("finds a changed canonical's duplicates through dup_of without scanning jobs", async () => {
-    const details = await queryPlan(
-      sql`SELECT DISTINCT dedupe_key FROM jobs WHERE dup_of IS NOT NULL AND closed_at IS NULL AND dedupe_key IS NOT NULL AND dup_of IN (SELECT canonicals.id FROM jobs AS canonicals WHERE canonicals.updated_at >= ${NOW})`,
-    );
+    const details = (
+      await queryPlan(
+        db,
+        sql`SELECT DISTINCT dedupe_key FROM jobs WHERE dup_of IS NOT NULL AND closed_at IS NULL AND dedupe_key IS NOT NULL AND dup_of IN (SELECT canonicals.id FROM jobs AS canonicals WHERE canonicals.updated_at >= ${NOW})`,
+      )
+    ).join("\n");
     expect(details).toContain("jobs_updated_idx");
     expect(details).toContain("jobs_dup_of_idx");
     expect(details).not.toMatch(/SCAN/);

@@ -1,6 +1,7 @@
 import type { CollectMessage } from "@tallo/collect";
 import {
   drainBlobGc,
+  meterD1,
   pruneRuns,
   purgeClosed,
   reapStaleRuns,
@@ -24,7 +25,6 @@ import {
 import { COLLECT_CRON, collectTickEnabled } from "./crons.ts";
 import type { HostGate } from "./host-gate.ts";
 import { housekeeping } from "./housekeeping.ts";
-import { meterD1 } from "./meter.ts";
 import { r2 } from "./r2.ts";
 
 export { HostGate } from "./host-gate.ts";

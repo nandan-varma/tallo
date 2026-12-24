@@ -732,8 +732,9 @@ describe("rankedJobs", () => {
       params: {},
       lastListedAt: NOW,
     });
-    for (let i = 0; i < rows.length; i += 200) {
-      await db.insert(schema.jobs).values(rows.slice(i, i + 200));
+    // D1 allows 100 bound parameters per statement; each job binds ~15.
+    for (let i = 0; i < rows.length; i += 5) {
+      await db.insert(schema.jobs).values(rows.slice(i, i + 5));
     }
 
     const got = await rankedJobs(db, { titles: ["data engineer"] }, { limit: 300, offset: 0 }, NOW);
@@ -787,8 +788,9 @@ async function bulkRows(
     workMode: fields.workMode ?? ("onsite" as const),
     closedAt: fields.closedAt ?? null,
   }));
-  for (let i = 0; i < rows.length; i += 200) {
-    await db.insert(schema.jobs).values(rows.slice(i, i + 200));
+  // D1 allows 100 bound parameters per statement; each job binds 16.
+  for (let i = 0; i < rows.length; i += 5) {
+    await db.insert(schema.jobs).values(rows.slice(i, i + 5));
   }
 }
 

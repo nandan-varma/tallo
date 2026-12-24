@@ -79,21 +79,25 @@ async function run(id: string, status: "running" | "complete" | "partial" = "com
 
 describe("maintenance query plans", () => {
   it("closed backlog counts and description reference checks seek indexes", async () => {
-    const closed = queryPlan(
-      db,
-      db
-        .select({ count: sql<number>`count(*)` })
-        .from(schema.jobs)
-        .where(and(isNotNull(schema.jobs.closedAt), lt(schema.jobs.closedAt, NOW))),
+    const closed = (
+      await queryPlan(
+        db,
+        db
+          .select({ count: sql<number>`count(*)` })
+          .from(schema.jobs)
+          .where(and(isNotNull(schema.jobs.closedAt), lt(schema.jobs.closedAt, NOW))),
+      )
     ).join("\n");
     expect(closed).toContain("jobs_closed_idx");
     expect(closed).not.toMatch(/SCAN jobs(?! USING)/);
-    const hashes = queryPlan(
-      db,
-      db
-        .selectDistinct({ hash: schema.jobs.jdHash })
-        .from(schema.jobs)
-        .where(sql`${schema.jobs.jdHash} IN ${jsonIds([hash("a")])}`),
+    const hashes = (
+      await queryPlan(
+        db,
+        db
+          .selectDistinct({ hash: schema.jobs.jdHash })
+          .from(schema.jobs)
+          .where(sql`${schema.jobs.jdHash} IN ${jsonIds([hash("a")])}`),
+      )
     ).join("\n");
     expect(hashes).toContain("jobs_jd_hash_idx");
     expect(hashes).not.toMatch(/SCAN jobs(?! USING)/);

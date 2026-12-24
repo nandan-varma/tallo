@@ -1,6 +1,6 @@
 import { prepareJob } from "@tallo/catalog";
 import type { MappedJob, SourceConfig } from "@tallo/contracts";
-import { eq, type SQL, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   applyJobs,
@@ -13,7 +13,7 @@ import {
   schema,
   startRun,
 } from "../src/index.ts";
-import { inspectJobs, testDb, writeCost } from "../src/testing.ts";
+import { inspectJobs, queryPlan, testDb, writeCost } from "../src/testing.ts";
 
 // Guards the write-cost fixes (docs/architecture.md, "Write cost"). Each test fails on the code it guards.
 
@@ -86,10 +86,6 @@ async function sync(jobs: MappedJob[], seen: string[], now: number) {
 }
 const row = async (postingId: string) =>
   (await db.select().from(schema.jobs).where(eq(schema.jobs.postingId, postingId)))[0]!;
-async function queryPlan(query: SQL): Promise<string> {
-  const rows = await db.all<unknown[]>(sql`EXPLAIN QUERY PLAN ${query}`);
-  return rows.map((r) => String(r.at(-1))).join("\n");
-}
 const ids = (count: number) => Array.from({ length: count }, (_, i) => `${i}`);
 
 describe("re-applying what is stored", () => {
@@ -264,14 +260,20 @@ describe("purge", () => {
   });
 
   it("looks up referenced hashes and closed rows through indexes, not a scan of jobs", async () => {
-    const hashes = await queryPlan(
-      sql`SELECT DISTINCT jd_hash FROM jobs WHERE jd_hash IN (SELECT value FROM json_each(${JSON.stringify(["a"])}))`,
-    );
+    const hashes = (
+      await queryPlan(
+        db,
+        sql`SELECT DISTINCT jd_hash FROM jobs WHERE jd_hash IN (SELECT value FROM json_each(${JSON.stringify(["a"])}))`,
+      )
+    ).join("\n");
     expect(hashes).toContain("jobs_jd_hash_idx");
     expect(hashes).not.toMatch(/SCAN jobs(?! USING)/);
-    const closed = await queryPlan(
-      sql`SELECT id, jd_hash FROM jobs WHERE closed_at IS NOT NULL AND closed_at < ${T} LIMIT 1000`,
-    );
+    const closed = (
+      await queryPlan(
+        db,
+        sql`SELECT id, jd_hash FROM jobs WHERE closed_at IS NOT NULL AND closed_at < ${T} LIMIT 1000`,
+      )
+    ).join("\n");
     expect(closed).toContain("jobs_closed_idx");
     expect(closed).not.toMatch(/SCAN jobs(?! USING)/);
   });

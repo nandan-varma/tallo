@@ -33,12 +33,12 @@ import {
   listCompanies,
   listTitleTokens,
   listVariants,
+  measure,
   readSiteStats,
 } from "@tallo/db";
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { z } from "zod";
-import { measure } from "./meter.ts";
 import { locationOf, postedOf, searchPage, seenAt } from "./search.ts";
 
 /** Reads a posting's description from its gzipped blob in R2; null when the blob is gone. */

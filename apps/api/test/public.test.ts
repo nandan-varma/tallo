@@ -1,11 +1,10 @@
 import { NEGATIVE_CACHE_CONTROL, PUBLIC_COST_HEADER } from "@tallo/contracts";
-import { jdKey, schema } from "@tallo/db";
+import { type D1Like, jdKey, meterD1, schema } from "@tallo/db";
 import { d1Like } from "@tallo/db/testing";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
-import { type D1Like, meterD1 } from "../src/meter.ts";
 import { type Blobs, type Db, SOURCE, seed, setup } from "./fixtures.ts";
 import { INGEST } from "./support.ts";
 

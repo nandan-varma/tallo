@@ -30,6 +30,17 @@ export default defineConfig({
         extends: true,
         test: { name: "d1", include: ["apps/api/test/d1.test.ts"] },
       },
+      {
+        extends: true,
+        test: {
+          name: "d1-db",
+          include: ["packages/db/test/**/*.test.ts"],
+          setupFiles: ["apps/api/test/db-d1-setup.ts"],
+          env: { TALLO_TEST_DB: "d1" },
+          // Local D1 (workerd) is slower than in-memory SQLite, especially when every project runs at once.
+          testTimeout: 60_000,
+        },
+      },
     ],
   },
 });

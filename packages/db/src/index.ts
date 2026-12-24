@@ -4,6 +4,7 @@ export * from "./dedupe.ts";
 export * from "./ingest.ts";
 export * from "./ingest-error.ts";
 export * from "./maintenance.ts";
+export * from "./meter.ts";
 export * from "./queries.ts";
 export * from "./schedule.ts";
 export type { HousekeepingStep } from "./schema.ts";
