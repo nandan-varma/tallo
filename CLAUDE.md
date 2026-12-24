@@ -20,9 +20,13 @@ pnpm workspace, TypeScript everywhere, no build step (Node runs `.ts`; Wrangler/
 | `packages/db`        | Drizzle schema + migrations (`drizzle/`), `ingest.ts` + `dedupe.ts` (catalog writes), `queries.ts`, `BlobStore`.                                                  |
 | `apps/api`           | Hono Worker: public read API (`/v1/search`, `/v1/jobs/:id`, `/v1/jobs/:id/description`, no auth) + ingest/admin (INGEST_TOKEN). D1 + R2.                          |
 | `apps/web`           | Astro SSR pages (homepage search, `/status`, `/llms.txt`) and the public proxy `/v1/*` (allowlist, rate limit, edge cache). Talks to the API via service binding. |
-| `apps/runner`        | Mac CLI (`tallo sync`, `verify`, `register`, ...). Collects the `egress: local` boards, runs by hand.                                                             |
-| `apps/mac`           | macOS menu-bar app (SwiftUI, Liquid Glass) that starts, pauses and shows the sweep; pauses on sleep, offline, heat. Not a pnpm package: see its README. |
-| `sources/*.json`     | Board configs, one array per platform. Reviewed, trusted configuration.                                                                                           |
+| `apps/runner`        | Mac CLI (`tallo sync`, `verify`, `register`, `sweep`, ...). Collects every board; the menu-bar app runs the sweep.                                           |
+| `apps/aws`           | AWS daily sample canary (supported; dispatcher, worker and compactor Lambdas over DynamoDB/SQS/R2); see `infra/aws/README.md`.                           |
+| `apps/mac`           | macOS menu-bar app (SwiftUI, Liquid Glass) that runs `tallo sweep` and shows its state; pauses on sleep, offline, heat. Not a pnpm package: see its README.      |
+| `infra/aws`          | Terraform for the AWS canary pipeline (EventBridge schedules off via `schedules_enabled`; Lambdas, DynamoDB, SQS, R2).                                         |
+| `transform/`         | dbt project and DuckDB fixture checks for the R2 lake marts.                                                                                                    |
+| `scripts/`           | `smoke.ts` release smoke test, `parity.ts` legacy cloud-collector parity check, `backup-d1.sh` D1 export.                                                       |
+| `sources/*.json`     | Board configs, one array per platform. Reviewed, trusted configuration.                                                                                         |
 
 ## Rules that must not be broken
 

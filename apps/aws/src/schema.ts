@@ -96,5 +96,3 @@ export function normalizeRow(dataset: Dataset, row: Row): Row {
   }
   return out;
 }
-
-export const POSTINGS_COLUMNS = DATASET_COLUMNS.postings;

@@ -15,14 +15,12 @@
     "@aws-sdk/client-sqs": "^3.1197.0",
     "@aws-sdk/client-ssm": "^3.1197.0",
     "@aws-sdk/lib-dynamodb": "^3.1197.0",
-    "@tallo/catalog": "workspace:*",
     "@tallo/collect": "workspace:*",
     "@tallo/contracts": "workspace:*",
     "@tallo/http": "workspace:*",
     "@tallo/platforms": "workspace:*",
     "hyparquet": "^1.35.3",
-    "hyparquet-writer": "^0.18.12",
-    "p-queue": "^10.0.0"
+    "hyparquet-writer": "^0.18.12"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"
