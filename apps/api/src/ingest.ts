@@ -184,7 +184,17 @@ export function ingestRoutes({
   });
 
   routes.post("/v1/runs/:id/jobs", write, zValidator("json", jobsBatchSchema), async (c) => {
-    return c.json(await applyJobs(db, blobs, c.req.param("id"), c.req.valid("json").jobs));
+    const { jobs, uploaded } = c.req.valid("json");
+    return c.json(
+      await applyJobs(
+        db,
+        blobs,
+        c.req.param("id"),
+        jobs,
+        undefined,
+        uploaded === undefined ? undefined : { uploaded },
+      ),
+    );
   });
 
   /** Raw source payloads for the run (changed postings), kept for replay and debugging. */

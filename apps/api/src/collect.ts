@@ -35,9 +35,9 @@ import {
 import { createHostLimiter, type HostLimiter, podKey } from "@tallo/http";
 
 /**
- * Defaults for the knobs wrangler.json sets as variables. A posting costs about four subrequests
- * (its detail, two R2 existence checks, one description upload), so a slice of 100 postings stays
- * well under the budget even before the budget check runs.
+ * Defaults for the knobs wrangler.json sets as variables. A posting costs a few subrequests
+ * (its detail, the ingest description lookups/upload), so a slice of 100 postings stays well
+ * under the budget even before the budget check runs.
  */
 export const DEFAULT_SLICE_SUBREQUESTS = 800;
 const SLICE_POSTINGS = 100;
@@ -89,7 +89,15 @@ function directIngest(db: Db, blobs: BlobStore): Ingest {
       return absent.filter((h): h is string => h !== null);
     },
     putJd: (hash, gz) => blobs.put(jdKey(hash), gz),
-    applyJobs: (runId, jobs) => applyJobs(db, blobs, runId, jobs),
+    applyJobs: (runId, jobs, uploaded) =>
+      applyJobs(
+        db,
+        blobs,
+        runId,
+        jobs,
+        undefined,
+        uploaded === undefined ? undefined : { uploaded },
+      ),
     putRaw: (runId, gz) => storeRawPack(db, blobs, runId, gz),
     finalize: (runId, body) => finalize(db, runId, body),
   };

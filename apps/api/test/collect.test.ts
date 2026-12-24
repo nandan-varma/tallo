@@ -14,6 +14,7 @@ import {
   handleCollect,
   WORKER_MAX_RESPONSE_BYTES,
 } from "../src/collect.ts";
+import { COLLECT_CRON, collectTickEnabled } from "../src/crons.ts";
 import { INGEST, WRONG } from "./support.ts";
 
 const fx = (name: string) =>
@@ -80,6 +81,24 @@ const dueOf = async (db: ReturnType<typeof testDb>, id: string) =>
       .from(schema.sources)
       .where(eq(schema.sources.id, id))
   )[0]?.nextDueAt;
+
+describe("the scheduled collection tick", () => {
+  it("returns before reading any other env setting or binding while the kill switch is off", () => {
+    expect(COLLECT_CRON).toBe("*/5 * * * *");
+    const env = new Proxy(
+      { COLLECT_ENABLED: "0" },
+      {
+        get(target, prop) {
+          if (prop === "COLLECT_ENABLED") return target.COLLECT_ENABLED;
+          throw new Error(`read while collection is off: ${String(prop)}`);
+        },
+      },
+    );
+    expect(collectTickEnabled(env)).toBe(false);
+    expect(collectTickEnabled({ COLLECT_ENABLED: "1" })).toBe(true);
+    expect(collectTickEnabled({})).toBe(false);
+  });
+});
 
 describe("the cron claim", () => {
   it("claims due boards once and enqueues one start message each", async () => {

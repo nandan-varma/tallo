@@ -8,8 +8,8 @@
 | API      | Worker `tallo-api` at https://tallo-api.nandan.fyi (ingest + admin; public reads refused) |
 | Database | D1 `tallo` (001b036c-2e15-45c8-9284-edb9d374b849)                                         |
 | Blobs    | R2 `tallo-blobs` (private): descriptions `jd/<sha256>`, raw packs `raw/<source>/<run>`    |
-| Queue    | `tallo-collect` (dead letters: `tallo-collect-dlq`), Durable Object `HostGate`            |
-| Mac      | all collection, by hand (`tallo sync`); no scheduled jobs                                 |
+| Queue    | `tallo-collect` (dead letters: `tallo-collect-dlq`), Durable Object `HostGate` (cloud collector, off) |
+| Mac      | default collection, by hand (`tallo sync`) or the menu-bar sweep; no Mac scheduled jobs   |
 
 Secrets: API `INGEST_TOKEN` (Wrangler secret). The web has none. The runner reads `apps/runner/.env`
 (`TALLO_API_URL`, `TALLO_INGEST_TOKEN`, optional `TALLO_RUNNER_KEY`). Rotate with `openssl rand -hex 32`,
@@ -61,7 +61,7 @@ API over a service binding. Everything else under `/v1` is 404 there. `tallo-api
 - Logs: invocation logs are off on both Workers (`observability.logs.invocation_logs: false`); only warning/error logs are kept, and the proxy writes no per-request info line, so Workers Logs stays well under its daily cap.
 - Search cost: the ranked search cuts the best 10,000 index entries by bm25 before it joins rows (`FTS_WINDOW`), then keeps
   the best 2,000 that are visible. Date sorts read the newest 50,000 matches of the query (`DATE_SORT_WINDOW`; exact below that), then page ids, then read the page. A broad word ("manager", 160k matches)
-  costs about 150 ms; eight broad titles with a date sort went from 5.4 s and 2.7M rows to about 0.1 s and 0.23M. If 503s return, look at `wrangler tail tallo-api` and the `rows_read` in the request log first.
+  costs about 150 ms; eight broad titles with a date sort went from 5.4 s and 2.7M rows to about 0.1 s and 0.23M. If 503s return, look at `wrangler tail tallo-api` and D1 query analytics (`rows_read`) first.
 - Confirm in the dashboard that the `*.workers.dev` URL is off for `tallo-api` (it has routes, so it should be).
 
 ## Collection
@@ -69,9 +69,11 @@ API over a service binding. Everything else under `/v1` is 404 there. `tallo-api
 Boards are listed in `sources/*.json`. `tallo register` upserts them into D1 (`sources`); removing a board from the files
 does not delete its row (see "Retire a board").
 
-**Nothing is scheduled.** Collection runs on this Mac when asked, and nothing runs in the cloud. There are no launchd jobs
-for scraping. Postings from a board that has not listed completely for 14 days stop showing in search, so a sweep is
-needed at least every two weeks or the catalog empties.
+**Scheduled collection is off.** Collection runs on this Mac when asked (or from the menu-bar sweep); there are no
+launchd jobs for scraping. The AWS canary and Cloudflare cloud collector are supported paths with their own off
+switches; the Cloudflare cloud collector is off (`COLLECT_ENABLED=0`) and its five-minute trigger is not deployed.
+Postings from a board that has not listed completely for 14 days stop showing in search, so a sweep is needed at
+least every two weeks or the catalog empties.
 
 ```sh
 pnpm --filter @tallo/runner tallo register                      # after editing sources/*.json
@@ -176,9 +178,10 @@ event, so a slow sweep can be read rather than guessed.
 
 **Parallel runners on GitHub Actions.** `.github/workflows/sweep.yml` (started by hand: `gh workflow run sweep.yml -f platform=workday -f shards=12`) runs `tallo sync -p <platform> --shard i/n --skip-local-egress` as n parallel jobs, each on its own GitHub-hosted machine and IP, up to 6 hours each. A hash of the board id picks the shard, so each board is collected by one job, and `--stale-hours` makes a second dispatch resume where the first stopped. It needs the repository secrets `TALLO_API_URL`, `TALLO_INGEST_TOKEN` and `TALLO_RUNNER_KEY` (the key skips the zone's per-IP limit, as for the Mac; set them with `gh secret set`, never commit them). Boards with `egress: local` stay on the Mac. The runs write through the same API, so Cloudflare usage is the same as a Mac sweep.
 
-**Cloud (built, off).** The API Worker can collect a board itself: a queue consumer collects, maps and ingests it, and a
-`HostGate` Durable Object spaces requests per host. `COLLECT_ENABLED` is `"0"`: the five-minute cron is still deployed, but while the switch is off the tick enqueues nothing.
-To try a few boards once, name them (this works with the switch off):
+**Cloud (supported, off).** The API Worker can collect a board itself: a queue consumer collects, maps and ingests it, and a
+`HostGate` Durable Object spaces requests per host. `COLLECT_ENABLED` is `"0"`: the deployment has no five-minute
+`*/5` trigger while the switch is off, and a scheduled tick returns immediately without touching D1, R2, Queue or the
+Durable Object. To try a few boards once, name them (this works with the switch off):
 
 ```sh
 curl -X POST -H "authorization: Bearer $TALLO_INGEST_TOKEN" -H 'content-type: application/json' \
@@ -186,10 +189,12 @@ curl -X POST -H "authorization: Bearer $TALLO_INGEST_TOKEN" -H 'content-type: ap
 curl -H "authorization: Bearer $TALLO_INGEST_TOKEN" https://tallo-api.nandan.fyi/v1/admin/collect/status
 ```
 
-To hand collection to the cloud later, set `COLLECT_ENABLED` to `"1"` in `apps/api/wrangler.json`
-and run `pnpm release`. Update the config test that intentionally asserts the current off state. The tick claims `COLLECT_BATCH` (40) due boards, weekly per
+To hand scheduled collection to the cloud, set `COLLECT_ENABLED` to `"1"` in `apps/api/wrangler.json`
+and run `pnpm release`: the same switch adds the `*/5` cron trigger on deploy (`cloudflare.config.ts`), and the tick claims `COLLECT_BATCH` (40) due boards, weekly per
 board (`hot.json` daily), backing off 1 h, 3 h, 6 h, 24 h after a failure; consumer `max_concurrency` is 8. Set it back
-to `"0"` to stop.
+to `"0"` and release to stop and remove the trigger. The trigger list is derived from `wrangler.json` at deploy time, so
+changing the var only in the dashboard will not add or remove it. Update the config test that intentionally asserts the
+current off state.
 
 **Change a mapper.** Bump that platform's `version`; the next sync of each board re-fetches and re-maps its postings.
 
@@ -225,6 +230,8 @@ race, and repair a referenced-missing hash by clearing `source_hash`), prune run
 **existing** source; retired sources' packs and runs go after 30 days), sweep up to `SCRATCH_PAGES_PER_RUN` R2 pages of
 `work/` scratch older than 24 h whose run is not `running` (cursor kept in `scratch_state`), regroup duplicates (up to 4
 pages), and upsert one `housekeeping_runs` row with a JSON summary of every step (outcome, error, counts, timing).
+Pack pruning ranks each source's finalized packs in one window query over `runs_pack_idx` (all but the two newest per
+existing source, plus aged/abandoned and retired sources' packs).
 Duplicates are one canonical row (`dup_of`); the hidden-source rule is 14 days. The three knobs sit in
 `apps/api/src/housekeeping.ts`. `writeCost` measures ~4.04 changed rows + 8 opened index entries per purged job (job row,
 5 real job indexes, FTS trigger shadow rows, one `blob_gc` row + its primary-key index; partial indexes overcount), and GC
@@ -256,7 +263,7 @@ backlog, scratch cursor, and regroup `checked_at` age/cursor.
 listed in the last day and week) and per-platform health (boards, open jobs, 7-day listing share, failing boards).
 All counts are exact. The API's hourly cron (`refreshSiteStats`) stores them in one row of `site_snapshot`: boards,
 freshness and health every hour (about 30k rows read), and the catalog count (every open job, once, paged by id,
-about 1.5M rows) when the stored one is 20 hours old, which also adds the day's history point. That is roughly 50M
+about 1.5M rows) when the stored one is 24 hours old, which also adds the day's history point. That is roughly 50M
 rows read a month, far inside the plan's 25B. A page view served from the edge HTML cache costs one Worker request and
 no API or D1 work. On a miss, the web Worker asks the internal route `GET /v1/site-stats` (one row; refused on the
 API's own host like the other public reads, not in `PUBLIC_PATHS`, `llms.txt` or OpenAPI; 503 until the first cron

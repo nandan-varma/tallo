@@ -46,7 +46,7 @@ export interface Ingest {
   ): Promise<{ changed: string[]; finalized?: FinalizeResult }>;
   missingBlobs(hashes: string[]): Promise<string[]>;
   putJd(hash: string, gz: Uint8Array): Promise<unknown>;
-  applyJobs(runId: string, jobs: JobFacts[]): Promise<ApplyResult>;
+  applyJobs(runId: string, jobs: JobFacts[], uploaded?: string[]): Promise<ApplyResult>;
   putRaw(runId: string, gz: Uint8Array): Promise<string>;
   finalize(runId: string, body: Finalize): Promise<FinalizeResult>;
 }
@@ -457,6 +457,7 @@ export async function advance(
     let result = await ingest.applyJobs(
       plan.runId,
       batch.map((p) => p.facts),
+      [],
     );
     const invalid = [...result.invalid];
     if (result.missingBlobs.length) {
@@ -468,6 +469,7 @@ export async function advance(
       result = await ingest.applyJobs(
         plan.runId,
         batch.filter((p) => missing.has(p.facts.jdHash)).map((p) => p.facts),
+        [...missing],
       );
       // Rows invalid in the first pass were already reported; only new ones count here.
       invalid.push(

@@ -21,16 +21,13 @@ import {
   enqueueDue,
   handleCollect,
 } from "./collect.ts";
+import { COLLECT_CRON, collectTickEnabled } from "./crons.ts";
 import type { HostGate } from "./host-gate.ts";
 import { housekeeping } from "./housekeeping.ts";
 import { meterD1 } from "./meter.ts";
 import { r2 } from "./r2.ts";
 
 export { HostGate } from "./host-gate.ts";
-
-/** Every five minutes the cron claims due boards and enqueues them (when COLLECT_ENABLED is "1"). */
-// Not exported: a Worker entry module may export only handlers and classes.
-const COLLECT_CRON = "*/5 * * * *";
 
 export interface Env {
   DB: D1Database;
@@ -94,13 +91,14 @@ const appFor = (env: Env) => {
 export default {
   fetch: (request, env, ctx) => appFor(env).fetch(request, env, ctx),
   /**
-   * The five-minute cron enqueues due boards. The hourly one does housekeeping: mark runs abandoned
-   * by a killed collector as partial, drop jobs closed for 30+ days and their orphaned description
-   * blobs, regroup duplicate postings, bring back into the schedule any board stranded far in the future, and
-   * store the /status snapshot.
+   * The five-minute cron claims due boards and enqueues them while COLLECT_ENABLED is "1"; when it
+   * is off the tick returns before reading any binding or setting. The hourly one does housekeeping:
+   * mark runs abandoned by a killed collector as partial, purge closed jobs and drain blob GC, prune
+   * old packs, sweep scratch, regroup duplicate postings, repair stranded schedules and store /status.
    */
   async scheduled(event: ScheduledController, env: Env) {
     if (event.cron === COLLECT_CRON) {
+      if (!collectTickEnabled(env)) return;
       await enqueueDue(collectEnv(env), intVar(env.COLLECT_BATCH, DEFAULT_BATCH));
       return;
     }

@@ -28,7 +28,7 @@ import { batch, CHUNK, changedRows, chunks, jsonIds, nowSeconds } from "./db.ts"
 import { regroup, regroupSource } from "./dedupe.ts";
 import { IngestError } from "./ingest-error.ts";
 import { enqueueBlobGcStatements } from "./maintenance.ts";
-import { companies, jobs, runs, sources, titleTokens } from "./schema.ts";
+import { blobGc, companies, jobs, runs, sources, titleTokens } from "./schema.ts";
 
 const RUN_LEASE_SECONDS = 2 * 60 * 60;
 /** Description hashes checked per purge lookup (one statement each). */
@@ -192,6 +192,7 @@ export async function applyJobs(
   runId: string,
   received: JobFacts[],
   now = nowSeconds(),
+  options: { uploaded?: readonly string[] } = {},
 ): Promise<ApplyResult> {
   const { sourceId, status } = await run(db, runId);
   // Like a raw pack, a job write belongs to a run that is still collecting: a reaped or finalized run takes none.
@@ -230,22 +231,48 @@ export async function applyJobs(
         )
     ).map((r) => [r.postingId, r]),
   );
-  // A stored row's description is in R2 by invariant (purge queued every blob a row references and GC
-  // keeps/repairs it), so a description equal to the stored jd_hash needs no existence check — unless
-  // source_hash is empty, which marks a row whose blob GC found missing (repair/post-batch check).
-  const known = new Set(
-    latest
-      .filter((j) => {
-        const prior = stored.get(j.postingId);
-        return prior?.jdHash === j.jdHash && prior.sourceHash !== "";
-      })
-      .map((j) => j.jdHash),
-  );
   const hashes = [...new Set(latest.map((j) => j.jdHash))];
-  const found = await Promise.all(
-    hashes.filter((h) => !known.has(h)).map(async (h) => ((await blobs.has(jdKey(h))) ? h : null)),
-  );
-  const present = new Set([...known, ...found.filter((h): h is string => !!h)]);
+  if (hashes.length === 0) return { applied: 0, missingBlobs: [], invalid, bounded };
+  // Retention keeps every referenced description in R2 (GC re-checks references, restores a raced
+  // delete and repairs a missing referenced blob by clearing source_hash). So a hash referenced by
+  // any row with source_hash != "" is present without an R2 HEAD, except while it is queued in
+  // blob_gc: a queued hash may be an eligible GC target (or in-flight), so it is always checked.
+  // A caller that reports what it uploaded (`uploaded` is present, possibly empty) is trusted for
+  // those hashes; its other unreferenced hashes are missing without a HEAD (it uploads and re-sends).
+  // Without `uploaded` (older clients), unreferenced hashes keep the R2 HEAD check as before.
+  const uploaded = options.uploaded === undefined ? undefined : new Set(options.uploaded);
+  const [queuedRows, referencedRows] = await Promise.all([
+    db
+      .select({ hash: blobGc.hash })
+      .from(blobGc)
+      .where(sql`${blobGc.hash} IN ${jsonIds(hashes)}`),
+    db
+      .selectDistinct({ hash: jobs.jdHash })
+      .from(jobs)
+      .where(and(sql`${jobs.jdHash} IN ${jsonIds(hashes)}`, sql`${jobs.sourceHash} != ''`)),
+  ]);
+  const queued = new Set(queuedRows.map((r) => r.hash));
+  const referenced = new Set(referencedRows.map((r) => r.hash));
+  const present = new Set<string>();
+  const safe = new Set<string>();
+  const check: string[] = [];
+  for (const hash of hashes) {
+    if (!queued.has(hash) && (referenced.has(hash) || uploaded?.has(hash))) {
+      present.add(hash);
+      // Only a live row reference is durable protection from GC: an upload alone is not, because a
+      // drain that selected an old queue row before the upload can still delete the new object and
+      // drop that row after its re-check. Uploaded-only rows keep the post-batch re-check below.
+      if (referenced.has(hash)) safe.add(hash);
+    } else if (queued.has(hash) || uploaded === undefined) {
+      check.push(hash);
+    }
+  }
+  if (check.length > 0) {
+    const found = await Promise.all(
+      check.map(async (h) => ((await blobs.has(jdKey(h))) ? h : null)),
+    );
+    for (const h of found) if (h !== null) present.add(h);
+  }
   const ready = latest.filter((j) => present.has(j.jdHash));
   const missingBlobs = hashes.filter((h) => !present.has(h));
   if (ready.length === 0) return { applied: 0, missingBlobs, invalid, bounded };
@@ -357,6 +384,7 @@ export async function applyJobs(
     ...new Set(
       ready
         .filter((j) => {
+          if (safe.has(j.jdHash)) return false;
           const prior = stored.get(j.postingId);
           return !prior || prior.closedAt !== null || prior.jdHash !== j.jdHash;
         })
@@ -899,14 +927,6 @@ const RUN_RETENTION_SECONDS = 30 * 86400;
  * index's WHERE exactly (literals, not parameters), so SQLite can use it.
  */
 export function obsoleteRunQueries(db: Db, now: number) {
-  const retained = sql`(
-    SELECT id FROM (
-      SELECT id, row_number() OVER (
-        PARTITION BY source_id ORDER BY started_at DESC, id DESC
-      ) AS rank
-      FROM runs WHERE raw_key IS NOT NULL AND raw_uploaded = 1 AND status != 'running'
-    ) WHERE rank <= 2
-  )`;
   const aged = db
     .select({ id: runs.id, rawKey: runs.rawKey })
     .from(runs)
@@ -918,15 +938,24 @@ export function obsoleteRunQueries(db: Db, now: number) {
       ),
     )
     .limit(1000);
-  const superseded = db
-    .select({ id: runs.id, rawKey: runs.rawKey })
+  // One pass over runs_pack_idx: rank each source's finalized packs and take all but the two newest.
+  const ranked = db
+    .select({
+      id: runs.id,
+      rawKey: runs.rawKey,
+      packRank:
+        sql<number>`row_number() OVER (PARTITION BY ${runs.sourceId} ORDER BY ${runs.startedAt} DESC, ${runs.id} DESC)`.as(
+          "pack_rank",
+        ),
+    })
     .from(runs)
     .where(
-      and(
-        sql`${runs.rawKey} IS NOT NULL AND ${runs.rawUploaded} = 1 AND ${runs.status} != 'running'`,
-        sql`${runs.id} NOT IN ${retained}`,
-      ),
-    )
+      sql`${runs.rawKey} IS NOT NULL AND ${runs.rawUploaded} = 1 AND ${runs.status} != 'running'`,
+    );
+  const superseded = db
+    .select({ id: sql<number>`ranked.id`, rawKey: sql<string | null>`ranked.raw_key` })
+    .from(sql`${ranked} AS ranked`)
+    .where(sql`ranked.pack_rank > 2`)
     .limit(1000);
   // Retired boards (no `sources` row) keep no packs: after 30 days all their packs and runs are
   // obsolete like any other expired history. Existing boards still keep their two newest packs.

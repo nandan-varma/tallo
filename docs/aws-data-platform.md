@@ -27,9 +27,9 @@ after their terminal run row reaches the lake. Marts stay in R2.
 - `apps/runner`: Mac CLI (`tallo sync`, `tallo sweep`, `tallo verify`, ...). It calls the Tallo
   ingest API at `TALLO_API_URL` with `TALLO_INGEST_TOKEN`; `apps/runner/src/api.ts` is the HTTP
   `Ingest` client. `.github/workflows/sweep.yml` is a manual sharded sync workflow.
-- Cloud collector already exists in `apps/api/src/collect.ts` (Cloudflare Queues + Durable Object
-  `HostGate` + D1/R2 bindings) but is abandoned (#264) and its code is pending removal;
-  `COLLECT_ENABLED = "0"` in `apps/api/wrangler.json`, with its cron deployed but gated off. The
+- Cloud collector exists in `apps/api/src/collect.ts` (Cloudflare Queues + Durable Object
+  `HostGate` + D1/R2 bindings); it is supported and tested, switched off by
+  `COLLECT_ENABLED = "0"` in `apps/api/wrangler.json` (no five-minute trigger while off). The
   AWS stack is a supported canary running a daily sample on EventBridge Scheduler (08:00 UTC
   dispatch, ~13 runs/day as runner `aws-lambda`); `schedules_enabled` switches it off
   (`infra/aws/README.md`).

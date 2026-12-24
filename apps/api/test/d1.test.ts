@@ -2,11 +2,14 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
+import { prepareJob } from "@tallo/catalog";
 import {
+  applyJobs,
   drainBlobGc,
   enqueueBlobGc,
   jdKey,
   memoryBlobs,
+  pruneRuns,
   rawKey,
   retireSources,
   schema,
@@ -430,4 +433,147 @@ it("sweeps scratch pages with a persisted cursor on real D1", async () => {
   expect(third).toMatchObject({ seen: 1, eligible: 0, deleted: 0, nextCursor: null });
   expect(await blobs.has("work/run-live/plan.json")).toBe(true);
   expect(await db.select().from(schema.scratchState)).toHaveLength(0);
+});
+
+it("applyJobs looks up blob_gc and valid references with json_each on real D1", async () => {
+  const { db, blobs } = metered();
+  const now = Math.floor(Date.now() / 1000);
+  const prepared = await prepareJob(
+    {
+      postingId: "p1",
+      title: "Software Engineer",
+      description: "Real D1 shared description.",
+      locations: [{ text: "Austin, TX", countryCode: "US", primary: true }],
+      compensation: [],
+      experience: [],
+      extras: {},
+    },
+    source,
+    hash("a"),
+  );
+  await db.insert(schema.sources).values({
+    id: source.id,
+    platform: source.platform,
+    key: source.key,
+    company: source.company,
+    companySlug: "acme",
+    params: {},
+  });
+  for (const id of ["run-ref", "run-uploaded"])
+    await db.insert(schema.runs).values({
+      id,
+      sourceId: source.id,
+      runnerId: "mac",
+      collectorVersion: "t",
+      startedAt: now,
+      status: "running",
+    });
+  await blobs.put(jdKey(prepared.facts.jdHash), prepared.jd);
+
+  // First posting writes a valid reference and takes one post-batch R2 HEAD.
+  let applied: Awaited<ReturnType<typeof applyJobs>>;
+  const firstCost = await measure(async () => {
+    applied = await applyJobs(db, blobs, "run-ref", [prepared.facts], now, {
+      uploaded: [prepared.facts.jdHash],
+    });
+  });
+  expect(applied!).toMatchObject({ applied: 1, missingBlobs: [] });
+  expect(firstCost.statements).toBeGreaterThan(0);
+
+  // A referenced hash is trusted without an R2 HEAD.
+  const referenced = {
+    ...prepared.facts,
+    postingId: "p2",
+    sourceHash: hash("b"),
+    dedupeKey: hash("c"),
+  };
+  const checked: string[] = [];
+  const countingBlobs = {
+    ...blobs,
+    has: async (key: string) => {
+      checked.push(key);
+      return blobs.has(key);
+    },
+  };
+  const reused = await applyJobs(db, countingBlobs, "run-uploaded", [referenced], now, {
+    uploaded: [],
+  });
+  expect(reused).toMatchObject({ applied: 1, missingBlobs: [] });
+  expect(checked).toEqual([]);
+
+  // A hash queued in blob_gc is never trusted: it is HEAD-checked before and after the write.
+  const run = await db
+    .insert(schema.runs)
+    .values({
+      id: "run-queued",
+      sourceId: source.id,
+      runnerId: "mac",
+      collectorVersion: "t",
+      startedAt: now,
+      status: "running",
+    })
+    .returning({ id: schema.runs.id });
+  expect(run).toHaveLength(1);
+  await db.insert(schema.blobGc).values({
+    hash: prepared.facts.jdHash,
+    queuedAt: now - 2 * HOUR,
+  });
+  const queued = {
+    ...prepared.facts,
+    postingId: "p3",
+    sourceHash: hash("d"),
+    dedupeKey: hash("e"),
+  };
+  const second = await applyJobs(db, countingBlobs, "run-queued", [queued], now, {
+    uploaded: [],
+  });
+  expect(second).toMatchObject({ applied: 1, missingBlobs: [] });
+  expect(checked).toEqual([jdKey(prepared.facts.jdHash), jdKey(prepared.facts.jdHash)]);
+});
+
+it("prunes superseded raw packs with a window query on real D1", async () => {
+  const { db, blobs } = metered();
+  const now = Math.floor(Date.now() / 1000);
+  await db.insert(schema.sources).values({
+    id: "live",
+    platform: "lever",
+    key: "live",
+    company: "Live",
+    companySlug: "live",
+    params: {},
+  });
+  const ids = ["live-a", "live-b", "live-c", "live-d"];
+  for (const [i, id] of ids.entries()) {
+    const key = rawKey("live", id);
+    await db.insert(schema.runs).values({
+      id,
+      sourceId: "live",
+      runnerId: "mac",
+      collectorVersion: "t",
+      startedAt: now - (ids.length - i) * DAY,
+      status: "complete",
+      rawKey: key,
+    });
+    await blobs.put(key, new Uint8Array([i]));
+  }
+
+  let pruned: Awaited<ReturnType<typeof pruneRuns>>;
+  const cost = await measure(async () => {
+    pruned = await pruneRuns(db, blobs, now);
+  });
+  expect(pruned!).toEqual({ packs: 2, runs: 0 });
+  expect(cost.statements).toBeGreaterThan(0);
+  expect(await blobs.has(rawKey("live", "live-a"))).toBe(false);
+  expect(await blobs.has(rawKey("live", "live-b"))).toBe(false);
+  expect(await blobs.has(rawKey("live", "live-c"))).toBe(true);
+  expect(await blobs.has(rawKey("live", "live-d"))).toBe(true);
+  const rows = await db
+    .select({ id: schema.runs.id, rawKey: schema.runs.rawKey })
+    .from(schema.runs);
+  expect(
+    rows
+      .filter((row) => row.rawKey !== null)
+      .map((row) => row.id)
+      .sort(),
+  ).toEqual(["live-c", "live-d"]);
 });
