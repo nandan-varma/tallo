@@ -270,6 +270,30 @@ function emit(deps: PublicDeps, pathAndQuery: string, started: number, outcome: 
   });
 }
 
+/** The search-specific rate limits: the burst budget every search spends, and the smaller wide-search budget a cache
+ * miss spends. `canonical` is the normalized `/v1/search?...` path. Shared by the public proxy and the search page so a
+ * crawler cannot fan out through the page past the limits the proxy enforces. */
+export type SearchAdmission = "ok" | "burst" | "heavy";
+
+export async function searchAdmission(
+  request: Request,
+  canonical: string,
+  deps: PublicDeps,
+): Promise<SearchAdmission> {
+  const url = new URL(canonical, PUBLIC_ORIGIN);
+  if (url.pathname !== "/v1/search") return "ok";
+  if (!(await admit(request, deps.burstLimiter))) return "burst";
+  // A wide search that the cache cannot answer costs the database its full scan: it has its own, smaller budget.
+  if (
+    deps.heavyLimiter &&
+    isHeavySearch(url.pathname, url.searchParams) &&
+    !(await deps.cache?.match(cacheKeyOf(canonical))) &&
+    !(await admit(request, deps.heavyLimiter))
+  )
+    return "heavy";
+  return "ok";
+}
+
 /**
  * The answer for a path and query, as the search page and the proxy both get it: from the edge cache when it has it,
  * else from the API. Only a 200, or a stable negative the API marked public, is stored; the API's own Cache-Control
@@ -346,7 +370,9 @@ async function respond(request: Request, url: URL, deps: PublicDeps): Promise<Ou
       ),
     );
   }
-  if (url.pathname === "/v1/search" && !(await admit(request, deps.burstLimiter))) {
+  const canonical = normalizedPathAndQuery(url);
+  const admission = await searchAdmission(request, canonical, deps);
+  if (admission === "burst") {
     return refused(
       reply(
         429,
@@ -359,14 +385,7 @@ async function respond(request: Request, url: URL, deps: PublicDeps): Promise<Ou
       ),
     );
   }
-  const canonical = normalizedPathAndQuery(url);
-  // A wide search that the cache cannot answer costs the database its full scan: it has its own, smaller budget.
-  if (
-    deps.heavyLimiter &&
-    isHeavySearch(url.pathname, new URL(canonical, PUBLIC_ORIGIN).searchParams) &&
-    !(await deps.cache?.match(cacheKeyOf(canonical))) &&
-    !(await admit(request, deps.heavyLimiter))
-  ) {
+  if (admission === "heavy") {
     return refused(
       reply(
         429,

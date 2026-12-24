@@ -20,6 +20,13 @@ describe("API Worker configuration", () => {
     expect(config.vars.READS_BLOCKED_HOST).toBe("tallo-api.nandan.fyi");
     expect(config.routes.map((route) => route.pattern)).toContain(config.vars.READS_BLOCKED_HOST);
   });
+
+  it("persists only warn/error logs: invocation logs are off", () => {
+    expect(config.observability.logs.invocation_logs).toBe(false);
+    expect(deployment.worker?.observability).toEqual({
+      logs: { enabled: true, invocationLogs: false },
+    });
+  });
 });
 
 it("derives database, bucket, queue and durable-object bindings from the canonical config", () => {

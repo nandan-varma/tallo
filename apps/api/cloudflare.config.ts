@@ -14,7 +14,12 @@ export default defineConfig({
     compatibilityDate: config.compatibility_date,
     compatibilityFlags: config.compatibility_flags,
     entrypoint: config.main,
-    observability: config.observability,
+    observability: {
+      logs: {
+        enabled: config.observability.logs.enabled,
+        invocationLogs: config.observability.logs.invocation_logs,
+      },
+    },
     limits: { cpuMs: config.limits.cpu_ms },
     domains: config.routes.map((route) => route.pattern),
     triggers: [

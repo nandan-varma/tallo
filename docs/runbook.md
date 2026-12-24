@@ -58,7 +58,7 @@ API over a service binding. Everything else under `/v1` is 404 there. `tallo-api
 - Edge cache: 200 answers for the lifetimes the API sets (search 15 min, postings and discovery 1 h). The cache key spells
   a question one way (lowercase words, single spaces, no repeated values, sorted), so `Manager` and `manager` share an entry; closed and hidden
   postings 60 s, unknown ids 1 h. Parameter errors are never cached.
-- Log: one JSON line per public request (`event: "public_request"`): route, status, ms, cache, offset bucket and the origin's cost.
+- Logs: invocation logs are off on both Workers (`observability.logs.invocation_logs: false`); only warning/error logs are kept, and the proxy writes no per-request info line, so Workers Logs stays well under its daily cap.
 - Search cost: the ranked search cuts the best 10,000 index entries by bm25 before it joins rows (`FTS_WINDOW`), then keeps
   the best 2,000 that are visible. Date sorts read the newest 50,000 matches of the query (`DATE_SORT_WINDOW`; exact below that), then page ids, then read the page. A broad word ("manager", 160k matches)
   costs about 150 ms; eight broad titles with a date sort went from 5.4 s and 2.7M rows to about 0.1 s and 0.23M. If 503s return, look at `wrangler tail tallo-api` and the `rows_read` in the request log first.

@@ -4,7 +4,7 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
+  "observability": { "logs": { "enabled": true, "invocation_logs": false } },
   "limits": { "cpu_ms": 120000 },
   "routes": [{ "pattern": "tallo-api.nandan.fyi", "custom_domain": true }],
   "triggers": { "crons": ["*/5 * * * *", "17 * * * *"] },
