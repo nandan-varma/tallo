@@ -29,6 +29,8 @@ export const POLICY: Record<string, HostPolicy> = {
   qualcomm: { concurrency: 1, gapMs: 1000 },
   morganstanley: { concurrency: 1, gapMs: 1000 },
   ericsson: { concurrency: 1, gapMs: 1000 },
+  // One shared supplier search JSON, 200 full rows per request (~1 MB each): stay sequential and spaced.
+  tiktok: { concurrency: 1, gapMs: 500 },
   // About 4,500 job pages of ~150 KB each, on one host.
   fedex: { concurrency: 2, gapMs: 500 },
   // One 100-row search page per request, then one ~85 KB job page per changed posting, on one host.

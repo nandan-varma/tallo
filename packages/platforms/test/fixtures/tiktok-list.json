@@ -1,0 +1,153 @@
+{
+  "code": 0,
+  "data": {
+    "job_post_list": [
+      {
+        "id": "7721999557722736949",
+        "code": "A38593",
+        "title": "Business Analysis Project Intern (GBS ID) - 2027 Start",
+        "description": "Team Introduction\n\nGlobal Business Solutions (GBS) is an integral part of TikTok's global commercialization business, driving the commercialization growth of TikTok advertising business, providing integrated digital marketing solutions for global brands and advertisers, covering multiple functions such as regional sales, sales operations, channel management, commercialization strategy, marketing science, and commercialization cooperation.\n\nIndonesia is one of the largest and most promising digital markets in Southeast Asia, and an important market for TikTok commercial business. With the continuous development of the local digital economy, short video content ecosystem and social e-commerce, more and more brands and merchants are exploring new ways to reach consumers and grow their business through TikTok.\n\nJoining the team, you will be deeply involved in the commercial operation analysis and business operation of the Indonesian market, exposed to real business decisions and special projects, collaborate with teams from different countries and functions, and understand the actual operation of global internet commercial business.\n\nAs a Project Intern, you will contribute to impactful short-term projects and gain hands-on experience in a fast-paced, professional environment. This internship offers the opportunity to develop practical skills, apply your knowledge to real-world challenges, and explore your career interests.\nApplications are reviewed on a rolling basis, so we encourage you to apply early.\n\nResponsibilities\n\n- Business analysis and business tracking: track business revenue, target achievement, and business opportunity progress, and support weekly reports, quarterly reviews, and business planning.\n- Participate in business data organization, analysis, and visualization, and assist in identifying business trends, opportunities, and risks.\n- Data analytics and dashboard building and maintenance: use BI dashboard and SQL for data extraction, cleaning, and cross-analysis to support ad hoc data demands.\n- Build and maintain BI dashboard and related data fields and metric definitions according to business needs, to ensure data accuracy and consistency.\n- Conduct special analysis around dimensions such as customers, industries, products, and regions to extract business insights.\n- AI application and automation exploration: explore and apply AI tools to improve data processing, analysis, and daily work efficiency.\n- Participate in automated process construction, and support data extraction, visualization, report generation, and information push.\n- Support data monitoring and related automation projects during sales campaigns.\n- Business operations and cross-team collaboration: assist in handling daily business operations, including agency operations, account and financial process follow-up, and business ledger maintenance.\n- Organize common business processes, data definitions, and analysis methods, and precipitate standardized SOPs and work documents.\n- Collaborate with regional teams and different functions such as sales and operations, proactively understand requirements, confirm information, and promote the implementation of matters.",
+        "requirement": "Minimum Qualification(s)\n\n- Currently pursuing a Bachelor's degree in Statistics, Mathematics, Economics, Finance, Data Science, Computer Science, or a related discipline.\n- Proficient in data processing tools such as SQL, Excel, PowerPoint, and Feishu Base, with good abilities in data organization, analysis, and visualization.\n- Possess good data sensitivity, able to detect data anomalies, identify differences in caliber, and proactively verify data accuracy.\n- Possess strong logical thinking and business understanding abilities, able to quickly understand requirements and break down vague problems into executable tasks.\n- Strong sense of responsibility and ownership, able to proactively follow up on tasks, provide timely feedback, and continuously optimize work quality.\n- Fluent in English reading and writing, able to use English for daily work communication.\n\nPreferred Qualification(s)\n\n- Experience with Python, BI, or data lake visualization tools.\n- Practical experience applying AI tools or workflow automation.\n- Internship experience in business analysis, consulting, internet commercialization, advertising operations, or related fields.\n- Experience working in cross-functional or cross-regional teams.\n- Master's degree candidates in a related discipline are a plus.",
+        "recruit_type": {
+          "id": "202",
+          "name": null,
+          "en_name": "Intern",
+          "i18n_name": "Intern"
+        },
+        "job_category": {
+          "id": "6704215882438019342",
+          "name": null,
+          "en_name": "Commerce ops",
+          "i18n_name": "Commerce ops",
+          "parent": {
+            "id": "6704215882479962371",
+            "name": null,
+            "en_name": "Operations",
+            "i18n_name": "Operations",
+            "parent": null
+          }
+        },
+        "city_info": {
+          "code": "CT_169",
+          "location_type": 3,
+          "name": null,
+          "en_name": "Jakarta",
+          "i18n_name": "Jakarta",
+          "parent": {
+            "code": "ST_1000001",
+            "location_type": 2,
+            "name": null,
+            "en_name": "Jakarta Raya",
+            "i18n_name": "Jakarta Raya",
+            "parent": {
+              "code": "CN_26",
+              "location_type": 1,
+              "name": null,
+              "en_name": "Indonesia",
+              "i18n_name": "Indonesia",
+              "parent": null
+            }
+          }
+        },
+        "tag_list": null,
+        "job_subject": {
+          "id": "7391494724038953254",
+          "name": null,
+          "en_name": "Project Intern",
+          "i18n_name": "Project Intern"
+        },
+        "vacancies": null,
+        "department_info": null,
+        "job_post_info": {
+          "min_salary": null,
+          "max_salary": null,
+          "currency": null,
+          "required_degree": null,
+          "experience": null,
+          "sequence": null,
+          "min_level": null,
+          "max_level": null,
+          "highlight_list": null,
+          "job_post_object_value_list": null,
+          "expiry_time": null
+        },
+        "process_type": null,
+        "channel_online_status": null
+      },
+      {
+        "id": "7202462007307192632",
+        "code": "E7423",
+        "title": "Senior Machine Learning Engineer, E-commerce Feed Recommendation ",
+        "description": "About the team\nInterest-based E-commerce is a new and fast growing business that aims at connecting all customers' interests to excellent sellers and high quality products on TikTok Shop. Different from other traditional E-commerce platforms, TikTok Shop provides customers with personalized and unique shopping experience through E-commerce live-streaming and E-commerce short videos. The recommendation system plays an extremely important role in helping customers explore their shopping interests. \n\nWe are a group of applied machine learning engineers and research scientists that focus on E-commerce video/live-streaming recommendations on the major traffic source of TikTok ForU page, where we serve traffic for billions of users every single day. We develop innovative algorithms and ML techniques to improve user engagement and satisfaction, converting creative ideas into business-impacting solutions. We are interested and excited about applying large scale machine learning to solve various real-world problems in E-commerce and recommendation.\n\nResponsibilities\n- Participate in building large-scale (10 million to 100 million) live-streaming and short video e-commerce recommendation algorithms and systems on TikTok.\n- Design, develop, evaluate and iterate on predictive models for candidate generation and ranking(eg. Click Through Rate and Conversion Rate prediction) , including, but not limited to building real-time data pipelines, feature engineering, model optimization and innovation.\n- Build long and short term user interest models, analyze and extract relevant information from large amounts of various data and design algorithms to explore users' latent interests efficiently.\n- Design and develop various strategies using ML technology to improve user shopping experience, and resolve e-commerce business challenges, such as the cold start problem and traffic allocation.\n- Design and build supporting/debugging tools as needed.",
+        "requirement": "Minimum Qualifications\n- Bachelor's degree or higher in Computer Science or related fields. \n- Strong programming and problem-solving ability. \n- 3 years of experience in applied machine learning, familiar with one or more of the algorithms such as Collaborative Filtering, Matrix Factorization, Factorization Machines, Word2vec, Logistic Regression, Gradient Boosting Trees, Deep Neural Networks, Wide and Deep etc. \n- Experience in  Deep Learning Tools such as tensorflow/pytorch.\n- Experience with at least one programming language like C++/Python or equivalent.\n\nPreferred Qualifications\n- 3 years of experience in recommendation system, online advertising, information retrieval, natural language processing, machine learning, large-scale data mining, or related fields.\n- Publications at KDD, NeurlPS, WWW, SIGIR, WSDM, ICML, IJCAI, AAAI, RECSYS and  related conferences/journals, or experience in data mining/machine learning competitions such as Kaggle/KDD-cup etc.",
+        "recruit_type": {
+          "id": "101",
+          "name": null,
+          "en_name": "Regular",
+          "i18n_name": "Regular"
+        },
+        "job_category": {
+          "id": "6704215956018694411",
+          "name": null,
+          "en_name": "Algorithm",
+          "i18n_name": "Algorithm",
+          "parent": {
+            "id": "6704215862603155720",
+            "name": null,
+            "en_name": "R&D",
+            "i18n_name": "R&D",
+            "parent": null
+          }
+        },
+        "city_info": {
+          "code": "CT_1103355",
+          "location_type": 3,
+          "name": null,
+          "en_name": "San Jose",
+          "i18n_name": "San Jose",
+          "parent": {
+            "code": "ST_31",
+            "location_type": 2,
+            "name": null,
+            "en_name": "California",
+            "i18n_name": "California",
+            "parent": {
+              "code": "CN_6",
+              "location_type": 1,
+              "name": null,
+              "en_name": "United States of America",
+              "i18n_name": "United States of America",
+              "parent": null
+            }
+          }
+        },
+        "tag_list": null,
+        "job_subject": null,
+        "vacancies": null,
+        "department_info": null,
+        "job_post_info": {
+          "min_salary": null,
+          "max_salary": null,
+          "currency": null,
+          "required_degree": null,
+          "experience": null,
+          "sequence": null,
+          "min_level": null,
+          "max_level": null,
+          "highlight_list": null,
+          "job_post_object_value_list": null,
+          "expiry_time": null
+        },
+        "process_type": null,
+        "channel_online_status": null
+      }
+    ],
+    "count": 2,
+    "BaseResp": {
+      "StatusMessage": "Success",
+      "StatusCode": 0,
+      "Extra": null
+    }
+  },
+  "message": "ok"
+}
