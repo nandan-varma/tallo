@@ -84,6 +84,20 @@ extension PauseReason {
     case .budget: "The sweep hit its row budget. Raise the budget in Settings to continue."
     }
   }
+
+  /// One short line under the phase title in the hero.
+  var shortValue: String {
+    switch self {
+    case .user: "Until you resume"
+    case .sleeping: "Resumes on wake"
+    case .settling: "Resuming shortly"
+    case .offline: "Resumes when online"
+    case .lowBattery: "Resumes on power"
+    case .lowPowerMode: "Resumes when turned off"
+    case .hot: "Resumes when cool"
+    case .budget: "Raise budget in Settings"
+    }
+  }
 }
 
 /// Friendlier names for the runner's lane ids.

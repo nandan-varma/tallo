@@ -1,8 +1,9 @@
 import SwiftUI
+import TalloSweepKit
 
-/// The one thing to do now, large (Pause, Resume or Start), with Stop or Refresh now beside it, and the switch that
-/// keeps passes coming.
-struct ControlBar: View {
+/// The hero's round glass controls: Pause/Resume/Start as the prominent button, Stop or Refresh Now beside it, and the
+/// compact Auto chip for Keep refreshing.
+struct HeroControls: View {
   @Bindable var model: SweepModel
 
   private var userPaused: Bool { model.pause.reasons.contains(.user) }
@@ -13,28 +14,13 @@ struct ControlBar: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      GlassEffectContainer(spacing: 8) {
-        HStack(spacing: 8) {
-          primary
-          secondary
-        }
-        .controlSize(.large)
+    GlassGroup(spacing: 8) {
+      HStack(spacing: 8) {
+        primary
+        secondary
+        Spacer(minLength: 0)
+        autoToggle
       }
-      Toggle(isOn: $model.settings.keepRefreshing) {
-        VStack(alignment: .leading, spacing: 1) {
-          Text("Keep refreshing")
-          Text(
-            model.settings.keepRefreshing
-              ? "A pass starts when \(model.settings.batchBoards) boards are due, or one has waited \(Format.hours(model.settings.maxWaitHours))."
-              : "Passes run only when you press Start."
-          )
-          .font(.caption).foregroundStyle(.secondary)
-        }
-      }
-      .toggleStyle(.switch)
-      .controlSize(.small)
-      .padding(.horizontal, 2)
     }
   }
 
@@ -43,60 +29,130 @@ struct ControlBar: View {
       Button {
         model.resumeByUser()
       } label: {
-        Label("Resume", systemImage: "play.fill").frame(maxWidth: .infinity)
+        Image(systemName: "play.fill")
+          .font(.system(size: 16, weight: .semibold))
+          .frame(width: 44, height: 44)
       }
-      .buttonStyle(.glassProminent)
+      .popoverGlassButton(prominent: true)
       .keyboardShortcut(.defaultAction)
-      .help("Start refreshing again.")
+      .help("Resume. Start refreshing again.")
+      .accessibilityLabel("Resume")
+      .accessibilityHint("Start refreshing again.")
     } else if !model.isActive, !model.settings.keepRefreshing || failed {
       Button {
         model.start()
       } label: {
-        Label(failed ? "Try Again" : "Start", systemImage: failed ? "arrow.clockwise" : "play.fill")
-          .frame(maxWidth: .infinity)
+        Image(systemName: failed ? "arrow.clockwise" : "play.fill")
+          .font(.system(size: 16, weight: .semibold))
+          .frame(width: 44, height: 44)
       }
-      .buttonStyle(.glassProminent)
+      .popoverGlassButton(prominent: true)
       .keyboardShortcut(.defaultAction)
-      .help("Run one pass over every board that is due.")
+      .help(failed ? "Try Again. Run one pass over every board that is due." : "Start. Run one pass over every board that is due.")
+      .accessibilityLabel(failed ? "Try Again" : "Start")
+      .accessibilityHint("Run one pass over every board that is due.")
     } else {
       Button {
         model.pauseByUser()
       } label: {
-        Label("Pause", systemImage: "pause.fill").frame(maxWidth: .infinity)
+        Image(systemName: "pause.fill")
+          .font(.system(size: 16, weight: .semibold))
+          .frame(width: 44, height: 44)
       }
-      .buttonStyle(.glassProminent)
+      .popoverGlassButton(prominent: true)
       .keyboardShortcut(.defaultAction)
       .disabled(model.phase == .draining)
-      .help("Stop starting boards, and stay paused until you press Resume, even after a restart. Boards already running finish.")
+      .help(
+        "Pause. Stop starting boards, and stay paused until you press Resume, even after a restart. Boards already running finish."
+      )
+      .accessibilityLabel("Pause")
+      .accessibilityHint("Stop starting boards, and stay paused until you press Resume, even after a restart. Boards already running finish.")
     }
   }
 
   @ViewBuilder private var secondary: some View {
     if model.phase == .draining {
-      Button {
+      roundSecondary(symbol: "stop.fill", label: "Stop Now", help: "End the pass at once instead of waiting for the boards in flight.") {
         model.stop()
-      } label: {
-        Label("Stop Now", systemImage: "stop.fill")
       }
-      .buttonStyle(.glass)
-      .help("End the pass at once instead of waiting for the boards in flight.")
     } else if model.isActive {
-      Button {
+      roundSecondary(symbol: "stop.fill", label: "Stop", help: "End this pass once the boards in flight finish. The next pass picks up the rest.") {
         model.stop()
-      } label: {
-        Label("Stop", systemImage: "stop.fill")
       }
-      .buttonStyle(.glass)
-      .help("End this pass once the boards in flight finish. The next pass picks up the rest.")
-    } else if !userPaused, model.settings.keepRefreshing, !failed {
-      Button {
+    } else if model.canRefreshNow {
+      roundSecondary(symbol: "arrow.clockwise", label: "Refresh Now", help: "Start the next pass now instead of waiting (⌘R).") {
         model.start()
-      } label: {
-        Label("Refresh Now", systemImage: "arrow.clockwise")
       }
-      .buttonStyle(.glass)
-      .keyboardShortcut("r")
-      .help("Start the next pass now instead of waiting (⌘R).")
     }
+  }
+
+  private func roundSecondary(symbol: String, label: String, help: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Image(systemName: symbol)
+        .font(.system(size: 13, weight: .semibold))
+        .frame(width: 34, height: 34)
+    }
+    .popoverGlassButton()
+    .help(help)
+    .accessibilityLabel(label)
+    .accessibilityHint(help)
+  }
+
+  private var autoToggle: some View {
+    Toggle(isOn: $model.settings.keepRefreshing) {
+      HStack(spacing: 4) {
+        Image(systemName: "infinity").font(.caption.weight(.semibold)).symbolRenderingMode(.hierarchical)
+        Text("Auto").font(.caption.weight(.semibold)).lineLimit(1)
+      }
+      .fixedSize()
+    }
+    .toggleStyle(AutoToggleStyle())
+    .help(autoHelp)
+    .accessibilityLabel("Keep refreshing")
+    .accessibilityValue(model.settings.keepRefreshing ? "On" : "Off")
+    .accessibilityHint(autoHelp)
+  }
+
+  private var autoHelp: String {
+    let batch = "\(model.settings.batchBoards) boards are due, or one has waited \(Format.hours(model.settings.maxWaitHours))"
+    if model.settings.keepRefreshing {
+      return "Keep refreshing is on: a pass starts when \(batch). Turn off to run passes only when you press Start."
+    }
+    return "Keep refreshing is off: passes run only when you press Start. Turn on to start a pass when \(batch)."
+  }
+}
+
+/// The compact Auto chip: a glass capsule that tints when Keep refreshing is on.
+private struct AutoToggleStyle: ToggleStyle {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  func makeBody(configuration: Configuration) -> some View {
+    Button {
+      let change = { configuration.isOn.toggle() }
+      if reduceMotion { change() } else { withAnimation(.smooth(duration: 0.18)) { change() } }
+    } label: {
+      configuration.label
+        .foregroundStyle(configuration.isOn ? .primary : .secondary)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .frame(minHeight: 28)
+        .contentShape(.capsule)
+        .popoverGlass(tint: configuration.isOn ? Color.accentColor.opacity(0.26) : nil, in: .capsule)
+    }
+    .buttonStyle(.plain)
+    .accessibilityRepresentation {
+      Toggle(isOn: configuration.$isOn) { configuration.label }
+        .toggleStyle(.switch)
+    }
+  }
+}
+
+extension SweepModel {
+  /// The hero's Refresh Now (and ⌘R) is offered only between passes while Keep refreshing is on and nothing failed.
+  var canRefreshNow: Bool {
+    if case .failed = phase { return false }
+    if pause.reasons.contains(.user) { return false }
+    if phase == .draining { return false }
+    return settings.keepRefreshing && !isActive
   }
 }

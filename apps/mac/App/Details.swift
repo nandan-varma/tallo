@@ -1,136 +1,290 @@
 import SwiftUI
 import TalloSweepKit
 
-/// What needs you, in plain words, each with the button that fixes it: a setup problem, a crash, a silent sweep or a
-/// spent budget. A board that failed for good is not here: that is normal for a sweep this size, and it shows on its
-/// lane.
+/// What needs you, at most one compact orange glass banner for the first problem, with its primary fix and the rest
+/// behind the menu or the `+N` chip. A board that failed for good is not here: that is normal for a sweep this size,
+/// and it shows on its lane.
 struct ProblemList: View {
   let model: SweepModel
   let openSettings: () -> Void
+  @State private var expanded = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    let items = problems
+    let items = problems()
     if !items.isEmpty {
-      VStack(alignment: .leading, spacing: 8) {
-        ForEach(items) { item in
-          VStack(alignment: .leading, spacing: 6) {
-            Label(item.title, systemImage: "exclamationmark.triangle.fill")
-              .font(.callout.weight(.medium))
-              .foregroundStyle(.orange)
-              .fixedSize(horizontal: false, vertical: true)
-            if let detail = item.detail {
-              Text(detail).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                .lineLimit(5)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            if !item.actions.isEmpty {
-              HStack(spacing: 8) {
-                ForEach(item.actions) { action in
-                  Button(action.title, action: action.run)
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
-                }
-              }
+      let shown = expanded ? items : Array(items.prefix(1))
+      GlassGroup(spacing: 8) {
+        VStack(spacing: 8) {
+          ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
+            ProblemBanner(
+              item: item,
+              moreCount: index == 0 && items.count > 1 ? items.count - 1 : nil,
+              allExpanded: expanded
+            ) {
+              withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) { expanded.toggle() }
             }
           }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(12)
-          .glassEffect(.regular.tint(.orange.opacity(0.12)), in: .rect(cornerRadius: 14))
-          .accessibilityElement(children: .contain)
         }
       }
     }
   }
 
-  private struct Action: Identifiable {
+  fileprivate struct Action: Identifiable {
     var title: String
     var run: () -> Void
     var id: String { title }
   }
 
-  private struct Item: Identifiable {
+  fileprivate struct Item: Identifiable {
+    var id: String
     var title: String
     var detail: String?
-    var actions: [Action] = []
-    var id: String { title }
+    var primary: Action?
+    var secondary: [Action] = []
   }
 
-  private var problems: [Item] {
+  private func problems() -> [Item] {
     var items: [Item] = []
     let showLog = Action(title: "Show Log") { model.openLogs() }
     if let failure = model.setupFailure {
       for (index, problem) in failure.problems.enumerated() {
-        var actions: [Action] = []
+        let retry = index == 0 ? Action(title: "Try Again") { model.start() } : nil
+        let settings = Action(title: "Open Settings", run: openSettings)
+        var primary: Action
+        var secondary: [Action] = []
         switch problem {
         case .repoMissing, .runnerMissing:
           if let suggested = model.suggestedRepo {
-            actions.append(Action(title: "Use \(suggested)") { model.useRepo(suggested) })
+            primary = Action(title: "Use \(suggested)") { model.useRepo(suggested) }
+            secondary = [settings, retry].compactMap { $0 }
+          } else {
+            primary = settings
+            secondary = [retry].compactMap { $0 }
           }
         case .nodeMissing, .credentialsMissing:
-          break
+          primary = settings
+          secondary = [retry].compactMap { $0 }
         }
-        actions.append(Action(title: "Open Settings", run: openSettings))
-        // One retry for the lot: every problem is checked again.
-        if index == 0 { actions.append(Action(title: "Try Again") { model.start() }) }
-        items.append(Item(title: problem.message, detail: problem.fix, actions: actions))
+        items.append(
+          Item(
+            id: "setup-\(index)-\(problem.id)", title: problem.shortTitle,
+            detail: "\(problem.message) \(problem.fix)", primary: primary, secondary: secondary))
       }
     } else if case .failed(let message) = model.phase {
+      let detail = [message, model.crashDetail.isEmpty ? nil : model.crashDetail].compactMap { $0 }.joined(separator: "\n")
       items.append(
         Item(
-          title: message, detail: model.crashDetail.isEmpty ? nil : model.crashDetail,
-          actions: [Action(title: "Try Again") { model.start() }, showLog]))
+          id: "failed-\(message)", title: shortFailureTitle(message), detail: detail,
+          primary: Action(title: "Try Again") { model.start() }, secondary: [showLog]))
     }
     if let error = model.writeError {
-      items.append(Item(title: "A setting was not saved", detail: error, actions: [showLog]))
+      items.append(
+        Item(
+          id: "write", title: "A setting was not saved", detail: error,
+          primary: Action(title: "Show Log") { showLog.run() }))
     }
     if let error = model.lookError, model.setupFailure == nil {
       items.append(
         Item(
-          title: "Could not check which boards are due",
+          id: "look", title: "Couldn't check due boards",
           detail: "No pass starts by itself until this works. \(error)",
-          actions: [showLog, Action(title: "Open Settings", run: openSettings)]))
+          primary: Action(title: "Open Settings", run: openSettings), secondary: [showLog]))
     }
     if case .unresponsive = model.health {
       items.append(
         Item(
-          title: "The sweep stopped reporting", detail: "It is running but its status is over a minute old.",
-          actions: [showLog, Action(title: "Stop It") { model.stop() }]))
+          id: "unresponsive", title: "Sweep stopped reporting",
+          detail: "It is running but its status is over a minute old.",
+          primary: Action(title: "Stop It") { model.stop() }, secondary: [showLog]))
     }
     if model.pause.reasons.contains(.budget) {
       items.append(
         Item(
-          title: "The pass is at its row budget", detail: PauseReason.budget.explanation,
-          actions: [Action(title: "Raise Budget…", run: openSettings)]))
+          id: "budget", title: "Row budget reached", detail: PauseReason.budget.explanation,
+          primary: Action(title: "Raise Budget…", run: openSettings)))
     }
     return Array(items.prefix(4))
   }
+
+  private func shortFailureTitle(_ message: String) -> String {
+    if message == SweepModel.noLanesOn { return "All lanes are off" }
+    if message.hasPrefix("Stopped with code") { return message.hasSuffix(".") ? String(message.dropLast()) : message }
+    return "Couldn't start"
+  }
 }
 
-/// The sweep's own words about what it just decided.
-struct EventList: View {
-  let events: [SweepEvent]
-  @State private var isExpanded = false
+private extension SetupProblem {
+  var shortTitle: String {
+    switch self {
+    case .repoMissing: "Folder not found"
+    case .runnerMissing: "Runner missing"
+    case .nodeMissing: "Node not found"
+    case .credentialsMissing: "Credentials missing"
+    }
+  }
+}
+
+private struct ProblemBanner: View {
+  let item: ProblemList.Item
+  let moreCount: Int?
+  let allExpanded: Bool
+  let toggleAll: () -> Void
 
   var body: some View {
-    if !events.isEmpty {
-      DisclosureGroup(isExpanded: $isExpanded) {
-        VStack(alignment: .leading, spacing: 6) {
-          ForEach(events.suffix(10).reversed()) { event in
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-              Text(event.date, format: .dateTime.hour().minute())
-                .font(.caption2).foregroundStyle(.tertiary).monospacedDigit()
-                .frame(width: 38, alignment: .leading)
-              Text(event.message)
-                .font(.caption)
-                .foregroundStyle(event.level == .warn ? .orange : .secondary)
-                .lineLimit(2)
-                .textSelection(.enabled)
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(alignment: .center, spacing: 8) {
+        Image(systemName: "exclamationmark.triangle.fill")
+          .font(.callout.weight(.semibold))
+          .symbolRenderingMode(.hierarchical)
+          .foregroundStyle(.orange)
+          .accessibilityHidden(true)
+        Text(item.title)
+          .font(.callout.weight(.semibold))
+          .lineLimit(2)
+          .fixedSize(horizontal: false, vertical: true)
+          .help(item.detail ?? item.title)
+          .accessibilityLabel(item.title)
+          .accessibilityValue(item.detail ?? "")
+        Spacer(minLength: 4)
+        if let primary = item.primary {
+          Button(primary.title, action: primary.run)
+            .popoverGlassButton(circle: false)
+            .controlSize(.small)
+            .help(primary.title)
+            .accessibilityHint(primary.title)
+        }
+        if !item.secondary.isEmpty {
+          Menu {
+            ForEach(item.secondary) { action in
+              Button(action.title, action: action.run)
             }
+          } label: {
+            Image(systemName: "ellipsis").font(.caption.weight(.semibold)).frame(width: 20, height: 20)
+          }
+          .menuStyle(.button)
+          .buttonStyle(.plain)
+          .menuIndicator(.hidden)
+          .fixedSize()
+          .help("More actions")
+          .accessibilityLabel("More actions")
+        }
+      }
+      if let moreCount {
+        Button(action: toggleAll) {
+          if allExpanded {
+            Image(systemName: "chevron.up")
+              .font(.caption2.weight(.bold))
+              .frame(height: 18)
+              .padding(.horizontal, 7)
+          } else {
+            Text("+\(moreCount)")
+              .font(.caption.weight(.semibold))
+              .monospacedDigit()
+              .padding(.horizontal, 7)
+              .padding(.vertical, 2)
           }
         }
-        .padding(.top, 6)
-      } label: {
-        Text("Recent activity").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+        .buttonStyle(.plain)
+        .foregroundStyle(.orange)
+        .background(.orange.opacity(0.14), in: .capsule)
+        .help(allExpanded ? "Show fewer problems" : "Show all problems")
+        .accessibilityLabel(allExpanded ? "Show fewer problems" : "Show \(moreCount) more problems")
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 10)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .popoverGlass(tint: Color.orange.opacity(0.12), interactive: false, in: .rect(cornerRadius: 16))
+    .accessibilityElement(children: .contain)
+  }
+}
+
+/// The sweep's own words about what it just decided, on the Activity page.
+struct EventList: View {
+  let events: [SweepEvent]
+  let lanes: Set<String>
+
+  var body: some View {
+    let shown = Array(events.reversed())
+    VStack(alignment: .leading, spacing: 0) {
+      ForEach(Array(shown.enumerated()), id: \.element.id) { index, event in
+        if index > 0 { Divider().opacity(0.5) }
+        EventRow(event: event, lanes: lanes)
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 4)
+    .panel(padding: 0)
+  }
+}
+
+private struct EventRow: View {
+  let event: SweepEvent
+  let lanes: Set<String>
+
+  private var splitMessage: (tag: String?, body: String) {
+    guard let range = event.message.range(of: ": ") else { return (nil, event.message) }
+    let prefix = String(event.message[..<range.lowerBound])
+    guard !prefix.isEmpty, !prefix.contains(" "), lanes.contains(prefix) else { return (nil, event.message) }
+    return (prefix, String(event.message[range.upperBound...]))
+  }
+
+  var body: some View {
+    let parts = splitMessage
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
+      Text(event.date, format: .dateTime.hour().minute())
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.tertiary)
+        .lineLimit(1)
+        .frame(width: 58, alignment: .leading)
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        if let tag = parts.tag {
+          Text(tag)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(event.level == .warn ? .orange : .secondary)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1.5)
+            .background(
+              event.level == .warn ? Color.orange.opacity(0.14) : Color.secondary.opacity(0.12),
+              in: .rect(cornerRadius: 5))
+            .fixedSize()
+        }
+        Text(parts.body)
+          .font(.callout)
+          .foregroundStyle(event.level == .warn ? .orange : .primary)
+          .fixedSize(horizontal: false, vertical: true)
+          .textSelection(.enabled)
+      }
+    }
+    .padding(.vertical, 8)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(
+      (event.level == .warn ? "Warning, " : "")
+        + "\(event.date.formatted(date: .omitted, time: .shortened)). "
+        + (parts.tag.map { "\($0): \(parts.body)" } ?? parts.body))
+    .help(event.date.formatted(date: .abbreviated, time: .shortened))
+  }
+}
+
+/// The activity log, off the main page and reached from the footer.
+struct ActivityPage: View {
+  let events: [SweepEvent]
+  let lanes: Set<String>
+  let back: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      SubpageHeader(title: "Activity", back: back) {
+        if !events.isEmpty {
+          Text("\(events.count)").font(.caption).foregroundStyle(.tertiary).monospacedDigit()
+        }
+      }
+      if events.isEmpty {
+        Text("No activity yet").font(.callout).foregroundStyle(.secondary).padding(.vertical, 24)
+      } else {
+        EventList(events: events, lanes: lanes)
       }
     }
   }
