@@ -214,6 +214,12 @@ describe("greenhouse", () => {
     const job = greenhouse.map({ id: "1", listing: row, detail: undefined }, src);
     expect(job.requisitionId).toBeUndefined();
   });
+
+  it("keeps the board-stated employer name in extras", () => {
+    const detail = fixture("greenhouse-detail");
+    const job = greenhouse.map({ id: "5456619008", listing: detail, detail }, src);
+    expect(job.extras.companyName).toBe("Anthropic");
+  });
 });
 
 describe("lever", () => {
@@ -298,6 +304,7 @@ describe("workable", () => {
     const job = workable.map(items[1]!, src);
     expect(job.employmentType).toBeUndefined();
     expect(job.requisitionId).toBe("304379");
+    expect(job.extras.createdAt).toBe("2026-10-20");
     expect(job.locations[0]).toMatchObject({ text: "Netherlands", countryCode: "NL" });
     expect(job.locations[0]?.city).toBeUndefined();
   });
@@ -389,6 +396,22 @@ describe("ashby", () => {
       interval: "year",
     });
   });
+  it("keeps per-tier compensation notes in extras", () => {
+    const row = obj((jobs("ashby-list", "jobs") as Json[])[0]);
+    const compensation = obj(row.compensation);
+    const tiers = arr(compensation.compensationTiers);
+    const listing = {
+      ...row,
+      compensation: {
+        ...compensation,
+        compensationTiers: [
+          { ...obj(tiers[0]), additionalInformation: "Total OTE with 70/30 split" },
+        ],
+      },
+    };
+    const job = ashby.map({ id: "x", listing }, src);
+    expect(job.extras.compensationNotes).toEqual(["Total OTE with 70/30 split"]);
+  });
 });
 
 describe("smartrecruiters", () => {
@@ -414,6 +437,54 @@ describe("smartrecruiters", () => {
     expect(job.locations[0]).toMatchObject({ countryCode: "US", city: "Santa Clara" });
     expect(job.description).toContain("Company Description");
     expect(job.extras).toHaveProperty("customFields");
+    expect(job.extras).toMatchObject({
+      companyName: "ServiceNow",
+      locationAddress: "Building A,B,C 2225 Lawson Lane",
+      locationPostalCode: "95054",
+    });
+  });
+  it("maps structured compensation and omits zero-only placeholders", () => {
+    const detail = obj(fixture("smartrecruiters-detail"));
+    const job = smartrecruiters.map(
+      {
+        id: "1",
+        listing: jobs("smartrecruiters-list", "content")[0]!,
+        detail: {
+          ...detail,
+          compensation: { min: 6000, max: 7000, currency: "SGD", period: "MONTHLY" },
+        },
+      },
+      src,
+    );
+    expect(job.compensation).toEqual([
+      { min: 6000, max: 7000, currency: "SGD", interval: "month", component: "base" },
+    ]);
+    const maxOnly = smartrecruiters.map(
+      {
+        id: "1",
+        listing: jobs("smartrecruiters-list", "content")[0]!,
+        detail: {
+          ...detail,
+          compensation: { max: 10600, currency: "MYR", period: "MONTHLY" },
+        },
+      },
+      src,
+    );
+    expect(maxOnly.compensation).toEqual([
+      { max: 10600, currency: "MYR", interval: "month", component: "base" },
+    ]);
+    const empty = smartrecruiters.map(
+      {
+        id: "1",
+        listing: jobs("smartrecruiters-list", "content")[0]!,
+        detail: {
+          ...detail,
+          compensation: { min: 0, max: 0, currency: "SGD", period: "YEARLY" },
+        },
+      },
+      src,
+    );
+    expect(empty.compensation).toEqual([]);
   });
   it("is complete when every row up to totalFound arrived", async () => {
     const rowsFx = jobs("smartrecruiters-list", "content") as Json[];
@@ -866,6 +937,35 @@ describe("workday", () => {
     expect(job.description).toContain("pay range");
   });
 
+  it("maps remoteType into workMode when its label is known and keeps listing bullets", () => {
+    const detail = fixture("workday-detail");
+    const info = obj(obj(detail).jobPostingInfo);
+    const listing = list.jobPostings[1]!;
+    const job = workday.map(
+      {
+        id: "/job/x/1",
+        listing,
+        detail: { ...obj(detail), jobPostingInfo: { ...info, remoteType: "Hybrid" } },
+      },
+      src,
+    );
+    expect(job.workMode).toBe("hybrid");
+    expect(job.extras).toMatchObject({
+      remoteType: "Hybrid",
+      bulletFields: ["261009486"],
+    });
+    const unknown = workday.map(
+      {
+        id: "/job/x/1",
+        listing,
+        detail: { ...obj(detail), jobPostingInfo: { ...info, remoteType: "Field" } },
+      },
+      src,
+    );
+    expect(unknown.workMode).toBeUndefined();
+    expect(unknown.extras.remoteType).toBe("Field");
+  });
+
   it("treats a posting the API no longer has (404) as gone, and other failures as failures", async () => {
     const failing = (status: number): CollectContext => ({
       http: {
@@ -1156,7 +1256,83 @@ describe("oraclecloud", () => {
     expect(job.locations[0]?.region).toBeUndefined();
     expect(job.description.length).toBeGreaterThan(300);
     expect(job.description).not.toContain("<");
-    expect(job.extras).toMatchObject({ businessUnit: "Consumer & Community Banking" });
+    expect(job.extras).toMatchObject({
+      businessUnit: "Consumer & Community Banking",
+      contentLocale: "en",
+      jobFunctionCode: "CLM",
+      requisitionType: "Professional",
+      addressLine1: "3645 Harrodsburg Rd",
+      locationName: "53405-513405 Palomar Center",
+      postalCode: "40513",
+    });
+  });
+
+  it("keeps structured schedule, education, assignment and flex-field values in extras", () => {
+    const detail = obj(arr(obj(fixture("oraclecloud-detail")).items)[0]);
+    const job = oraclecloud.map(
+      {
+        id: "210574363",
+        listing: rowsFx[0]!,
+        detail: {
+          ...detail,
+          RequisitionType: "Professional",
+          ContentLocale: "en",
+          JobFunctionCode: "CLM",
+          JobLevel: "IC3",
+          StudyLevel: "Bachelor's Degree",
+          ContractType: "Fixed Term",
+          DomesticTravelRequired: false,
+          InternationalTravelRequired: true,
+          NumberOfOpenings: 2,
+          WorkMonths: 12,
+          WorkDays: "Mon-Fri",
+          WorkHours: "9-5",
+          WorkerType: "Regular",
+          Organization: "Consumer Banking",
+          LegalEmployer: "JPMorgan Chase Bank, N.A.",
+          OtherRequisitionTitle: "PCA",
+          requisitionFlexFields: [
+            { Prompt: "Hire Eligibility", Value: "Internal and External", ControlType: "Single" },
+            { Prompt: "Long note", Value: "x".repeat(600), ControlType: "TextArea" },
+          ],
+          skills: [
+            { Skill: "Cloud Architecture", SkillId: "1", SectionName: "Skills" },
+            { Skill: "Cloud Architecture", SkillId: "2" },
+          ],
+        },
+      },
+      src,
+    );
+    expect(job.extras).toMatchObject({
+      requisitionType: "Professional",
+      contentLocale: "en",
+      jobFunctionCode: "CLM",
+      jobLevel: "IC3",
+      studyLevel: "Bachelor's Degree",
+      contractType: "Fixed Term",
+      domesticTravelRequired: false,
+      internationalTravelRequired: true,
+      numberOfOpenings: 2,
+      workMonths: 12,
+      workDays: "Mon-Fri",
+      workHours: "9-5",
+      workerType: "Regular",
+      organization: "Consumer Banking",
+      legalEmployer: "JPMorgan Chase Bank, N.A.",
+      otherRequisitionTitle: "PCA",
+      flexFields: { "Hire Eligibility": "Internal and External" },
+      skills: ["Cloud Architecture"],
+    });
+    expect(obj(job.extras.flexFields)).not.toHaveProperty("Long note");
+    const fallback = oraclecloud.map(
+      {
+        id: "210574363",
+        listing: { ...obj(rowsFx[0]), WorkDurationMonths: 6, WorkDurationYears: 1 },
+        detail: { ...detail, WorkMonths: null, WorkYears: null },
+      },
+      src,
+    );
+    expect(fallback.extras).toMatchObject({ workMonths: 6, workYears: 1 });
   });
 
   it("maps secondary locations from the listing", () => {

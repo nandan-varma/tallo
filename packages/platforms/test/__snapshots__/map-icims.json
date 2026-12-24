@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "jobs": [
     {
       "postingId": "3771",
@@ -23,6 +23,7 @@
       "compensation": [],
       "experience": [],
       "extras": {
+        "hiringOrganization": "Pattern Energy Group LP",
         "occupationalCategory": "Accounting",
         "jsonLdEmploymentType": "OTHER",
         "fields": [

@@ -32,26 +32,31 @@ const interval = (v: unknown): PayInterval => {
     : "unknown";
 };
 
-function compensation(value: Json | undefined): Money[] {
-  return arr(obj(value).compensationTiers).flatMap((tier) =>
-    arr(obj(tier).components).flatMap((c) => {
+function compensation(value: Json | undefined): { bands: Money[]; notes: string[] } {
+  const bands: Money[] = [];
+  const notes: string[] = [];
+  for (const tier of arr(obj(value).compensationTiers)) {
+    const t = obj(tier);
+    const region = str(t.title);
+    const note = str(t.additionalInformation);
+    if (note && note.length <= 500) notes.push(note);
+    for (const c of arr(t.components)) {
       const { compensationType, minValue, maxValue, currencyCode, interval: iv, summary } = obj(c);
       const min = num(minValue);
       const max = num(maxValue);
-      if (min === undefined && max === undefined) return [];
-      return [
-        {
-          min,
-          max,
-          currency: str(currencyCode),
-          interval: interval(iv),
-          component: COMPONENT[str(compensationType) ?? ""] ?? "unknown",
-          region: str(obj(tier).title),
-          text: str(summary),
-        },
-      ];
-    }),
-  );
+      if (min === undefined && max === undefined) continue;
+      bands.push({
+        min,
+        max,
+        currency: str(currencyCode),
+        interval: interval(iv),
+        component: COMPONENT[str(compensationType) ?? ""] ?? "unknown",
+        region,
+        text: str(summary),
+      });
+    }
+  }
+  return { bands, notes };
 }
 
 const place = (
@@ -69,9 +74,24 @@ const place = (
   };
 };
 
+/** Duplicate summaries, display sections, internal ids and the listing visibility flag. */
+export const IGNORED_FIELDS = [
+  "id",
+  "isListed",
+  "compensation.scrapeableCompensationSalarySummary",
+  "compensation.compensationTiers[].id",
+  "compensation.compensationTiers[].tierSummary",
+  "compensation.compensationTiers[].components[].id",
+  "compensation.summaryComponents[].compensationType",
+  "compensation.summaryComponents[].currencyCode",
+  "compensation.summaryComponents[].interval",
+  "compensation.summaryComponents[].maxValue",
+  "compensation.summaryComponents[].minValue",
+] as const;
+
 export const ashby: Platform = {
   id: "ashby",
-  version: 3,
+  version: 4,
   hosts: ["api.ashbyhq.com"],
   validate: (source) => requireKey(source),
 
@@ -94,27 +114,32 @@ export const ashby: Platform = {
     const j = obj(listing);
     const secondary = arr(j.secondaryLocations).map((l) => place(obj(l).location, obj(l).address));
     const comp = obj(j.compensation);
+    const pay = compensation(j.compensation);
+    const remote = j.isRemote === true;
+    const workplaceType = str(j.workplaceType);
+    const htmlDescription = describe(j.descriptionHtml);
+    const plainDescription = str(j.descriptionPlain);
     return {
       postingId,
       title: str(j.title) ?? "",
       url: str(j.jobUrl),
       applyUrl: str(j.applyUrl),
-      description: describe(j.descriptionHtml) || str(j.descriptionPlain) || "",
+      description: htmlDescription || plainDescription || "",
       locations: locations([place(j.location, j.address), ...secondary]),
-      workMode:
-        workModeOf(j.workplaceType, WORK_MODES) ?? (j.isRemote === true ? "remote" : undefined),
+      workMode: workModeOf(workplaceType, WORK_MODES) ?? (remote ? "remote" : undefined),
       department: str(j.department),
       team: str(j.team),
       employmentType: str(j.employmentType),
       postedAt: str(j.publishedAt),
-      compensation: compensation(j.compensation),
+      compensation: pay.bands,
       experience: [],
       extras: {
         ...(str(comp.compensationTierSummary)
           ? { compensationSummary: str(comp.compensationTierSummary) }
           : {}),
+        ...(pay.notes.length ? { compensationNotes: pay.notes } : {}),
         ...(j.shouldDisplayCompensationOnJobPostings === false ? { compensationHidden: true } : {}),
-        ...(str(j.workplaceType) ? { workplaceType: str(j.workplaceType) } : {}),
+        ...(workplaceType ? { workplaceType } : {}),
       },
     };
   },

@@ -5,9 +5,18 @@ import type {
   Platform,
   RawPosting,
   SourceConfig,
+  WorkMode,
 } from "@tallo/contracts";
 import { arr, isObject, num, obj, str } from "@tallo/contracts";
-import { describe, locations, PostingGone, rows, SchemaError } from "../kit.ts";
+import {
+  COMMON_WORK_MODES,
+  describe,
+  locations,
+  PostingGone,
+  rows,
+  SchemaError,
+  workModeOf,
+} from "../kit.ts";
 
 /** Workday rejects any larger `limit` with HTTP 400 (checked live: 21, 50, 100, 200, 2000). */
 const PAGE = 20;
@@ -194,9 +203,34 @@ async function* slice(
   return total;
 }
 
+/** Workday's `jobPostingInfo.remoteType` labels. */
+export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
+  ...COMMON_WORK_MODES,
+};
+
+/** Relative display dates, internal ids/URL slugs, workflow flags and the duplicate country/location labels. */
+export const IGNORED_FIELDS = [
+  "externalPath",
+  "postedOn",
+  "hiringOrganization.url",
+  "jobPostingInfo.id",
+  "jobPostingInfo.postedOn",
+  "jobPostingInfo.canApply",
+  "jobPostingInfo.posted",
+  "jobPostingInfo.includeResumeParsing",
+  "jobPostingInfo.jobPostingId",
+  "jobPostingInfo.jobPostingSiteId",
+  "jobPostingInfo.questionnaireId",
+  "jobPostingInfo.country.id",
+  "jobPostingInfo.jobRequisitionLocation.descriptor",
+  "jobPostingInfo.jobRequisitionLocation.country.id",
+  "jobPostingInfo.jobRequisitionLocation.country.descriptor",
+  "userAuthenticated",
+] as const;
+
 export const workday: Platform = {
   id: "workday",
-  version: 5,
+  version: 6,
   hosts: ["*.myworkdayjobs.com"],
   validate: (source) => void parts(source),
 
@@ -245,16 +279,30 @@ export const workday: Platform = {
     // The requisition location states an ISO alpha-2 code. It describes the primary place only.
     const alpha2 = str(obj(obj(info.jobRequisitionLocation).country).alpha2Code);
     const extra = arr(info.additionalLocations).map((text) => ({ text, hints: { country } }));
+    const detailTitle = str(info.title);
+    const listingTitle = str(l.title);
+    const detailLocation = str(info.location);
+    const listingLocation = str(l.locationsText);
+    const remoteType = str(info.remoteType);
+    const organization = str(org.name);
+    const bulletFields = arr(l.bulletFields).flatMap((entry) => {
+      const value = str(entry);
+      return value ? [value] : [];
+    });
     return {
       postingId,
-      title: str(info.title) ?? str(l.title) ?? "",
+      title: detailTitle ?? listingTitle ?? "",
       url: str(info.externalUrl),
       applyUrl: str(info.externalUrl),
       description: describe(info.jobDescription),
       locations: locations([
-        { text: info.location ?? l.locationsText, hints: { country, countryCode: alpha2 } },
+        {
+          text: detailLocation ?? listingLocation,
+          hints: { country, countryCode: alpha2 },
+        },
         ...extra,
       ]),
+      workMode: workModeOf(remoteType, WORK_MODES),
       employmentType: str(info.timeType),
       requisitionId: str(info.jobReqId),
       postedAt: str(info.startDate),
@@ -262,8 +310,9 @@ export const workday: Platform = {
       compensation: [],
       experience: [],
       extras: {
-        remoteType: str(info.remoteType) ?? null,
-        organization: str(org.name) ?? null,
+        ...(remoteType ? { remoteType } : {}),
+        ...(organization ? { organization } : {}),
+        ...(bulletFields.length ? { bulletFields } : {}),
       },
     };
   },

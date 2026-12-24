@@ -29,6 +29,18 @@ export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
   ...COMMON_WORK_MODES,
 };
 
+/** Duplicate plain-text/HTML sections, internal ids and display-only fields. */
+export const IGNORED_FIELDS = [
+  "additionalPlain",
+  "descriptionPlain",
+  "descriptionBody",
+  "descriptionBodyPlain",
+  "opening",
+  "openingPlain",
+  "salaryDescription",
+  "id",
+] as const;
+
 export const lever: Platform = {
   id: "lever",
   version: 4,
@@ -63,9 +75,9 @@ export const lever: Platform = {
             },
           ]
         : [];
-    const places = arr(categories.allLocations).length
-      ? arr(categories.allLocations)
-      : [categories.location];
+    const fallbackPlace = categories.location;
+    const allPlaces = arr(categories.allLocations);
+    const places = allPlaces.length ? allPlaces : [fallbackPlace];
     // `country` is one code for the posting, so it hints the primary place only.
     const countryCode = str(j.country);
     const placeTexts = places.flatMap((text) => {

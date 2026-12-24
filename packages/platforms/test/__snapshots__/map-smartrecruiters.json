@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "jobs": [
     {
       "postingId": "744000157571919",
@@ -24,6 +24,9 @@
       "compensation": [],
       "experience": [],
       "extras": {
+        "companyName": "ServiceNow",
+        "locationAddress": "Building A,B,C 2225 Lawson Lane",
+        "locationPostalCode": "95054",
         "experienceLevel": "Not Applicable",
         "industry": "Information Technology And Services",
         "customFields": {

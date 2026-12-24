@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "jobs": [
     {
       "postingId": "5456619008",
@@ -36,6 +36,7 @@
       ],
       "experience": [],
       "extras": {
+        "companyName": "Anthropic",
         "departments": ["Finance"],
         "metadata": {
           "Location Type": "On-Site"

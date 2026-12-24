@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "jobs": [
     {
       "postingId": "210574363",
@@ -24,7 +24,13 @@
       "extras": {
         "language": "US",
         "businessUnit": "Consumer & Community Banking",
-        "jobFunction": "Client Management"
+        "jobFunction": "Client Management",
+        "contentLocale": "en",
+        "jobFunctionCode": "CLM",
+        "requisitionType": "Professional",
+        "addressLine1": "3645 Harrodsburg Rd",
+        "locationName": "53405-513405 Palomar Center",
+        "postalCode": "40513"
       }
     }
   ]
