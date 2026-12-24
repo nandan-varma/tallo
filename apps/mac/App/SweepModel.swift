@@ -36,6 +36,8 @@ final class SweepModel {
   private(set) var crashDetail = ""
   private(set) var isStarting = false
   private(set) var lastRead: Date?
+  /// The current minute, for the menu bar's age. Changes once a minute, so the label redraws once a minute.
+  private(set) var minute: Date = SweepModel.startOfMinute(.now)
   private(set) var loginItemError: String?
   private(set) var freshness: Freshness?
   private(set) var lastPass: PassRecord?
@@ -113,7 +115,6 @@ final class SweepModel {
         guard let signals = self?.signals else { return }
         for await event in signals.events() { self?.handle(event) }
       })
-    registerLoginItemOnFirstRun()
   }
 
   func end() {
@@ -256,6 +257,8 @@ final class SweepModel {
 
   private func apply(_ snapshot: SweepSnapshot) {
     lastRead = .now
+    let minute = Self.startOfMinute(.now)
+    if minute != self.minute { self.minute = minute }
     if snapshot.status != status { status = snapshot.status }
     if snapshot.freshness != freshness { freshness = snapshot.freshness }
     if snapshot.lastPass != lastPass { lastPass = snapshot.lastPass }
@@ -521,10 +524,7 @@ final class SweepModel {
     return ok ? (last.isEmpty ? "Collected." : "Collected: \(last)") : "Failed (code \(status)). \(last)"
   }
 
-  private func registerLoginItemOnFirstRun() {
-    let key = "tallo.sweep.loginItemOffered"
-    guard !UserDefaults.standard.bool(forKey: key) else { return }
-    UserDefaults.standard.set(true, forKey: key)
-    setLaunchAtLogin(true)
+  static func startOfMinute(_ date: Date) -> Date {
+    Date(timeIntervalSinceReferenceDate: (date.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60)
   }
 }

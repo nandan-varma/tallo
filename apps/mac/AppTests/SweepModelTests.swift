@@ -79,6 +79,12 @@ struct SweepModelTests {
     let rig = try rig()
     try writeStatus(rig, state: "finished")
     await rig.model.refresh()
+    // Keep refreshing (the default) waits for the next pass; without it the run simply shows finished.
+    guard case .waiting = rig.model.phase else {
+      Issue.record("expected the waiting phase")
+      return
+    }
+    rig.model.settings.keepRefreshing = false
     #expect(rig.model.phase == .finished)
   }
 
