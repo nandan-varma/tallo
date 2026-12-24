@@ -8,6 +8,7 @@ import {
   type Limiter,
   normalizedPathAndQuery,
   type PublicDeps,
+  searchAdmission,
 } from "@/lib/public";
 
 const ORIGIN = "https://tallo.nandan.fyi";
@@ -315,5 +316,23 @@ describe("wide searches", () => {
     expect(response.status).toBe(200);
     expect(heavy.limit).not.toHaveBeenCalled();
     expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
+  it("guards the search page with the same burst and wide-search budgets as the proxy", async () => {
+    const search = { headers: { "cf-connecting-ip": "198.51.100.9" } };
+    expect(
+      await searchAdmission(
+        new Request(`${ORIGIN}/`, search),
+        "/v1/search?title=engineer",
+        deps({ burstLimiter: denyLimiter }).deps,
+      ),
+    ).toBe("burst");
+    expect(
+      await searchAdmission(
+        new Request(`${ORIGIN}/`, search),
+        normalizedPathAndQuery(new URL(wide, ORIGIN)),
+        deps({ cache: memoryCache(), heavyLimiter: denyLimiter }).deps,
+      ),
+    ).toBe("heavy");
   });
 });

@@ -1,9 +1,10 @@
 ---
+import { PUBLIC_ORIGIN } from "@tallo/contracts";
 import { JobResults } from "@/components/JobResults";
 import { SearchForm } from "@/components/SearchForm";
 import Base from "@/layouts/Base.astro";
-import { PAGE_SIZE, publicDeps, runSearch } from "@/lib/api";
-import { admit } from "@/lib/public";
+import { PAGE_SIZE, publicDeps, runSearch, searchPath } from "@/lib/api";
+import { admit, normalizedPathAndQuery, searchAdmission } from "@/lib/public";
 import { offsetFrom, searchHref, specFrom, valuesFrom } from "@/lib/search";
 
 const values = valuesFrom(Astro.url.searchParams);
@@ -11,13 +12,20 @@ const offset = offsetFrom(Astro.url.searchParams);
 const spec = specFrom(values);
 const deps = publicDeps();
 
-// The page counts against the same per-address budget as the public API. A failed search shows a plain message; the
-// form stays usable.
+// The page counts against the same per-address budgets as the public API, including the burst and wide-search
+// misses, so crawler traffic cannot fan out into database calls through this page. A failed search shows a plain
+// message; the form stays usable.
 let page: Awaited<ReturnType<typeof runSearch>> | null = null;
 let failed = false;
 let limited = false;
 if (spec) {
-  if (await admit(Astro.request, deps.limiter)) {
+  const canonical = normalizedPathAndQuery(
+    new URL(searchPath(spec, offset), PUBLIC_ORIGIN),
+  );
+  if (
+    (await admit(Astro.request, deps.limiter)) &&
+    (await searchAdmission(Astro.request, canonical, deps)) === "ok"
+  ) {
     try {
       page = await runSearch(spec, offset, deps);
     } catch {
@@ -27,6 +35,10 @@ if (spec) {
     limited = true;
   }
 }
+Astro.response.headers.set(
+  "cache-control",
+  "public, max-age=60, s-maxage=300, stale-while-revalidate=3600",
+);
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 ---

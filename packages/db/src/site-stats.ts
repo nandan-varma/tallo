@@ -11,8 +11,8 @@ import { jobs, runs, siteSnapshot, sources as sources_ } from "./schema.ts";
 const TOP_EMPLOYERS = 15;
 const TOP_COUNTRIES = 12;
 const DAY = 86400;
-/** The catalog count is repeated after this long; the cheap live part runs on every refresh. */
-const CATALOG_EVERY = 20 * 3600;
+/** The catalog count is repeated once a day; the cheap live part runs on every hourly refresh. */
+const CATALOG_EVERY = 24 * 3600;
 /** Job ids per catalog query: keeps each statement short and the number of statements small. */
 const PAGE = 10_000;
 

@@ -5,7 +5,7 @@ export default defineConfig({
     name: "tallo-web",
     compatibilityDate: "2026-10-01",
     compatibilityFlags: ["nodejs_compat"],
-    observability: { enabled: true },
+    observability: { logs: { enabled: true, invocationLogs: false } },
     domains: ["tallo.nandan.fyi"],
     env: {
       API: bindings.worker({ worker: "tallo-api" }),
