@@ -10,18 +10,18 @@
     "e2e": "node test/local-e2e.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.1190.0",
-    "@aws-sdk/client-s3": "^3.1190.0",
-    "@aws-sdk/client-sqs": "^3.1190.0",
-    "@aws-sdk/client-ssm": "^3.1190.0",
-    "@aws-sdk/lib-dynamodb": "^3.1190.0",
+    "@aws-sdk/client-dynamodb": "^3.1197.0",
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@aws-sdk/client-sqs": "^3.1197.0",
+    "@aws-sdk/client-ssm": "^3.1197.0",
+    "@aws-sdk/lib-dynamodb": "^3.1197.0",
     "@tallo/catalog": "workspace:*",
     "@tallo/collect": "workspace:*",
     "@tallo/contracts": "workspace:*",
     "@tallo/http": "workspace:*",
     "@tallo/platforms": "workspace:*",
-    "hyparquet": "^1.35.1",
-    "hyparquet-writer": "^0.18.9",
+    "hyparquet": "^1.35.3",
+    "hyparquet-writer": "^0.18.12",
     "p-queue": "^10.0.0"
   },
   "devDependencies": {

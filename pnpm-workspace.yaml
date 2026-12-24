@@ -41,3 +41,6 @@ overrides:
   css-what: ">=8.1.0"
   # drizzle-kit's @esbuild-kit/esm-loader pins @esbuild-kit/core-utils 3.3.2, which pins esbuild ~0.18.20.
   "@esbuild-kit/core-utils>esbuild": ">=0.25.0"
+  # htmlparser2 10 (via html-to-text) and css-select 6 (via svgo in astro) pin domutils 3, which has no patched
+  # release; domutils 4.1.0 fixes the advisories. Remove once both parents allow domutils 4.
+  domutils: ">=4.1.0"
