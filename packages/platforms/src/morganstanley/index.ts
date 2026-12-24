@@ -9,3 +9,6 @@ export const morganstanley = eightfold({
   // Relevance order pages stably; timestamp ties (day-resolution postedTs) shuffle ids between pages.
   sort: "relevance",
 });
+
+/** Source fields intentionally ignored; see the shared Eightfold list. */
+export { IGNORED_FIELDS } from "../eightfold/index.ts";

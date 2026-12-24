@@ -179,6 +179,20 @@ describe.each([
     expect(jobFactsSchema.safeParse(prepared.facts).success).toBe(true);
   });
 
+  it("maps direct apply URLs and tenant-specific structured fields", () => {
+    const job = site.platform.map({ id: postingId(), listing: rowOf(), detail }, src);
+    const action = obj(obj(obj(detail).positionUserActions).applyAction);
+    if (typeof action.applyUrl === "string") expect(job.applyUrl).toBe(action.applyUrl);
+    else expect(job.applyUrl).toBe(job.url);
+    if (site.id === "morganstanley") {
+      expect(job.employmentType).toBe("Full time");
+      expect(job.extras.jobLevel).toBe("Vice President");
+    }
+    if (site.id === "ericsson") {
+      expect(job.extras.jobFunction).toBe("Service Delivery");
+    }
+  });
+
   it("validates the key, hosts and request host", () => {
     expect(() => platformFor(source(site.id, "evil.example"))).toThrow(new RegExp(site.name));
     expect(() => platformFor(src)).not.toThrow();

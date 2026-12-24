@@ -106,6 +106,21 @@ describe("netflix", () => {
     expect(jobFactsSchema.safeParse(prepared.facts).success).toBe(true);
   });
 
+  it("copies only the known custom data fields, not unknown additions", () => {
+    const detail = structuredClone(obj(fixture("netflix-detail-onsite")));
+    const fields = obj(obj(detail.custom_JD).data_fields);
+    fields.requisition_type = ["Regular"];
+    fields.something_new = ["ignore me"];
+    const job = netflix.map({ id: "790298014263", listing: rows[0]!, detail }, src);
+    expect(job.extras.customFields).toEqual({
+      job_req_id: ["AJRT30201"],
+      posting_date: ["10-19-2026"],
+      requisition_type: ["Regular"],
+      team: ["Data & Insights"],
+      work_type: ["Onsite"],
+    });
+  });
+
   it("maps a remote role from the listing's remote_local value and the detail's Work Type", async () => {
     const job = netflix.map(
       { id: "790319610169", listing: rows[1]!, detail: fixture("netflix-detail-remote") },

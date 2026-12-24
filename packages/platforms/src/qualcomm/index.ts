@@ -9,3 +9,6 @@ export const qualcomm = eightfold({
   // Relevance order avoids timestamp ties; its search host also throttles above ~30 requests a minute.
   sort: "relevance",
 });
+
+/** Source fields intentionally ignored; see the shared Eightfold list. */
+export { IGNORED_FIELDS } from "../eightfold/index.ts";

@@ -7,3 +7,6 @@ export const ericsson = eightfold({
   host: "jobs.ericsson.com",
   domain: "ericsson.com",
 });
+
+/** Source fields intentionally ignored; see the shared Eightfold list. */
+export { IGNORED_FIELDS } from "../eightfold/index.ts";
