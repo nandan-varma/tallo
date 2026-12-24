@@ -84,10 +84,6 @@
   "company": "Authorium"
  },
  {
-  "key": "COMPANY",
-  "company": "COMPANY"
- },
- {
   "key": "Commure",
   "company": "Commure"
  },
@@ -106,10 +102,6 @@
  {
   "key": "FSH",
   "company": "FSH Technologies"
- },
- {
-  "key": "Flock",
-  "company": "Flock"
  },
  {
   "key": "G2",
@@ -178,10 +170,6 @@
  {
   "key": "NormalComputing",
   "company": "Normal Computing"
- },
- {
-  "key": "NorthwoodSpace",
-  "company": "Northwood Space"
  },
  {
   "key": "Ontic",
@@ -268,10 +256,6 @@
   "company": "Abnormal"
  },
  {
-  "key": "abound",
-  "company": "Abound"
- },
- {
   "key": "abridge",
   "company": "Abridge"
  },
@@ -298,10 +282,6 @@
  {
   "key": "acd",
   "company": "AIA Contract Documents"
- },
- {
-  "key": "acorns",
-  "company": "Acorns"
  },
  {
   "key": "acquisition",
@@ -348,20 +328,12 @@
   "company": "Adthena"
  },
  {
-  "key": "aerovect",
-  "company": "AeroVect"
- },
- {
   "key": "aescape",
   "company": "Aescape"
  },
  {
   "key": "afference",
   "company": "Afference Inc"
- },
- {
-  "key": "afterquery",
-  "company": "AfterQuery"
  },
  {
   "key": "agave",
@@ -676,10 +648,6 @@
   "company": "Angle Health"
  },
  {
-  "key": "anima",
-  "company": "Anima"
- },
- {
   "key": "ankar",
   "company": "Ankar"
  },
@@ -710,10 +678,6 @@
  {
   "key": "antaiventures",
   "company": "Antai Ventures"
- },
- {
-  "key": "antares",
-  "company": "Antares"
  },
  {
   "key": "anterior",
@@ -990,10 +954,6 @@
  {
   "key": "astra",
   "company": "Astra"
- },
- {
-  "key": "astro-mechanica",
-  "company": "Astro Mechanica"
  },
  {
   "key": "astrocade",
@@ -2344,10 +2304,6 @@
   "company": "CommodityAI"
  },
  {
-  "key": "commure",
-  "company": "Commure"
- },
- {
   "key": "compa",
   "company": "Compa"
  },
@@ -2398,10 +2354,6 @@
  {
   "key": "conductorai",
   "company": "ConductorAI"
- },
- {
-  "key": "conduit",
-  "company": "Conduit"
  },
  {
   "key": "confiant",
@@ -2584,10 +2536,6 @@
   "company": "CrowdVolt"
  },
  {
-  "key": "crusoe",
-  "company": "Crusoe"
- },
- {
   "key": "cruxclimate",
   "company": "Crux"
  },
@@ -2656,10 +2604,6 @@
   "company": "d-Matrix"
  },
  {
-  "key": "d-matrix",
-  "company": "d-Matrix"
- },
- {
   "key": "dailypay",
   "company": "DailyPay"
  },
@@ -2702,10 +2646,6 @@
  {
   "key": "datatonic",
   "company": "Datatonic"
- },
- {
-  "key": "datologyai",
-  "company": "DatologyAI"
  },
  {
   "key": "datum",
@@ -3904,10 +3844,6 @@
   "company": "FS Studio"
  },
  {
-  "key": "fsh",
-  "company": "FSH Technologies"
- },
- {
   "key": "ftmo",
   "company": "ftmo"
  },
@@ -3962,10 +3898,6 @@
  {
   "key": "fyxer",
   "company": "Fyxer"
- },
- {
-  "key": "g2",
-  "company": "G2"
  },
  {
   "key": "g2i",
@@ -4218,14 +4150,6 @@
  {
   "key": "goveagle",
   "company": "GovEagle"
- },
- {
-  "key": "goventi",
-  "company": "Venti Technologies"
- },
- {
-  "key": "govsignals",
-  "company": "GovSignals"
  },
  {
   "key": "govwell",
@@ -4896,10 +4820,6 @@
   "company": "incident.io"
  },
  {
-  "key": "inclined",
-  "company": "Inclined"
- },
- {
   "key": "inductive-automation-llc",
   "company": "Inductive Automation"
  },
@@ -5384,10 +5304,6 @@
   "company": "Kodifly"
  },
  {
-  "key": "kognitos",
-  "company": "Kognitos"
- },
- {
   "key": "kognity",
   "company": "Kognity"
  },
@@ -5468,14 +5384,6 @@
   "company": "Ladder"
  },
  {
-  "key": "lambda",
-  "company": "Lambda"
- },
- {
-  "key": "lance",
-  "company": "Lance"
- },
- {
   "key": "lancedb",
   "company": "LanceDB"
  },
@@ -5554,10 +5462,6 @@
  {
   "key": "leadbank",
   "company": "Lead"
- },
- {
-  "key": "leantech",
-  "company": "Lean Technologies"
  },
  {
   "key": "leantechniques",
@@ -5670,10 +5574,6 @@
  {
   "key": "lightdash",
   "company": "Lightdash"
- },
- {
-  "key": "lightfield",
-  "company": "Lightfield"
  },
  {
   "key": "lightning",
@@ -6022,10 +5922,6 @@
  {
   "key": "materialsecurity",
   "company": "Material Security"
- },
- {
-  "key": "maticrobots",
-  "company": "Matic"
  },
  {
   "key": "matterworks",
@@ -6420,10 +6316,6 @@
   "company": "Moxie"
  },
  {
-  "key": "mubi",
-  "company": "MUBI"
- },
- {
   "key": "mudflap",
   "company": "Mudflap"
  },
@@ -6506,10 +6398,6 @@
  {
   "key": "nascent",
   "company": "Nascent"
- },
- {
-  "key": "nash",
-  "company": "Nash"
  },
  {
   "key": "nationgraph",
@@ -6740,10 +6628,6 @@
   "company": "nord-security"
  },
  {
-  "key": "normalcomputing",
-  "company": "Normal Computing"
- },
- {
   "key": "normlaw",
   "company": "Norm Law"
  },
@@ -6810,10 +6694,6 @@
  {
   "key": "nox-metals",
   "company": "NOX METALS"
- },
- {
-  "key": "npx",
-  "company": "Nuclear Promise X"
  },
  {
   "key": "ntt-data-aivista",
@@ -7030,10 +6910,6 @@
  {
   "key": "onramp",
   "company": "OnRamp"
- },
- {
-  "key": "ontic",
-  "company": "Ontic"
  },
  {
   "key": "ontologize",
@@ -7496,10 +7372,6 @@
   "company": "Percepta"
  },
  {
-  "key": "perchwell",
-  "company": "Perchwell"
- },
- {
   "key": "percona",
   "company": "Percona"
  },
@@ -7732,10 +7604,6 @@
   "company": "PointFive"
  },
  {
-  "key": "pointone",
-  "company": "PointOne"
- },
- {
   "key": "pointr",
   "company": "Pointr"
  },
@@ -7842,10 +7710,6 @@
  {
   "key": "prefect",
   "company": "Prefect"
- },
- {
-  "key": "preference-model",
-  "company": "Preference Model"
  },
  {
   "key": "prelim",
@@ -8308,10 +8172,6 @@
   "company": "Regard"
  },
  {
-  "key": "regent",
-  "company": "REGENT"
- },
- {
   "key": "rehire",
   "company": "Rehire"
  },
@@ -8478,10 +8338,6 @@
  {
   "key": "ribbon-ai",
   "company": "Ribbon AI"
- },
- {
-  "key": "ridealso",
-  "company": "ALSO"
  },
  {
   "key": "rilla",
@@ -8754,10 +8610,6 @@
  {
   "key": "sciemo",
   "company": "Sciemo"
- },
- {
-  "key": "sciforium",
-  "company": "Sciforium"
  },
  {
   "key": "scoreplay",
@@ -9544,10 +9396,6 @@
   "company": "STRATOS Technologies"
  },
  {
-  "key": "strava",
-  "company": "Strava"
- },
- {
   "key": "stream",
   "company": "Stream"
  },
@@ -9802,10 +9650,6 @@
  {
   "key": "talkiatry",
   "company": "Talkiatry"
- },
- {
-  "key": "talos-trading",
-  "company": "Talos"
  },
  {
   "key": "tamarindbio",
@@ -10552,10 +10396,6 @@
   "company": "Valkai"
  },
  {
-  "key": "valon",
-  "company": "Valon Tech"
- },
- {
   "key": "valstad",
   "company": "Valstad"
  },
@@ -10860,10 +10700,6 @@
   "company": "Warp Sciences"
  },
  {
-  "key": "watershed",
-  "company": "Watershed"
- },
- {
   "key": "watney",
   "company": "Watney"
  },
@@ -11162,10 +10998,6 @@
  {
   "key": "zeit-ai",
   "company": "Zeit AI"
- },
- {
-  "key": "zello",
-  "company": "Zello"
  },
  {
   "key": "zencastr",

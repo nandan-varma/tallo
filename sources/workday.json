@@ -1941,6 +1941,13 @@
   }
  },
  {
+  "key": "kenvue/kenvue",
+  "company": "Kenvue",
+  "params": {
+   "wd": "wd5"
+  }
+ },
+ {
   "key": "keybank/External_Career_Site",
   "company": "KeyBank",
   "params": {
@@ -2092,6 +2099,13 @@
   "company": "Maersk",
   "params": {
    "wd": "wd3"
+  }
+ },
+ {
+  "key": "magnitudesoftware/External",
+  "company": "Insightsoftware",
+  "params": {
+   "wd": "wd1"
   }
  },
  {

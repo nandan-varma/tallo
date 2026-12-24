@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createApi } from "../src/api.ts";
@@ -54,5 +57,52 @@ describe("source hygiene", () => {
       .filter((s) => SANDBOX_KEY.test(s.key))
       .map((s) => s.id);
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("case-insensitive keys", () => {
+  it("refuses two keys that differ only by case on ashby and smartrecruiters", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tallo-sources-"));
+    try {
+      writeFileSync(
+        join(dir, "ashby.json"),
+        JSON.stringify([
+          { key: "Acme", company: "A" },
+          { key: "acme", company: "A" },
+        ]),
+      );
+      expect(() => loadSources(dir)).toThrow(
+        /Case-insensitive duplicate source ashby:acme \(collides with ashby:Acme\)/,
+      );
+      rmSync(join(dir, "ashby.json"));
+      writeFileSync(
+        join(dir, "smartrecruiters.json"),
+        JSON.stringify([
+          { key: "Acme", company: "A" },
+          { key: "acme", company: "A" },
+        ]),
+      );
+      expect(() => loadSources(dir)).toThrow(
+        /Case-insensitive duplicate source smartrecruiters:acme/,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("allows case variants on lever, whose keys are case-sensitive", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tallo-sources-"));
+    try {
+      writeFileSync(
+        join(dir, "lever.json"),
+        JSON.stringify([
+          { key: "BreezeBio", company: "A" },
+          { key: "breezebio", company: "A" },
+        ]),
+      );
+      expect(loadSources(dir)).toHaveLength(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
