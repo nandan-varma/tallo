@@ -86,6 +86,17 @@ describe("catalogue freshness", () => {
     expect(index[7]?.lane).toBeNull();
   });
 
+  it("treats a retiring board like dead in the index and due plan", () => {
+    const candidates = [board("a", "retiring")];
+    const retiring = new Map<string, SourceState>([["a:retiring", row(1, { status: "retiring" })]]);
+    const index = buildIndex(candidates, retiring, lanes, noChoices());
+    expect(index[0]?.dead).toBe(true);
+    const summary = summarize(index, NOW);
+    expect(summary).toMatchObject({ total: 0, dead: 1 });
+    const plan = duePlan(candidates, retiring, lanes, { staleHours: 20, now: NOW });
+    expect(plan.lanes.a?.dueAt.every((n) => n === 0)).toBe(true);
+  });
+
   it("buckets by age, finds the oldest and median, and leaves skipped, dead and laneless boards out", () => {
     const f = summarize(buildIndex(configured, state, lanes, choices), NOW);
     expect(f.total).toBe(5);

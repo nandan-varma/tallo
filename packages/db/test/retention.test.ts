@@ -108,4 +108,40 @@ describe("run retention with many runs", () => {
     expect(await pruneRuns(db, blobs, T)).toEqual({ packs: 0, runs: 50 });
     expect(await db.select().from(schema.runs)).toHaveLength(50);
   });
+
+  it("drops retired sources' packs and runs after 30 days, keeping two packs for existing sources", async () => {
+    await db.insert(schema.sources).values({
+      id: "live",
+      platform: "lever",
+      key: "live",
+      company: "Live",
+      companySlug: "live",
+      params: {},
+    });
+    for (const [id, age] of [
+      ["live-10", 10],
+      ["live-20", 20],
+      ["live-40", 40],
+      ["live-50", 50],
+    ] as const)
+      await packRun(id, "live", T - age * DAY);
+    await packRun("gone-old", "gone", T - 40 * DAY);
+    await packRun("gone-recent", "gone", T - 5 * DAY);
+
+    expect(await pruneRuns(db, blobs, T)).toEqual({ packs: 3, runs: 3 });
+    expect(blobs.keys().sort()).toEqual(
+      ["live-10", "live-20", "gone-recent"]
+        .map((id) => rawKey(id.startsWith("live") ? "live" : "gone", id))
+        .sort(),
+    );
+    expect((await db.select().from(schema.runs)).map((r) => r.id).sort()).toEqual(
+      ["gone-recent", "live-10", "live-20"].sort(),
+    );
+
+    // The retired source's last recent pack is older than 30 days now; existing boards keep their two packs.
+    expect(await pruneRuns(db, blobs, T + 31 * DAY)).toEqual({ packs: 1, runs: 1 });
+    expect(blobs.keys().sort()).toEqual(
+      ["live-10", "live-20"].map((id) => rawKey("live", id)).sort(),
+    );
+  });
 });

@@ -196,10 +196,11 @@ export function visibleJobs(now: number, { includeStale = false } = {}): SQL[] {
  * The source of the row has listed recently enough that search shows its postings (see `STALE_HIDE_DAYS`). The stale
  * sources are one set, read once per statement (a non-correlated IN), not a probe of `sources` per candidate row. A
  * source that never listed (NULL) is stale, as `coalesce(last_listed_at, 0)` made it; the cutoff is always positive, so
- * the two spellings agree. `sources_last_listed_idx` serves the set.
+ * the two spellings agree. `sources_last_listed_idx` serves the set. A `retiring` source is excluded
+ * at once so its remaining jobs vanish from search while its paged retirement runs.
  */
 function sourceListed(now: number): SQL {
-  return sql`${jobs.sourceId} NOT IN (SELECT sources.id FROM sources WHERE sources.last_listed_at IS NULL OR sources.last_listed_at < ${now - STALE_HIDE_DAYS * 86400})`;
+  return sql`${jobs.sourceId} NOT IN (SELECT sources.id FROM sources WHERE sources.status = 'retiring' OR sources.last_listed_at IS NULL OR sources.last_listed_at < ${now - STALE_HIDE_DAYS * 86400})`;
 }
 
 /**

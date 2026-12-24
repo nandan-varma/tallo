@@ -9,7 +9,7 @@ export const LOCAL_EGRESS_STALE_HOURS = 168;
 export interface SourceState {
   id: string;
   company: string;
-  status: "active" | "dead";
+  status: "active" | "dead" | "retiring";
   consecutiveFailures: number;
   lastRunAt: number | null;
   lastCompleteRunAt: number | null;
@@ -26,6 +26,10 @@ export type DueState = Pick<
   SourceState,
   "status" | "lastCompleteRunAt" | "lastStatus" | "lastPostingsAt" | "nextDueAt"
 >;
+
+/** One predicate for the runner paths that skip a board the same way as dead: retiring too. */
+export const isDeadOrRetiring = (row: Pick<SourceState, "status"> | undefined): boolean =>
+  row?.status === "dead" || row?.status === "retiring";
 
 /** One slice of the due boards, for running the same sync on several machines: `index` of `count` (0-based). */
 export interface Shard {
@@ -99,7 +103,8 @@ export function dueSources<T extends { id: string; platform: string }>(
     .filter((s) => !options.excludePlatforms?.includes(s.platform))
     .filter((s) => !options.source || s.id === options.source)
     .filter((s) => !options.shard || shardOf(s.id, options.shard.count) === options.shard.index)
-    .filter((s) => options.includeDead || state.get(s.id)?.status !== "dead")
+    .filter((s) => state.get(s.id)?.status !== "retiring")
+    .filter((s) => options.includeDead || !isDeadOrRetiring(state.get(s.id)))
     .filter((s) => options.source || isDue(state.get(s.id), options.cutoff, now))
     .sort((a, b) => last(a.id) - last(b.id));
   return options.limit ? due.slice(0, options.limit) : due;

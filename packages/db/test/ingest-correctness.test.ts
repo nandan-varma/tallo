@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   applyJobs,
   diff,
+  drainBlobGc,
   finalize,
   jdKey,
   memoryBlobs,
@@ -169,19 +170,25 @@ describe("purge versus applyJobs blob reuse", () => {
     const p = await closedJob();
     const [row] = await db.select().from(schema.jobs).limit(1);
     const { id: _id, ...rest } = row!;
-    const realDelete = blobs.delete;
-    blobs.delete = async (key) => {
-      await realDelete(key);
+    const realDeleteMany = blobs.deleteMany;
+    blobs.deleteMany = async (keys) => {
+      await realDeleteMany(keys);
       // A concurrent applyJobs commits a new job that reuses this description.
       await db.insert(schema.jobs).values({ ...rest, postingId: "2", closedAt: null });
     };
-    expect(await purgeClosed(db, blobs, 30, purgeAt)).toBe(1);
+    expect(await purgeClosed(db, 30, purgeAt)).toBe(1);
+    // Purge only queued the hash; the blob is still there until GC waits out its hour.
+    expect(await blobs.has(jdKey(p.facts.jdHash))).toBe(true);
+    await drainBlobGc(db, blobs, purgeAt + 3600 + 1);
     expect(await blobs.has(jdKey(p.facts.jdHash))).toBe(true);
   });
 
-  it("still deletes a blob nothing references", async () => {
+  it("deletes a blob nothing references, only after the one-hour delay", async () => {
     const p = await closedJob();
-    expect(await purgeClosed(db, blobs, 30, purgeAt)).toBe(1);
+    expect(await purgeClosed(db, 30, purgeAt)).toBe(1);
+    expect(await drainBlobGc(db, blobs, purgeAt + 3599)).toMatchObject({ deleted: 0 });
+    expect(await blobs.has(jdKey(p.facts.jdHash))).toBe(true);
+    await drainBlobGc(db, blobs, purgeAt + 3601);
     expect(await blobs.has(jdKey(p.facts.jdHash))).toBe(false);
   });
 

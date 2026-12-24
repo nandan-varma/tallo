@@ -30,8 +30,12 @@ export const sources = sqliteTable(
      * applied; NULL after any other run, or when the platform has none. A matching 304 skips the run's work.
      */
     listingValidator: text("listing_validator"),
-    /** `dead` boards are skipped by sync unless asked; a complete listing revives them. */
-    status: text({ enum: ["active", "dead"] })
+    /**
+     * `dead` boards are skipped by sync unless asked; a complete listing revives them. `retiring` is a
+     * paged retirement in progress: never claimed/collected, never revived/registered/finalized, and
+     * removed with its history on the final page.
+     */
+    status: text({ enum: ["active", "dead", "retiring"] })
       .notNull()
       .default("active"),
     /** Epoch second the board is next due (0: due now). The cron claims due boards by moving this forward (a lease). */
@@ -61,6 +65,43 @@ export const regroupState = sqliteTable("regroup_state", {
  * same batch that records `regroup_state` when the pass completes.
  */
 export const regroupProgress = sqliteTable("regroup_progress", {
+  id: integer().primaryKey(),
+  cursor: text().notNull(),
+});
+
+/**
+ * Hashes whose description blob may be deleted once no job references them. Queued by job purge and
+ * retirement; drained by the hourly blob GC after a one-hour delay so an in-flight ingest that just
+ * uploaded a description and is about to write its reference is settled by the time GC looks.
+ */
+export const blobGc = sqliteTable("blob_gc", {
+  hash: text().primaryKey(),
+  queuedAt: integer("queued_at").notNull(),
+});
+
+/** One row per hourly housekeeping pass (`id` 1), with a JSON summary of every step. */
+export interface HousekeepingStep {
+  step: string;
+  ok: boolean;
+  error: string | null;
+  counts: Record<string, number>;
+  startedAt: number;
+  ms: number;
+}
+
+export const housekeepingRuns = sqliteTable("housekeeping_runs", {
+  id: integer().primaryKey(),
+  startedAt: integer("started_at").notNull(),
+  finishedAt: integer("finished_at").notNull(),
+  ms: integer().notNull(),
+  steps: text({ mode: "json" }).$type<HousekeepingStep[]>().notNull(),
+});
+
+/**
+ * The scratch GC's listing cursor (`id` 1): present only while a work/ listing is unfinished because
+ * one invocation hit its page bound. Removed when the listing reaches its end.
+ */
+export const scratchState = sqliteTable("scratch_state", {
   id: integer().primaryKey(),
   cursor: text().notNull(),
 });

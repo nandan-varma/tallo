@@ -7,7 +7,7 @@ import { needsLocalEgress } from "@tallo/contracts";
 import { Command, InvalidArgumentError } from "commander";
 import PQueue from "p-queue";
 import pino from "pino";
-import { createApi } from "./api.ts";
+import { createApi, type MaintenancePage } from "./api.ts";
 import { discover, writeAccepted } from "./discover.ts";
 import {
   CLOUD_STALE_HOURS,
@@ -252,6 +252,101 @@ program
     }
   });
 
+const maintenanceApi = () => createApi(need("TALLO_API_URL"), need("TALLO_INGEST_TOKEN"));
+const maintenance = program
+  .command("maintenance")
+  .description("One-off maintenance sweeps (dry-run previews first; bounded pages per call)");
+
+maintenance
+  .command("status")
+  .description("Persisted housekeeping outcome and maintenance backlogs")
+  .action(async () => {
+    console.log(JSON.stringify(await maintenanceApi().maintenanceStatus(), null, 2));
+  });
+
+const maintenancePageOptions = (command: Command) =>
+  command
+    .option("--dry-run", "preview counts, bytes and sample keys without deleting or queueing")
+    .option("--pages <n>", "at most n pages", numberFlag("--pages", 1), 1)
+    .option("--limit <n>", "items per page", numberFlag("--limit", 1));
+
+/** Follow list cursors for at most `pages` pages, logging one summary per page. */
+async function maintenancePages(
+  name: string,
+  pages: number,
+  run: (cursor: string | null) => Promise<MaintenancePage>,
+): Promise<void> {
+  let cursor: string | null = null;
+  for (let page = 1; page <= pages; page++) {
+    const result = await run(cursor);
+    log.info({ command: `maintenance ${name}`, page, ...result }, "maintenance page");
+    if (!result.nextCursor) break;
+    cursor = result.nextCursor;
+  }
+}
+
+maintenancePageOptions(
+  maintenance
+    .command("purge")
+    .description("Purge closed jobs older than 30 days (catch-up for the hourly step)"),
+).action(async (opts) => {
+  const api = maintenanceApi();
+  const dryRun = Boolean(opts.dryRun);
+  const limit = (opts.limit as number | undefined) ?? 5000;
+  for (let page = 1; page <= (opts.pages as number); page++) {
+    const result = await api.maintenancePurge({ dryRun, limit });
+    log.info({ command: "maintenance purge", page, ...result }, "maintenance page");
+    if (dryRun || (result.counts.jobs ?? 0) < limit) break;
+  }
+});
+
+maintenancePageOptions(
+  maintenance
+    .command("gc")
+    .description("Drain the description blob GC queue (hashes queued more than an hour ago)"),
+).action(async (opts) => {
+  const api = maintenanceApi();
+  const dryRun = Boolean(opts.dryRun);
+  const limit = (opts.limit as number | undefined) ?? 1000;
+  for (let page = 1; page <= (opts.pages as number); page++) {
+    const result = await api.maintenanceBlobGc({ dryRun, limit });
+    log.info({ command: "maintenance gc", page, ...result }, "maintenance page");
+    if (dryRun || (result.counts.selected ?? 0) < limit) break;
+  }
+});
+
+maintenancePageOptions(
+  maintenance
+    .command("scratch")
+    .description("List work/ scratch and delete objects older than 24 h whose run is not running"),
+).action(async (opts) => {
+  const api = maintenanceApi();
+  const dryRun = Boolean(opts.dryRun);
+  const limit = (opts.limit as number | undefined) ?? 1000;
+  await maintenancePages("scratch", opts.pages as number, (cursor) =>
+    api.maintenanceScratch({ dryRun, limit, cursor }),
+  );
+});
+
+maintenancePageOptions(
+  maintenance
+    .command("orphans")
+    .description(
+      "Sweep unreferenced jd/ descriptions (queued to blob GC) and old raw/ packs (deleted)",
+    ),
+).action(async (opts) => {
+  const api = maintenanceApi();
+  const dryRun = Boolean(opts.dryRun);
+  const limit = (opts.limit as number | undefined) ?? 1000;
+  const pages = opts.pages as number;
+  await maintenancePages("jd-orphans", pages, (cursor) =>
+    api.maintenanceJdOrphans({ dryRun, limit, cursor }),
+  );
+  await maintenancePages("raw-orphans", pages, (cursor) =>
+    api.maintenanceRawOrphans({ dryRun, limit, cursor }),
+  );
+});
+
 program
   .command("sources")
   .description("List configured sources, or the boards the server has marked dead")
@@ -314,7 +409,12 @@ program
     );
     const dryRun = Boolean(opts.dryRun);
     const api = createApi(need("TALLO_API_URL"), need("TALLO_INGEST_TOKEN"));
-    log.info(await api.retireSources(retired, dryRun), dryRun ? "retirement preview" : "retired");
+    let result = await api.retireSources(retired, dryRun);
+    log.info(result, dryRun ? "retirement preview" : "retired");
+    while (!dryRun && result.done === false) {
+      result = await api.retireSources(retired, dryRun);
+      log.info(result, "retired page");
+    }
   });
 
 program
@@ -327,11 +427,15 @@ program
     const sources = loadSources(SOURCES_DIR);
     const hot = loadHot(SOURCES_DIR, sources);
     let registered = 0;
+    const skippedRetiring = new Set<string>();
     // The API takes at most 500 configs per call; every call carries the whole hot list.
     for (let i = 0; i < sources.length; i += REGISTER_CHUNK) {
       const result = await api.registerSources(sources.slice(i, i + REGISTER_CHUNK), hot);
       registered += result.registered;
+      for (const id of result.skippedRetiring ?? []) skippedRetiring.add(id);
     }
+    if (skippedRetiring.size > 0)
+      log.warn({ skippedRetiring: [...skippedRetiring].sort() }, "skipped retiring sources");
     log.info({ sources: sources.length, hot: hot.length, registered }, "registered");
   });
 

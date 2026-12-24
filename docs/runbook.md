@@ -210,13 +210,45 @@ runs log a `progress` line every 30 seconds (`done`, `total`, `perMinute`), so a
 ### Retire a board
 
 Delete it from `sources/*.json`, then `tallo retire <platform:key>` (it removes the catalog rows, keeps run history and R2
-objects). It refuses a board that is still configured.
+objects). It refuses a board that is still configured. Sources over the 5,000-job/run cap retire in pages: `tallo retire`
+loops `{done:false, remaining}` calls of ≤1,000 jobs; while pages remain the source has status `retiring` (not
+claimed/collected, not revived/finalized, skipped by `register`, hidden from search and stats). The final page removes
+the source row, run history and raw packs. `--dry-run` reports the remaining totals without writing.
 
 ### Retention
 
-Hourly (`:17`): reap stuck runs, purge jobs closed 30+ days and orphaned description blobs, prune run history and raw
-packs (two packs per source, 30 days of other runs, at most 1,000 blob deletes an hour), regroup duplicates, repair
-boards stranded far in the future. Duplicates are one canonical row (`dup_of`); the hidden-source rule is 14 days.
+Hourly (`:17`, one invocation; no extra crons): reap stuck runs, repair boards stranded far in the future, purge up to
+`PURGE_JOBS_PER_RUN` (2,000) closed 30+ days jobs in D1 batches of ≤1,000 (each batch atomically deletes its page and
+queues each distinct `jd_hash` still unreferenced into `blob_gc`; no R2 work), drain up to `BLOB_GC_PER_RUN` (3,000)
+queued hashes older than 1 h (reference check via `jobs_jd_hash_idx`, read/delete/re-check, restore on the rare ingest
+race, and repair a referenced-missing hash by clearing `source_hash`), prune run history (two newest raw packs per
+**existing** source; retired sources' packs and runs go after 30 days), sweep up to `SCRATCH_PAGES_PER_RUN` R2 pages of
+`work/` scratch older than 24 h whose run is not `running` (cursor kept in `scratch_state`), regroup duplicates (up to 4
+pages), and upsert one `housekeeping_runs` row with a JSON summary of every step (outcome, error, counts, timing).
+Duplicates are one canonical row (`dup_of`); the hidden-source rule is 14 days. The three knobs sit in
+`apps/api/src/housekeeping.ts`. `writeCost` measures ~4.04 changed rows + 8 opened index entries per purged job (job row,
+5 real job indexes, FTS trigger shadow rows, one `blob_gc` row + its primary-key index; partial indexes overcount), and GC
+deletes the queue row at 1 row + 1 index entry — budget ~14 rows/job conservatively (~10–12 actual D1 rows) and tune the
+purge rate to the month's 50M write allowance.
+
+One-off maintenance (operator-run, ingest token; bounded pages per call, dry-run first):
+
+```sh
+tallo maintenance status
+tallo maintenance purge --dry-run --pages 1          # preview closed >30d catch-up
+tallo maintenance purge --pages 10 --limit 5000      # same code as hourly purge
+tallo maintenance orphans --dry-run --pages 1        # jd/ unreferenced + raw/ >7d unreferenced
+tallo maintenance orphans --pages 100                # jd/ orphans -> blob_gc; old raw/ orphans deleted
+tallo maintenance gc --dry-run --pages 1             # blob_gc hashes queued >1 h
+tallo maintenance gc --pages 100                     # delete unreferenced descriptions
+tallo maintenance scratch --dry-run --pages 1        # work/ older than 24 h, run not running
+tallo maintenance scratch --pages 10
+```
+
+`orphans` lists `jd/` (1000-key pages) and queues unreferenced hashes to `blob_gc` (they wait the 1 h delay, then
+`gc` or the hourly step deletes them), and lists `raw/` deleting objects older than 7 days with no `runs.raw_key`.
+`tallo maintenance status` shows the persisted last hourly steps, `blob_gc` backlog (ready/total), closed >30d
+backlog, scratch cursor, and regroup `checked_at` age/cursor.
 
 ## Status page
 
@@ -234,11 +266,16 @@ hourly cron from the dashboard. Change the numbers in `packages/db/src/site-stat
 ## Weekly check (five minutes)
 
 1. Has a sweep run in the last two weeks? `tallo sources` lists boards by last listing; run `tallo sync` if many are old.
-2. `wrangler d1 info tallo --json`: `rows_written_24h`. The Workers Paid plan includes 50M writes a month (about 1.6M a
+2. `tallo maintenance status`: every hourly step should show `ok`; check the `blob_gc` backlog, closed >30d backlog,
+   scratch cursor and regroup age. If the purge backlog is large, pace `tallo maintenance purge` to the write budget.
+   Run `tallo maintenance orphans --dry-run --pages 1` and `tallo maintenance scratch --dry-run --pages 1` to see
+   R2 leftovers; real runs are operator-only after the preview.
+3. `wrangler d1 info tallo --json`: `rows_written_24h`. The Workers Paid plan includes 50M writes a month (about 1.6M a
    day); steady-state weekly collection writes roughly 0.2M to 0.8M a day. A sustained day above 1.6M means a bulk
-   re-fetch (a platform `version` bump) or a stuck retry loop: look at `runs` for repeated partials.
-3. `tallo sources --dead`: boards confirmed gone (a 404 on the board's own API) are removed from `sources/*.json` and
-   retired with `tallo retire <platform:key>`.
+   re-fetch (a platform `version` bump), a large purge/gc catch-up, or a stuck retry loop: look at `runs` for repeated
+   partials and `tallo maintenance status` for the step counts.
+4. `tallo sources --dead`: boards confirmed gone (a 404 on the board's own API) are removed from `sources/*.json` and
+   retired with `tallo retire <platform:key>`; retired sources' run packs and rows are pruned 30 days later.
 
 ## Backup and restore
 

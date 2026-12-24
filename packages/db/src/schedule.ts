@@ -1,7 +1,7 @@
 import { slug } from "@tallo/catalog";
 import { LOCAL_EGRESS, leaseUntil, SCHEDULE, type SourceConfig, tierFor } from "@tallo/contracts";
 import { and, eq, gt, sql } from "drizzle-orm";
-import { batch, type Db } from "./db.ts";
+import { batch, type Db, jsonIds } from "./db.ts";
 import { runs, sources } from "./schema.ts";
 
 /** Statements per D1 batch when registering boards (one statement per board). */
@@ -32,7 +32,7 @@ export async function claimDue(db: Db, now: number, limit: number): Promise<Clai
     .update(sources)
     .set({ nextDueAt: leaseUntil(now) })
     .where(
-      sql`id IN (SELECT id FROM sources WHERE next_due_at <= ${now} AND ${cloudEligible} ORDER BY next_due_at LIMIT ${limit}) AND next_due_at <= ${now} AND ${cloudEligible}`,
+      sql`id IN (SELECT id FROM sources WHERE next_due_at <= ${now} AND status != 'retiring' AND ${cloudEligible} ORDER BY next_due_at LIMIT ${limit}) AND next_due_at <= ${now} AND status != 'retiring' AND ${cloudEligible}`,
     )
     .returning({
       id: sources.id,
@@ -57,6 +57,7 @@ export async function claimSources(db: Db, ids: string[], now: number): Promise<
     .where(
       and(
         sql`${sources.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`,
+        sql`${sources.status} != 'retiring'`,
         cloudEligible,
       ),
     )
@@ -123,9 +124,25 @@ export async function registerSources(
   db: Db,
   configs: SourceConfig[],
   hot: ReadonlySet<string>,
-): Promise<{ registered: number }> {
-  const statements = configs.map((source) => {
-    const tier = tierFor(hot.has(source.id));
+): Promise<{ registered: number; skippedRetiring: string[] }> {
+  const retiring =
+    configs.length === 0
+      ? []
+      : await db
+          .select({ id: sources.id })
+          .from(sources)
+          .where(
+            and(
+              sql`${sources.id} IN ${jsonIds(configs.map((source) => source.id))}`,
+              eq(sources.status, "retiring"),
+            ),
+          );
+  const skippedRetiring = retiring.map((s) => s.id).sort();
+  const skip = new Set(skippedRetiring);
+  const kept = configs.filter((source) => !skip.has(source.id));
+  const keptHot = new Set([...hot].filter((id) => !skip.has(id)));
+  const statements = kept.map((source) => {
+    const tier = tierFor(keptHot.has(source.id));
     const fields = {
       platform: source.platform,
       key: source.key,
@@ -149,7 +166,7 @@ export async function registerSources(
     const part = statements.slice(i, i + REGISTER_BATCH);
     if (part.length) await batch(db, part);
   }
-  return { registered: configs.length };
+  return { registered: kept.length, skippedRetiring };
 }
 
 /**

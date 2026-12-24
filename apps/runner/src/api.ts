@@ -91,6 +91,35 @@ export function jdBatcher(
   };
 }
 
+export interface MaintenancePage {
+  dryRun: boolean;
+  counts: Record<string, number>;
+  bytes: number;
+  sampleKeys: string[];
+  nextCursor: string | null;
+}
+
+export interface MaintenanceStatus {
+  now: number;
+  blobGc: { backlog: number; ready: number; delaySeconds: number };
+  closedOver30d: number;
+  scratch: { cursor: string | null; seen: number; deleted: number };
+  regroup: { checkedAt: number | null; ageSeconds: number | null; cursor: string | null };
+  housekeeping: {
+    startedAt: number;
+    finishedAt: number;
+    ms: number;
+    steps: {
+      step: string;
+      ok: boolean;
+      error: string | null;
+      counts: Record<string, number>;
+      startedAt: number;
+      ms: number;
+    }[];
+  } | null;
+}
+
 /**
  * Typed client for the Tallo ingest API. Retries are handled by ky; requests are paced by `pacedFetch`, under the
  * zone's per-IP limit unless `runnerKey` (env TALLO_RUNNER_KEY) is given.
@@ -176,7 +205,9 @@ export function createApi(
     sources: () => client.get("v1/sources").json<SourceState[]>(),
     /** Register reviewed board configs and the hot list (the Worker stores them in D1). */
     registerSources: (sources: SourceConfig[], hot: string[]) =>
-      client.post("v1/admin/sources", { json: { sources, hot } }).json<{ registered: number }>(),
+      client
+        .post("v1/admin/sources", { json: { sources, hot } })
+        .json<{ registered: number; skippedRetiring?: string[] }>(),
     /** Clear dead status and the 404 streak of these boards, and make them due now. */
     reviveSources: (sources: string[]) =>
       client.post("v1/admin/sources/revive", { json: { sources } }).json<{ revived: string[] }>(),
@@ -184,7 +215,20 @@ export function createApi(
     abandonRuns: (sources: string[]) =>
       client.post("v1/admin/runs/abandon", { json: { sources } }).json<{ abandoned: number }>(),
     retireSources: (sources: string[], dryRun: boolean) =>
-      client.post("v1/admin/sources/retire", { json: { sources, dryRun } }).json<RetireResult>(),
+      client
+        .post("v1/admin/sources/retire", { json: { sources, dryRun } })
+        .json<RetireResult & { done?: boolean; remaining?: number }>(),
+    maintenanceStatus: () => client.get("v1/admin/maintenance/status").json<MaintenanceStatus>(),
+    maintenancePurge: (body: { dryRun: boolean; limit?: number }) =>
+      client.post("v1/admin/maintenance/purge", { json: body }).json<MaintenancePage>(),
+    maintenanceBlobGc: (body: { dryRun: boolean; limit?: number }) =>
+      client.post("v1/admin/maintenance/blob-gc", { json: body }).json<MaintenancePage>(),
+    maintenanceJdOrphans: (body: { dryRun: boolean; limit?: number; cursor?: string | null }) =>
+      client.post("v1/admin/maintenance/jd-orphans", { json: body }).json<MaintenancePage>(),
+    maintenanceRawOrphans: (body: { dryRun: boolean; limit?: number; cursor?: string | null }) =>
+      client.post("v1/admin/maintenance/raw-orphans", { json: body }).json<MaintenancePage>(),
+    maintenanceScratch: (body: { dryRun: boolean; limit?: number; cursor?: string | null }) =>
+      client.post("v1/admin/maintenance/scratch", { json: body }).json<MaintenancePage>(),
   };
 }
 export type Api = ReturnType<typeof createApi>;

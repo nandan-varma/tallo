@@ -4,6 +4,7 @@ import { eq, type SQL, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   applyJobs,
+  drainBlobGc,
   finalize,
   jdKey,
   memoryBlobs,
@@ -251,8 +252,14 @@ describe("purge", () => {
     await sync([keep], ["pkeep"], T + 3 * DAY);
     expect(blobs.keys()).toHaveLength(150);
 
-    const purged = await purgeClosed(db, blobs, 30, T + 3 * DAY + 31 * DAY);
+    const purgeAt = T + 3 * DAY + 31 * DAY;
+    const purged = await purgeClosed(db, 30, purgeAt);
     expect(purged).toBe(150);
+    // Purge only queues distinct description hashes; GC deletes the unreferenced ones after its delay.
+    expect(blobs.keys()).toHaveLength(150);
+    expect(await db.select().from(schema.blobGc)).toHaveLength(149);
+    const gc = await drainBlobGc(db, blobs, purgeAt + 3601);
+    expect(gc.deleted).toBe(149);
     expect(blobs.keys()).toEqual([jdKey((await row("pkeep")).jdHash)]);
   });
 

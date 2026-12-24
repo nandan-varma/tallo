@@ -147,6 +147,8 @@ export async function handleCollect(msg: CollectMessage, env: CollectEnv): Promi
     put: metered(meter, (key: string, bytes: Uint8Array) => env.blobs.put(key, bytes)),
     get: metered(meter, (key: string) => env.blobs.get(key)),
     delete: metered(meter, (key: string) => env.blobs.delete(key)),
+    deleteMany: metered(meter, (keys: string[]) => env.blobs.deleteMany(keys)),
+    list: metered(meter, (options: Parameters<BlobStore["list"]>[0]) => env.blobs.list(options)),
   };
   const scratch: Scratch = blobs;
   const direct = directIngest(env.db, blobs);

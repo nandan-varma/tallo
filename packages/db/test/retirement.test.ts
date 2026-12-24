@@ -1,6 +1,8 @@
 import { RETIRE_MAX_ROWS } from "@tallo/contracts";
-import { beforeEach, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  claimDue,
   jdKey,
   memoryBlobs,
   rawKey,
@@ -215,19 +217,22 @@ describe("source retirement", () => {
     expect(await db.select().from(schema.sources)).toEqual(sourcesBefore);
   });
 
-  it("bounds the request by source count and by stored rows", async () => {
+  it("bounds the request by source count", async () => {
     const tooMany = Array.from({ length: 11 }, (_, i) => `greenhouse:s${i}`);
     await expect(retireSources(db, tooMany)).rejects.toMatchObject({ status: 409 });
+  });
 
+  it("pages a source over the job cap across calls and cleans up only on the final page", async () => {
     await seedSources();
+    await row(KEEP, { jdHash: SHARED });
     const rows = Array.from({ length: RETIRE_MAX_ROWS + 1 }, (_, i) => ({
       sourceId: OLD,
-      postingId: `bulk-${i}`,
+      postingId: `bulk-${String(i).padStart(5, "0")}`,
       company: "Old Co",
       companySlug: "old-co",
       title: `Job ${i}`,
       excerpt: "x",
-      jdHash: KEPT,
+      jdHash: i === 0 ? SHARED : KEPT,
       jdBytes: 1,
       sourceHash: h("d"),
       facts: {},
@@ -237,22 +242,140 @@ describe("source retirement", () => {
     }));
     for (let i = 0; i < rows.length; i += 500)
       await db.insert(schema.jobs).values(rows.slice(i, i + 500));
+    const ownPack = rawKey(OLD, "run-own");
+    await addRun("run-own", OLD, NOW - 300, ownPack);
+    await blobs.put(ownPack, new Uint8Array([1]));
 
-    await expect(retireSources(db, [OLD], { now: NOW })).rejects.toMatchObject({ status: 409 });
-    expect((await db.select().from(schema.sources)).map((s) => s.id)).toEqual([OLD, KEEP]);
+    const dry = await retireSources(db, [OLD], { dryRun: true, now: NOW });
+    expect(dry).toMatchObject({
+      sources: [OLD],
+      jobs: RETIRE_MAX_ROWS + 1,
+      rawKeys: [ownPack],
+      orphanJdHashes: [KEPT],
+      dryRun: true,
+      done: false,
+      remaining: RETIRE_MAX_ROWS + 1,
+    });
+    expect(await db.select().from(schema.jobs)).toHaveLength(RETIRE_MAX_ROWS + 2);
+    expect(await db.select().from(schema.sources)).toHaveLength(2);
+    expect(await blobs.has(ownPack)).toBe(true);
 
+    let result = await retireSources(db, [OLD], { now: NOW, blobs });
+    expect(result).toMatchObject({
+      sources: [OLD],
+      jobs: 1000,
+      done: false,
+      remaining: RETIRE_MAX_ROWS + 1 - 1000,
+    });
+    expect(result.rawKeys).toEqual([]);
+    const [marked] = await db.select().from(schema.sources).where(eq(schema.sources.id, OLD));
+    expect(marked?.status).toBe("retiring");
+    // The retiring source cannot be handed to the cloud scheduler while pages remain.
+    const claimed = (await claimDue(db, NOW + 365 * 86400, 10)).map((s) => s.id);
+    expect(claimed).not.toContain(OLD);
+    // Runs and raw packs stay until the final page.
+    expect(await db.select().from(schema.runs).where(eq(schema.runs.sourceId, OLD))).toHaveLength(
+      1,
+    );
+    expect(await blobs.has(ownPack)).toBe(true);
+
+    let pages = 1;
+    let deleted = result.jobs ?? 0;
+    while (result.done === false) {
+      result = await retireSources(db, [OLD], { now: NOW, blobs });
+      pages++;
+      expect(result.jobs ?? 0).toBeLessThanOrEqual(1000);
+      deleted += result.jobs ?? 0;
+    }
+    expect(pages).toBe(6);
+    expect(deleted).toBe(RETIRE_MAX_ROWS + 1);
+    expect(result).toMatchObject({ done: true, remaining: 0, rawKeys: [ownPack] });
+    expect((await db.select().from(schema.sources)).map((s) => s.id)).toEqual([KEEP]);
+    expect(await db.select().from(schema.runs).where(eq(schema.runs.sourceId, OLD))).toHaveLength(
+      0,
+    );
+    expect(await blobs.has(ownPack)).toBe(false);
+    const queued = (await db.select().from(schema.blobGc)).map((r) => r.hash);
+    expect(queued).toContain(KEPT);
+    expect(queued).not.toContain(SHARED);
+    // Re-calling after retirement is an idempotent empty result.
+    expect(await retireSources(db, [OLD], { now: NOW, blobs })).toEqual({
+      sources: [],
+      jobs: 0,
+      rawKeys: [],
+      orphanJdHashes: [],
+      dryRun: false,
+    });
+  });
+
+  it("leaves raw packs as raw orphans if R2 deletion fails after the final D1 batch commits", async () => {
+    await seedSources();
+    await db.update(schema.sources).set({ status: "retiring" }).where(eq(schema.sources.id, OLD));
+    await row(OLD, { jdHash: KEPT });
+    const pack = rawKey(OLD, "run-raw-fail");
+    await addRun("run-raw-fail", OLD, NOW - 10, pack);
+    await blobs.put(pack, new Uint8Array([1]));
+    const loud = vi.spyOn(console, "error").mockImplementation(() => {});
+    let result: Awaited<ReturnType<typeof retireSources>>;
+    let logged = false;
+    try {
+      result = await retireSources(db, [OLD], {
+        now: NOW,
+        blobs: {
+          ...blobs,
+          deleteMany: async () => {
+            throw new Error("R2 down");
+          },
+        },
+      });
+      logged = loud.mock.calls.length > 0;
+    } finally {
+      loud.mockRestore();
+    }
+    expect(result).toMatchObject({ done: true, remaining: 0, rawKeys: [pack] });
+    expect(await db.select().from(schema.sources).where(eq(schema.sources.id, OLD))).toHaveLength(
+      0,
+    );
+    expect(await db.select().from(schema.runs).where(eq(schema.runs.sourceId, OLD))).toHaveLength(
+      0,
+    );
+    // The committed retirement stands; the unreferenced pack is now sweepRawOrphans' job.
+    expect(await blobs.has(pack)).toBe(true);
+    expect(logged).toBe(true);
+  });
+
+  it("pages away a source whose history exceeds the run cap", async () => {
+    await seedSources();
+    await row(OLD, { jdHash: KEPT });
+    const ownPack = rawKey(OLD, "run-bound-00000");
     const history = Array.from({ length: RETIRE_MAX_ROWS + 1 }, (_, i) => ({
-      id: `run-bound-${i}`,
-      sourceId: KEEP,
+      id: `run-bound-${String(i).padStart(5, "0")}`,
+      sourceId: OLD,
       runnerId: "mac",
       collectorVersion: "t",
       startedAt: NOW - i,
       status: "complete" as const,
+      rawKey: i === 0 ? ownPack : null,
     }));
     for (let i = 0; i < history.length; i += 500)
       await db.insert(schema.runs).values(history.slice(i, i + 500));
+    await blobs.put(ownPack, new Uint8Array([1]));
 
-    await expect(retireSources(db, [KEEP], { now: NOW })).rejects.toMatchObject({ status: 409 });
-    expect((await db.select().from(schema.sources)).map((s) => s.id)).toEqual([OLD, KEEP]);
+    const dry = await retireSources(db, [OLD], { dryRun: true, now: NOW });
+    expect(dry).toMatchObject({ jobs: 1, rawKeys: [ownPack], done: false, remaining: 1 });
+    const result = await retireSources(db, [OLD], { now: NOW, blobs });
+    expect(result).toMatchObject({
+      sources: [OLD],
+      jobs: 1,
+      rawKeys: [ownPack],
+      orphanJdHashes: [KEPT],
+      done: true,
+      remaining: 0,
+    });
+    expect(await db.select().from(schema.sources)).toHaveLength(1);
+    expect(await db.select().from(schema.runs).where(eq(schema.runs.sourceId, OLD))).toHaveLength(
+      0,
+    );
+    expect(await blobs.has(ownPack)).toBe(false);
   });
 });

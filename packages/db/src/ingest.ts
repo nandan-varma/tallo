@@ -24,9 +24,10 @@ import type { BatchItem } from "drizzle-orm/batch";
 import type { BlobStore } from "./blobs.ts";
 import { jdKey, rawKey } from "./blobs.ts";
 import type { Db } from "./db.ts";
-import { batch, CHUNK, chunks, jsonIds, nowSeconds } from "./db.ts";
+import { batch, CHUNK, changedRows, chunks, jsonIds, nowSeconds } from "./db.ts";
 import { regroup, regroupSource } from "./dedupe.ts";
 import { IngestError } from "./ingest-error.ts";
+import { enqueueBlobGcStatements } from "./maintenance.ts";
 import { companies, jobs, runs, sources, titleTokens } from "./schema.ts";
 
 const RUN_LEASE_SECONDS = 2 * 60 * 60;
@@ -46,7 +47,7 @@ export async function reviveSources(db: Db, ids: string[]): Promise<string[]> {
   const rows = await db
     .update(sources)
     .set({ status: "active", consecutiveFailures: 0, failureCount: 0, nextDueAt: 0 })
-    .where(sql`${sources.id} IN ${jsonIds(ids)}`)
+    .where(and(sql`${sources.id} IN ${jsonIds(ids)}`, sql`${sources.status} != 'retiring'`))
     .returning({ id: sources.id });
   return rows.map((r) => r.id);
 }
@@ -62,13 +63,16 @@ export async function startRun(db: Db, input: CreateRun, now = nowSeconds()): Pr
   const stored = async () =>
     (
       await db
-        .select({ validator: sources.listingValidator })
+        .select({ validator: sources.listingValidator, status: sources.status })
         .from(sources)
         .where(eq(sources.id, input.source.id))
         .limit(1)
-    )[0]?.validator ?? null;
+    )[0];
   const existing = (await db.select().from(runs).where(eq(runs.id, input.runId)).limit(1))[0];
-  if (existing) return { validator: await stored() };
+  if (existing) return { validator: (await stored())?.validator ?? null };
+  const sourceRow = await stored();
+  if (sourceRow?.status === "retiring")
+    throw new IngestError(409, `Source ${input.source.id} is retiring`);
   const busy = (
     await db
       .select({ id: runs.id })
@@ -84,7 +88,7 @@ export async function startRun(db: Db, input: CreateRun, now = nowSeconds()): Pr
   )[0];
   if (busy) throw new IngestError(409, `Source ${input.source.id} is already running (${busy.id})`);
   const { source } = input;
-  const validator = await stored();
+  const validator = sourceRow?.validator ?? null;
   const fields = {
     platform: source.platform,
     key: source.key,
@@ -226,10 +230,16 @@ export async function applyJobs(
         )
     ).map((r) => [r.postingId, r]),
   );
-  // A stored row's description is in R2 by invariant (purge keeps every blob a row references), so a
-  // description equal to the stored jd_hash needs no existence check.
+  // A stored row's description is in R2 by invariant (purge queued every blob a row references and GC
+  // keeps/repairs it), so a description equal to the stored jd_hash needs no existence check — unless
+  // source_hash is empty, which marks a row whose blob GC found missing (repair/post-batch check).
   const known = new Set(
-    latest.filter((j) => stored.get(j.postingId)?.jdHash === j.jdHash).map((j) => j.jdHash),
+    latest
+      .filter((j) => {
+        const prior = stored.get(j.postingId);
+        return prior?.jdHash === j.jdHash && prior.sourceHash !== "";
+      })
+      .map((j) => j.jdHash),
   );
   const hashes = [...new Set(latest.map((j) => j.jdHash))];
   const found = await Promise.all(
@@ -339,8 +349,8 @@ export async function applyJobs(
   }
   await batch(db, [...upserts, ...discovery, counters, listed]);
 
-  // `purgeClosed` can delete a blob between the existence check above and the batch above. Re-check the
-  // blobs of rows this call wrote that purge could have been racing: new rows, reopened (closed) rows and
+  // Blob GC can delete a description between the existence check above and the batch above. Re-check the
+  // blobs of rows this call wrote that GC could have been racing: new rows, reopened (closed) rows and
   // rows pointing at a new description. A row whose blob vanished gets a source hash no listing can match,
   // so the next diff re-sends it and the runner re-uploads the description; the hash is also reported now.
   const risky = [
@@ -553,7 +563,9 @@ export async function finalize(
           neverListed: before?.lastListedAt == null,
         }),
       })
-      .where(and(eq(sources.id, current.sourceId), stillRunning)),
+      .where(
+        and(eq(sources.id, current.sourceId), stillRunning, sql`${sources.status} != 'retiring'`),
+      ),
     db
       .update(runs)
       .set({
@@ -719,51 +731,114 @@ export async function reapStaleRuns(
   return reaped;
 }
 
-/** Delete jobs closed for over `days`, then any JD blob no remaining job references. */
-export async function purgeClosed(
+/** Default closed-job purge batch (the hourly caller passes its own tunable limit). */
+export const PURGE_CLOSED_DEFAULT_LIMIT = 5000;
+/** Jobs per D1 batch inside one purge call (its deletes and queue enqueue are one transaction). */
+const PURGE_BATCH_JOBS = 1000;
+export interface PurgeClosedPage {
+  jobs: number;
+  bytes: number;
+  sampleKeys: string[];
+}
+
+/**
+ * Delete one batch of jobs closed for over `days` (index-driven by `jobs_closed_idx`) in D1
+ * batches of at most 1,000 jobs (each batch atomically deletes its page and enqueues the page's
+ * distinct unreferenced description hashes into `blob_gc`). Hashes another job still references
+ * are skipped after one indexed `jobs_jd_hash_idx` lookup per hash chunk via `json_each`. No R2
+ * work happens here; blob GC deletes unreferenced descriptions later. Reports actually deleted
+ * rows/bytes (from batch `changes`, not the selected page). `dryRun` only selects and reports.
+ */
+export async function purgeClosedPage(
   db: Db,
-  blobs: BlobStore,
-  days = 30,
-  now = nowSeconds(),
-  limit = 1000,
-): Promise<number> {
-  const stale = await db
-    .select({ id: jobs.id, jdHash: jobs.jdHash })
-    .from(jobs)
-    .where(sql`${jobs.closedAt} IS NOT NULL AND ${jobs.closedAt} < ${now - days * 86400}`)
-    .limit(limit);
-  for (const ids of chunks(
-    stale.map((j) => j.id),
-    CHUNK,
-  )) {
-    await db.delete(jobs).where(sql`${jobs.id} IN ${jsonIds(ids)}`);
+  {
+    days = 30,
+    now = nowSeconds(),
+    limit = PURGE_CLOSED_DEFAULT_LIMIT,
+    dryRun = false,
+  }: { days?: number; now?: number; limit?: number; dryRun?: boolean } = {},
+): Promise<PurgeClosedPage> {
+  const cutoff = now - days * 86400;
+  if (dryRun) {
+    const stale = await db
+      .select({ id: jobs.id, jdHash: jobs.jdHash, jdBytes: jobs.jdBytes })
+      .from(jobs)
+      .where(and(isNotNull(jobs.closedAt), lt(jobs.closedAt, cutoff)))
+      .limit(limit);
+    return {
+      jobs: stale.length,
+      bytes: stale.reduce((sum, j) => sum + j.jdBytes, 0),
+      sampleKeys: stale.slice(0, 20).map((j) => jdKey(j.jdHash)),
+    };
   }
-  // One lookup per HASH_CHUNK hashes (jobs_jd_hash_idx), not one per hash.
-  for (const part of chunks([...new Set(stale.map((j) => j.jdHash))], HASH_CHUNK)) {
-    const used = new Set(
-      (
-        await db
-          .selectDistinct({ hash: jobs.jdHash })
-          .from(jobs)
-          .where(sql`${jobs.jdHash} IN ${jsonIds(part)}`)
-      ).map((r) => r.hash),
-    );
-    for (const hash of part) {
-      if (used.has(hash)) continue;
-      // An `applyJobs` may have checked this blob and be about to write a row that references it. Keep the
-      // bytes, delete, and look again: a reference that appeared meanwhile gets the blob put back.
-      const bytes = await blobs.get(jdKey(hash));
-      if (!bytes) continue;
-      await blobs.delete(jdKey(hash));
-      const [again] = await db
-        .select({ id: jobs.id })
+  const result: PurgeClosedPage = { jobs: 0, bytes: 0, sampleKeys: [] };
+  let attempted = 0;
+  while (attempted < limit) {
+    const stale = await db
+      .select({ id: jobs.id, jdHash: jobs.jdHash, jdBytes: jobs.jdBytes })
+      .from(jobs)
+      .where(and(isNotNull(jobs.closedAt), lt(jobs.closedAt, cutoff)))
+      .limit(Math.min(PURGE_BATCH_JOBS, limit - attempted));
+    if (stale.length === 0) break;
+    attempted += stale.length;
+    const ids = stale.map((j) => j.id);
+    const hashes = [...new Set(stale.map((j) => j.jdHash))];
+    const referenced = new Set<string>();
+    for (const part of chunks(hashes, RETIRE_HASH_CHUNK)) {
+      const rows = await db
+        .selectDistinct({ hash: jobs.jdHash })
         .from(jobs)
-        .where(eq(jobs.jdHash, hash))
-        .limit(1);
-      if (again) await blobs.put(jdKey(hash), bytes);
+        .where(
+          and(sql`${jobs.jdHash} IN ${jsonIds(part)}`, sql`${jobs.id} NOT IN ${jsonIds(ids)}`),
+        );
+      for (const row of rows) referenced.add(row.hash);
+    }
+    const orphanHashes = hashes.filter((h) => !referenced.has(h));
+    const statements: BatchItem<"sqlite">[] = [
+      // Guard the delete against a concurrent reopen: a row that reopened is kept.
+      db
+        .delete(jobs)
+        .where(
+          and(
+            sql`${jobs.id} IN ${jsonIds(ids)}`,
+            isNotNull(jobs.closedAt),
+            lt(jobs.closedAt, cutoff),
+          ),
+        ),
+      ...enqueueBlobGcStatements(db, orphanHashes, now),
+    ];
+    const results = (await batch(db, statements)) as unknown[];
+    const deleted = changedRows(results[0]);
+    const selectedBytes = stale.reduce((sum, j) => sum + j.jdBytes, 0);
+    let deletedBytes = selectedBytes;
+    let kept = new Set<number>();
+    if (deleted !== stale.length) {
+      const survivors = await db
+        .select({ id: jobs.id, jdBytes: jobs.jdBytes })
+        .from(jobs)
+        .where(sql`${jobs.id} IN ${jsonIds(ids)}`);
+      kept = new Set(survivors.map((row) => row.id));
+      const survivorBytes = survivors.reduce((sum, row) => sum + row.jdBytes, 0);
+      deletedBytes = Math.max(0, selectedBytes - survivorBytes);
+    }
+    result.jobs += deleted;
+    result.bytes += deletedBytes;
+    for (const j of stale) {
+      if (result.sampleKeys.length >= 20) break;
+      if (!kept.has(j.id)) result.sampleKeys.push(jdKey(j.jdHash));
     }
   }
-  return stale.length;
+  return result;
+}
+
+/** Delete jobs closed for over `days` and return how many rows were actually deleted. */
+export async function purgeClosed(
+  db: Db,
+  days = 30,
+  now = nowSeconds(),
+  limit = PURGE_CLOSED_DEFAULT_LIMIT,
+): Promise<number> {
+  return (await purgeClosedPage(db, { days, now, limit })).jobs;
 }
 
 /** Record intent before uploading so an interrupted upload remains discoverable by cleanup. */
@@ -793,7 +868,8 @@ export async function pruneRuns(
 ): Promise<{ packs: number; runs: number }> {
   const obsolete = await obsoleteRuns(db, now);
   for (const page of chunks(obsolete, CHUNK)) {
-    for (const row of page) await blobs.delete(row.rawKey!);
+    // R2 deletes are free; one batched call keeps the Worker subrequest count low (obsoleteRuns caps at 1,000).
+    for (const part of chunks(page, 1000)) await blobs.deleteMany(part.map((row) => row.rawKey!));
     await db
       .update(runs)
       .set({ rawKey: null })
@@ -851,26 +927,250 @@ export function obsoleteRunQueries(db: Db, now: number) {
       ),
     )
     .limit(1000);
-  return [aged, superseded] as const;
+  // Retired boards (no `sources` row) keep no packs: after 30 days all their packs and runs are
+  // obsolete like any other expired history. Existing boards still keep their two newest packs.
+  const retired = db
+    .select({ id: runs.id, rawKey: runs.rawKey })
+    .from(runs)
+    .where(
+      and(
+        isNotNull(runs.rawKey),
+        sql`${runs.rawUploaded} = 1 AND ${runs.status} != 'running'`,
+        lt(runs.startedAt, now - RUN_RETENTION_SECONDS),
+        sql`${runs.sourceId} NOT IN (SELECT id FROM ${sources})`,
+      ),
+    )
+    .limit(1000);
+  return [aged, superseded, retired] as const;
 }
 
 /** Packs to delete, at most 1,000 (see `obsoleteRunQueries`). */
 export async function obsoleteRuns(db: Db, now: number) {
-  const [aged, superseded] = await Promise.all(obsoleteRunQueries(db, now));
-  const byId = new Map([...aged, ...superseded].map((row) => [row.id, row]));
+  const [aged, superseded, retired] = await Promise.all(obsoleteRunQueries(db, now));
+  const byId = new Map([...aged, ...superseded, ...retired].map((row) => [row.id, row]));
   return [...byId.values()].slice(0, 1000);
 }
 
+const RETIRE_PAGE_JOBS = 1000;
+
+export interface RetirePageResult extends RetireResult {
+  /** Present for paged retirement: false when more pages remain, true on the final page. */
+  done?: boolean;
+  /** Remaining jobs across the requested sources after a page. */
+  remaining?: number;
+}
+
+/** Every own raw-pack key of the requested sources (deduplicated). */
+async function retireRawKeys(db: Db, sourceIds: string[]): Promise<string[]> {
+  const rows = await db
+    .select({ id: runs.id, sourceId: runs.sourceId, rawKey: runs.rawKey })
+    .from(runs)
+    .where(sql`${runs.sourceId} IN ${jsonIds(sourceIds)}`);
+  return [
+    ...new Set(
+      rows.flatMap((r) =>
+        r.rawKey !== null && r.rawKey === rawKey(r.sourceId, r.id) ? [r.rawKey] : [],
+      ),
+    ),
+  ];
+}
+
+/** Dry-run totals over every remaining job/hash of the requested sources, paged by source. */
+async function retireTotals(db: Db, sourceIds: string[]) {
+  let jobCount = 0;
+  const hashes = new Set<string>();
+  for (const sourceId of sourceIds) {
+    let lastPosting = "";
+    for (;;) {
+      const rows = await db
+        .select({ postingId: jobs.postingId, jdHash: jobs.jdHash })
+        .from(jobs)
+        .where(and(eq(jobs.sourceId, sourceId), sql`${jobs.postingId} > ${lastPosting}`))
+        .orderBy(jobs.postingId)
+        .limit(RETIRE_PAGE_JOBS);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        jobCount++;
+        hashes.add(row.jdHash);
+      }
+      lastPosting = rows.at(-1)!.postingId;
+      if (rows.length < RETIRE_PAGE_JOBS) break;
+    }
+  }
+  const referenced = new Set<string>();
+  for (const part of chunks([...hashes], RETIRE_HASH_CHUNK)) {
+    const rows = await db
+      .selectDistinct({ hash: jobs.jdHash })
+      .from(jobs)
+      .where(
+        and(
+          sql`${jobs.jdHash} IN ${jsonIds(part)}`,
+          sql`${jobs.sourceId} NOT IN ${jsonIds(sourceIds)}`,
+        ),
+      );
+    for (const row of rows) referenced.add(row.hash);
+  }
+  return {
+    jobs: jobCount,
+    rawKeys: await retireRawKeys(db, sourceIds),
+    orphanJdHashes: [...hashes].filter((h) => !referenced.has(h)),
+  };
+}
+
+/** One bounded page (≤1,000 jobs) of a retirement that is over the legacy cap. */
+async function retirePage(
+  db: Db,
+  blobs: BlobStore | undefined,
+  sourceIds: string[],
+  now: number,
+): Promise<RetirePageResult> {
+  const rows = await db
+    .select({ id: jobs.id, jdHash: jobs.jdHash, key: jobs.dedupeKey })
+    .from(jobs)
+    .where(sql`${jobs.sourceId} IN ${jsonIds(sourceIds)}`)
+    .orderBy(jobs.sourceId, jobs.postingId)
+    .limit(RETIRE_PAGE_JOBS + 1);
+  const page = rows.slice(0, RETIRE_PAGE_JOBS);
+  const hasMore = rows.length > RETIRE_PAGE_JOBS;
+  const pageIds = page.map((j) => j.id);
+  let deleteIds = pageIds;
+  let hashes = [...new Set(page.map((j) => j.jdHash))];
+  let keys = [...new Set(page.flatMap((j) => (j.key === null ? [] : [j.key])))];
+  if (!hasMore) {
+    // Final page: delete by source_id, so take every remaining row's id, hash and key.
+    const remaining = await db
+      .select({ id: jobs.id, jdHash: jobs.jdHash, key: jobs.dedupeKey })
+      .from(jobs)
+      .where(sql`${jobs.sourceId} IN ${jsonIds(sourceIds)}`);
+    deleteIds = remaining.map((j) => j.id);
+    hashes = [...new Set(remaining.map((j) => j.jdHash))];
+    keys = [...new Set(remaining.flatMap((j) => (j.key === null ? [] : [j.key])))];
+  }
+  const referenced = new Set<string>();
+  for (const part of chunks(hashes, RETIRE_HASH_CHUNK)) {
+    const kept = await db
+      .selectDistinct({ hash: jobs.jdHash })
+      .from(jobs)
+      .where(
+        and(
+          sql`${jobs.jdHash} IN ${jsonIds(part)}`,
+          sql`${jobs.sourceId} NOT IN ${jsonIds(sourceIds)}`,
+        ),
+      );
+    for (const row of kept) referenced.add(row.hash);
+  }
+  const orphanJdHashes = hashes.filter((h) => !referenced.has(h));
+  let removedRawKeys: string[] = [];
+  const statements: BatchItem<"sqlite">[] = [];
+  let deleteIndex = -1;
+  if (hasMore) {
+    // Unlink before deleting canonicals so a failed regroup can never hide surviving listings.
+    if (pageIds.length > 0)
+      statements.push(
+        db
+          .update(jobs)
+          .set({ dupOf: null, updatedAt: now })
+          .where(
+            and(
+              isNotNull(jobs.dupOf),
+              sql`${jobs.dupOf} IN ${jsonIds(pageIds)}`,
+              sql`${jobs.sourceId} NOT IN ${jsonIds(sourceIds)}`,
+            ),
+          ),
+      );
+    deleteIndex = statements.length;
+    statements.push(db.delete(jobs).where(sql`${jobs.id} IN ${jsonIds(pageIds)}`));
+    if (orphanJdHashes.length > 0)
+      statements.push(...enqueueBlobGcStatements(db, orphanJdHashes, now));
+    // Mid-retirement: explicit status keeps the schedule/collector away while pages remain.
+    statements.push(
+      db
+        .update(sources)
+        .set({ status: "retiring" })
+        .where(sql`${sources.id} IN ${jsonIds(sourceIds)}`),
+    );
+  } else {
+    removedRawKeys = await retireRawKeys(db, sourceIds);
+    if (deleteIds.length > 0)
+      statements.push(
+        db
+          .update(jobs)
+          .set({ dupOf: null, updatedAt: now })
+          .where(
+            and(
+              isNotNull(jobs.dupOf),
+              sql`${jobs.dupOf} IN ${jsonIds(deleteIds)}`,
+              sql`${jobs.sourceId} NOT IN ${jsonIds(sourceIds)}`,
+            ),
+          ),
+      );
+    deleteIndex = statements.length;
+    // Final page: delete every remaining job of the retiring sources by source_id (small-path shape).
+    statements.push(db.delete(jobs).where(sql`${jobs.sourceId} IN ${jsonIds(sourceIds)}`));
+    if (orphanJdHashes.length > 0)
+      statements.push(...enqueueBlobGcStatements(db, orphanJdHashes, now));
+    statements.push(
+      db.delete(runs).where(sql`${runs.sourceId} IN ${jsonIds(sourceIds)}`),
+      db.delete(sources).where(sql`${sources.id} IN ${jsonIds(sourceIds)}`),
+    );
+  }
+  const results = (await batch(db, statements)) as unknown[];
+  const deleted = deleteIndex >= 0 ? changedRows(results[deleteIndex], "retire delete") : 0;
+  if (keys.length > 0) await regroup(db, keys, now - STALE_HIDE_DAYS * 86400);
+  if (!hasMore && blobs && removedRawKeys.length > 0) {
+    // Raw packs are removed only after the D1 batch commits. If this R2 delete fails, the run
+    // rows are already gone, so the packs become unreferenced raw orphans that `sweepRawOrphans`
+    // deletes after 7 days; retirement itself is complete.
+    try {
+      for (const part of chunks(removedRawKeys, 1000)) await blobs.deleteMany(part);
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          job: "retire-raw-packs",
+          event: "delete-failed",
+          sources: sourceIds,
+          keys: removedRawKeys.length,
+          error: (error instanceof Error ? error.message : String(error)).slice(0, 300),
+        }),
+      );
+    }
+  }
+  let remaining = 0;
+  if (hasMore) {
+    const [row] = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(jobs)
+      .where(sql`${jobs.sourceId} IN ${jsonIds(sourceIds)}`);
+    remaining = Number(row?.count ?? 0);
+  }
+  return {
+    sources: sourceIds,
+    jobs: deleted,
+    rawKeys: removedRawKeys,
+    orphanJdHashes,
+    dryRun: false,
+    done: !hasMore,
+    remaining,
+  };
+}
+
 /**
- * Explicit operator retirement, after removing reviewed boards from sources/. Historical runs and
- * all R2 objects remain for audit. Returned orphan hashes are cleanup candidates, not deletion
- * permission: another board can acquire a reference after this call.
+ * Explicit operator retirement, after removing reviewed boards from sources/. Small sources keep
+ * historical runs and all R2 objects for audit (cleanup is retention's job, see `pruneRuns`).
+ * Sources over `RETIRE_MAX_ROWS` jobs or runs (or already marked `retiring`) retire through bounded
+ * pages of ≤1,000 jobs (`done:false, remaining`), with the source marked `retiring` while pages
+ * remain; the final page removes the source row, run history and raw packs. Re-calling continues/is
+ * idempotent; dryRun reports the full remaining totals without writing.
  */
 export async function retireSources(
   db: Db,
   requested: string[],
-  { dryRun = false, now = nowSeconds() }: { dryRun?: boolean; now?: number } = {},
-): Promise<RetireResult> {
+  {
+    dryRun = false,
+    now = nowSeconds(),
+    blobs,
+  }: { dryRun?: boolean; now?: number; blobs?: BlobStore } = {},
+): Promise<RetirePageResult> {
   const ids = [...new Set(requested)];
   if (ids.length > RETIRE_MAX_SOURCES)
     throw new IngestError(409, `Retire at most ${RETIRE_MAX_SOURCES} reviewed sources per request`);
@@ -882,7 +1182,7 @@ export async function retireSources(
   ): RetireResult => ({ sources: sourceIds, jobs: jobCount, rawKeys, orphanJdHashes, dryRun });
   if (ids.length === 0) return resultWith([], 0, [], []);
   const selected = await db
-    .select({ id: sources.id })
+    .select({ id: sources.id, status: sources.status })
     .from(sources)
     .where(sql`${sources.id} IN ${jsonIds(ids)}`);
   const sourceIds = selected.map((s) => s.id).sort();
@@ -898,23 +1198,40 @@ export async function retireSources(
       409,
       `Source ${running[0].sourceId} has a running run (${running[0].id})`,
     );
-  const history = await db
-    .select({ sourceId: runs.sourceId, id: runs.id, rawKey: runs.rawKey })
-    .from(runs)
-    .where(sql`${runs.sourceId} IN ${jsonIds(sourceIds)}`)
-    .orderBy(runs.startedAt, runs.id)
-    .limit(RETIRE_MAX_ROWS + 1);
-  const removed = await db
-    .select({ id: jobs.id, hash: jobs.jdHash, key: jobs.dedupeKey })
-    .from(jobs)
-    .where(sql`${jobs.sourceId} IN ${jsonIds(sourceIds)}`)
-    .orderBy(jobs.id)
-    .limit(RETIRE_MAX_ROWS + 1);
-  if (removed.length > RETIRE_MAX_ROWS || history.length > RETIRE_MAX_ROWS)
-    throw new IngestError(
-      409,
-      `Retirement exceeds ${RETIRE_MAX_ROWS} jobs or historical runs; use a smaller source batch`,
-    );
+  const midRetirement = selected.some((s) => s.status === "retiring");
+  let removed: { id: number; hash: string; key: string | null }[] = [];
+  let history: { sourceId: string; id: string; rawKey: string | null }[] = [];
+  let overCap = midRetirement;
+  if (!midRetirement) {
+    history = await db
+      .select({ sourceId: runs.sourceId, id: runs.id, rawKey: runs.rawKey })
+      .from(runs)
+      .where(sql`${runs.sourceId} IN ${jsonIds(sourceIds)}`)
+      .orderBy(runs.startedAt, runs.id)
+      .limit(RETIRE_MAX_ROWS + 1);
+    removed = await db
+      .select({ id: jobs.id, hash: jobs.jdHash, key: jobs.dedupeKey })
+      .from(jobs)
+      .where(sql`${jobs.sourceId} IN ${jsonIds(sourceIds)}`)
+      .orderBy(jobs.id)
+      .limit(RETIRE_MAX_ROWS + 1);
+    overCap = removed.length > RETIRE_MAX_ROWS || history.length > RETIRE_MAX_ROWS;
+  }
+  if (overCap) {
+    if (dryRun) {
+      const totals = await retireTotals(db, sourceIds);
+      return {
+        sources: sourceIds,
+        jobs: totals.jobs,
+        rawKeys: totals.rawKeys,
+        orphanJdHashes: totals.orphanJdHashes,
+        dryRun: true,
+        done: false,
+        remaining: totals.jobs,
+      };
+    }
+    return retirePage(db, blobs, sourceIds, now);
+  }
   const hashes = [...new Set(removed.map((j) => j.hash))];
   const referenced = new Set<string>();
   for (const part of chunks(hashes, RETIRE_HASH_CHUNK)) {
@@ -943,7 +1260,7 @@ export async function retireSources(
     hashes.filter((h) => !referenced.has(h)),
   );
   if (dryRun) return result;
-  await batch(db, [
+  const statements: BatchItem<"sqlite">[] = [
     // Unlink before deleting canonicals so a failed regroup can never hide surviving listings.
     db
       .update(jobs)
@@ -957,7 +1274,10 @@ export async function retireSources(
       ),
     db.delete(jobs).where(sql`${jobs.sourceId} IN ${jsonIds(sourceIds)}`),
     db.delete(sources).where(sql`${sources.id} IN ${jsonIds(sourceIds)}`),
-  ]);
+  ];
+  if (result.orphanJdHashes.length > 0)
+    statements.push(...enqueueBlobGcStatements(db, result.orphanJdHashes, now));
+  await batch(db, statements);
   // A surviving duplicate becomes the next canonical; the helper owns that choice and its cursor.
   const keys = [...new Set(removed.flatMap((j) => (j.key === null ? [] : [j.key])))];
   await regroup(db, keys, now - STALE_HIDE_DAYS * 86400);

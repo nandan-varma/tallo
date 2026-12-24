@@ -85,7 +85,8 @@ const readSources = (db: Db): Promise<SourceRow[]> =>
       listed: sources_.lastListedAt,
       ran: sources_.lastRunAt,
     })
-    .from(sources_);
+    .from(sources_)
+    .where(sql`${sources_.status} != 'retiring'`);
 
 const isFresh = (s: SourceRow, now: number) =>
   s.status === "active" && s.listed !== null && s.listed >= now - STALE_HIDE_DAYS * DAY;
@@ -119,7 +120,7 @@ async function liveStats(db: Db, sources: SourceRow[], now: number): Promise<Liv
     },
     health: {
       failing: active.filter((s) => s.failures > 0).length,
-      dead: sources.length - active.length,
+      dead: sources.filter((s) => s.status === "dead").length,
     },
   };
 }

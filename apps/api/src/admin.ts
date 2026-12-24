@@ -1,13 +1,21 @@
 import { zValidator } from "@hono/zod-validator";
 import { RETIRE_MAX_SOURCES, type SourceConfig } from "@tallo/contracts";
 import {
+  type BlobStore,
   collectStatus,
   type Db,
+  drainBlobGc,
+  maintenanceStatus,
+  PURGE_CLOSED_DEFAULT_LIMIT,
+  purgeClosedPage,
   reapStaleRuns,
   refreshSiteStats,
   registerSources,
   retireSources,
   reviveSources,
+  sweepJdOrphans,
+  sweepRawOrphans,
+  sweepScratch,
 } from "@tallo/db";
 import { platformFor } from "@tallo/platforms";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -37,6 +45,19 @@ const retireSchema = z.object({
   sources: z.array(z.string().min(3).max(200)).min(1).max(RETIRE_MAX_SOURCES),
   dryRun: z.boolean(),
 });
+const maintenancePurgeSchema = z.object({
+  dryRun: z.boolean(),
+  limit: z.number().int().min(1).max(5_000).optional(),
+});
+const maintenanceGcSchema = z.object({
+  dryRun: z.boolean(),
+  limit: z.number().int().min(1).max(3_000).optional(),
+});
+const maintenancePageSchema = z.object({
+  dryRun: z.boolean(),
+  limit: z.number().int().min(1).max(1_000).optional(),
+  cursor: z.string().max(4096).nullable().optional(),
+});
 
 /**
  * Board registration and staged collection. Writes need the ingest token. Configs are trusted:
@@ -44,10 +65,12 @@ const retireSchema = z.object({
  */
 export function adminRoutes({
   db,
+  blobs,
   write,
   collect,
 }: {
   db: Db;
+  blobs: BlobStore;
   write: MiddlewareHandler;
   collect?: CollectEnv;
 }) {
@@ -84,7 +107,7 @@ export function adminRoutes({
 
   routes.post("/v1/admin/sources/retire", write, zValidator("json", retireSchema), async (c) => {
     const { sources, dryRun } = c.req.valid("json");
-    return c.json(await retireSources(db, sources, { dryRun }));
+    return c.json(await retireSources(db, sources, { dryRun, blobs }));
   });
 
   /**
@@ -110,6 +133,115 @@ export function adminRoutes({
     const status = await collectStatus(db, Math.floor((collect?.now?.() ?? Date.now()) / 1000));
     return c.json({ enabled: collect?.enabled ?? false, ...status });
   });
+
+  /** Persisted hourly housekeeping summary and current maintenance backlogs. */
+  routes.get("/v1/admin/maintenance/status", write, async (c) =>
+    c.json(await maintenanceStatus(db)),
+  );
+
+  /** Operator catch-up for the closed-job purge; same code as the hourly step, caller-chosen limit. */
+  routes.post(
+    "/v1/admin/maintenance/purge",
+    write,
+    zValidator("json", maintenancePurgeSchema),
+    async (c) => {
+      const { dryRun, limit } = c.req.valid("json");
+      const result = await purgeClosedPage(db, {
+        dryRun,
+        limit: limit ?? PURGE_CLOSED_DEFAULT_LIMIT,
+      });
+      return c.json({
+        dryRun,
+        counts: { jobs: result.jobs },
+        bytes: result.bytes,
+        sampleKeys: result.sampleKeys,
+        nextCursor: null,
+      });
+    },
+  );
+
+  /** Drain one bounded page of `blob_gc` (hashes queued > 1 h ago). */
+  routes.post(
+    "/v1/admin/maintenance/blob-gc",
+    write,
+    zValidator("json", maintenanceGcSchema),
+    async (c) => {
+      const { dryRun, limit } = c.req.valid("json");
+      const result = await drainBlobGc(db, blobs, undefined, { limit: limit ?? 1000, dryRun });
+      return c.json({
+        dryRun,
+        counts: {
+          selected: result.selected,
+          deleted: result.deleted,
+          referenced: result.referenced,
+          restored: result.restored,
+          repaired: result.repaired,
+          missing: result.missing,
+        },
+        bytes: result.bytes,
+        sampleKeys: result.sampleKeys,
+        nextCursor: null,
+      });
+    },
+  );
+
+  /** One bounded page of `jd/` objects with no job reference; queues orphan hashes to `blob_gc`. */
+  routes.post(
+    "/v1/admin/maintenance/jd-orphans",
+    write,
+    zValidator("json", maintenancePageSchema),
+    async (c) => {
+      const { dryRun, limit, cursor } = c.req.valid("json");
+      return c.json(
+        await sweepJdOrphans(db, blobs, undefined, {
+          dryRun,
+          limit: limit ?? 1000,
+          cursor: cursor ?? null,
+        }),
+      );
+    },
+  );
+
+  /** One bounded page of `raw/` objects older than 7 days with no `runs.raw_key` reference. */
+  routes.post(
+    "/v1/admin/maintenance/raw-orphans",
+    write,
+    zValidator("json", maintenancePageSchema),
+    async (c) => {
+      const { dryRun, limit, cursor } = c.req.valid("json");
+      return c.json(
+        await sweepRawOrphans(db, blobs, undefined, {
+          dryRun,
+          limit: limit ?? 1000,
+          cursor: cursor ?? null,
+        }),
+      );
+    },
+  );
+
+  /** One bounded `work/` scratch page; `dryRun` reports without deleting. */
+  routes.post(
+    "/v1/admin/maintenance/scratch",
+    write,
+    zValidator("json", maintenancePageSchema),
+    async (c) => {
+      const { dryRun, limit, cursor } = c.req.valid("json");
+      const result = await sweepScratch(db, blobs, undefined, {
+        dryRun,
+        cursor: cursor ?? null,
+        pages: 1,
+        persist: false,
+        pageSize: limit,
+      });
+      return c.json({
+        dryRun,
+        counts: { seen: result.seen, eligible: result.eligible, deleted: result.deleted },
+        bytes: result.bytes,
+        sampleKeys: result.sampleKeys,
+        nextCursor: result.nextCursor,
+      });
+    },
+  );
 
   return routes;
 }
