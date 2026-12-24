@@ -6,6 +6,6 @@ export const qualcomm = eightfold({
   name: "Qualcomm",
   host: "careers.qualcomm.com",
   domain: "qualcomm.com",
-  // Qualcomm answers 429 "Please try again later" to the timestamp sort; its count still answers.
-  sort: "",
+  // Relevance order avoids timestamp ties; its search host also throttles above ~30 requests a minute.
+  sort: "relevance",
 });

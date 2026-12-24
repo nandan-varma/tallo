@@ -18,7 +18,7 @@ function errorText(error: unknown): string {
 /** What a finished board attempt means for the sweep. */
 export type Verdict =
   | { kind: "ok" }
-  | { kind: "retryable"; reason: string; retryAfterMs?: number; busy?: true }
+  | { kind: "retryable"; reason: string; retryAfterMs?: number; busy?: true; continuous?: true }
   | { kind: "refused"; host: string; retryAfterMs: number; reason: string }
   | { kind: "permanent"; reason: string };
 
@@ -88,8 +88,14 @@ export function classifyError(error: unknown): Verdict {
  * platform cannot read, is permanent; everything else that did not finish is worth another try.
  */
 export function classifyOutcome(outcome: Outcome): Verdict {
-  if (outcome.listingComplete && outcome.detailsComplete) return { kind: "ok" };
   if (outcome.notModified) return { kind: "ok" };
+  if (outcome.listingComplete && outcome.detailsComplete) {
+    // A complete listing with no postings that the platform does not vouch for is not proof the board is alive or
+    // empty (the server treats it as a failed run). Never report it done or close anything on it.
+    if (outcome.seenIds.length === 0 && !outcome.emptyIsAuthoritative)
+      return { kind: "permanent", reason: "empty listing (not authoritative)" };
+    return { kind: "ok" };
+  }
   if (outcome.boardNotFound) return { kind: "permanent", reason: "404 board gone" };
   const issues = outcome.issues;
   const breaker = issues.find((i) => {
@@ -131,6 +137,10 @@ export function classifyOutcome(outcome: Outcome): Verdict {
   if (gap) return { kind: "retryable", reason: gap.message.slice(0, 120) };
   const schema = issues.find((i) => i.code === "schema");
   if (schema) return permanent(schema);
+  // A progressing budget stop is a continuation, but never hides a breaker, Retry-After or listing issue,
+  // and a stop with no progress is just an ordinary incomplete attempt.
+  if (outcome.stoppedByBudget && outcome.progressed)
+    return { kind: "retryable", reason: "board time budget", continuous: true };
   return {
     kind: "retryable",
     reason: issues[0]?.message.slice(0, 120) ?? "incomplete run",

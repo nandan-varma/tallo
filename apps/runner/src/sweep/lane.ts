@@ -7,6 +7,7 @@ import {
   podKey,
 } from "@tallo/http";
 import { requestHosts } from "@tallo/platforms";
+import PQueue from "p-queue";
 import { z } from "zod";
 import type { LaneDef, LaneSettings } from "./settings.ts";
 
@@ -195,6 +196,8 @@ export class Lane {
   /** True when this sweep started from learned limits. */
   learned = false;
   private limiters = new Map<string, HostLimiter>();
+  /** Lane-wide request pacer, shared by every host of the lane (an IP-wide limit across pods). */
+  private pacer: PQueue | undefined;
   private hosts = new Map<string, HostState>();
   private groups = new Map<string, string>();
   private readonly multiHost: boolean;
@@ -212,16 +215,33 @@ export class Lane {
     this.baseGap = def.settings.gapMs;
     this.floors = def.floors;
     this.multiHost = def.multiHost === true;
+    if (def.maxRequestsPerSecond !== undefined)
+      this.pacer = new PQueue({
+        concurrency: 1_000,
+        intervalCap: 1,
+        interval: Math.max(1, Math.ceil(1000 / def.maxRequestsPerSecond)),
+      });
     this.pending = boards;
     this.due = boards.length;
   }
 
-  /** The host limiter for one platform: the lane's limits, tightened by the platform's own floor. */
+  /** The host limiter for one platform: the lane's limits, tightened by the platform's own floor and pacer. */
   limiterFor(platform: string): HostLimiter {
     let limiter = this.limiters.get(platform);
     if (!limiter) {
-      limiter = createHostLimiter({ ...this.limitsFor(platform), hostKey: podKey });
-      for (const [host, h] of this.hosts) if (h.gap > 0) limiter.setHostInterval?.(host, h.gap);
+      const inner = createHostLimiter({ ...this.limitsFor(platform), hostKey: podKey });
+      for (const [host, h] of this.hosts) if (h.gap > 0) inner.setHostInterval?.(host, h.gap);
+      const pace = this.pacer;
+      limiter = pace
+        ? {
+            run: <T>(host: string, task: () => Promise<T>) =>
+              pace.add(() => inner.run(host, task)) as Promise<T>,
+            setLimits: (limits) => inner.setLimits(limits),
+            ...(inner.setHostInterval
+              ? { setHostInterval: (host, ms) => inner.setHostInterval?.(host, ms) }
+              : {}),
+          }
+        : inner;
       this.limiters.set(platform, limiter);
     }
     return limiter;
@@ -469,9 +489,13 @@ export class Lane {
   applyLearned(l: LearnedLane, now: number): void {
     const s = this.settings;
     s.perHost = Math.max(1, Math.min(l.perHost, s.perHostCeiling));
-    // Either direction: a slower gap is the punishment that held, a faster one is a probe that paid off.
-    s.gapMs = this.clampGap(l.gapMs);
-    if (l.badGap) this.badGap = Math.min(this.gapCap(), l.badGap);
+    // Cap the restored gap to the configured start or twice it: one bad 429 storm (30 s per request on a pod,
+    // 64 s on a single host) lasted days in learned.json and starved the lane. A faster learned gap (probed
+    // below the configured start) is kept; a poisoned bad-gap margin above the cap is forgotten.
+    const cap = this.baseGap > 0 ? Math.max(this.gapFloor(), this.baseGap * 2) : this.gapCap();
+    s.gapMs = Math.min(this.clampGap(l.gapMs), cap);
+    const bad = l.badGap ?? 0;
+    this.badGap = bad > cap ? 0 : Math.min(this.gapCap(), bad);
     if (l.perHostBad) {
       this.perHostBad = l.perHostBad;
       this.perHostBadAt = l.last429At ?? l.at;

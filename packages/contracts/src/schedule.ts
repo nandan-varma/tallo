@@ -29,6 +29,11 @@ export const SCHEDULE = {
    * schedule set by the run that holds the board is kept.
    */
   busyRetry: 15 * 60,
+  /**
+   * A progressing budget partial only counts as progress while the board's last complete run (or, if it has never
+   * completed, its first run) is within this window; after that it is an ordinary failed partial.
+   */
+  continueWindow: 7 * DAY,
   /** Claim window for a board handed to a collector. A dead collector frees the board after this. */
   leaseSeconds: 30 * 60,
 } as const;

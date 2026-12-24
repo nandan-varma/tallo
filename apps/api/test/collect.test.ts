@@ -312,6 +312,27 @@ describe("handleCollect", () => {
     expect(await dueOf(db, stripe.id)).toBeGreaterThan(T);
   });
 
+  it("does not log a complete run when finalize reports the run was already reaped", async () => {
+    const { env, db, logs } = harness();
+    await registerSources(db, [stripe], new Set());
+    await handleCollect({ kind: "start", sourceId: stripe.id, runId: "run-first-0001" }, env);
+    const base = env.fetch!;
+    let marked = false;
+    env.fetch = async (input, init) => {
+      if (!marked) {
+        marked = true;
+        await db
+          .update(schema.runs)
+          .set({ status: "partial" })
+          .where(eq(schema.runs.id, "run-reaped-0001"));
+      }
+      return base(input, init);
+    };
+    await handleCollect({ kind: "start", sourceId: stripe.id, runId: "run-reaped-0001" }, env);
+    expect(marked).toBe(true);
+    expect(logs.at(-1)).toMatchObject({ outcome: "partial" });
+  });
+
   it("a board that no longer exists is skipped", async () => {
     const { env, logs } = harness();
     await handleCollect(
@@ -365,6 +386,44 @@ describe("handleCollect", () => {
     await handleCollect({ kind: "start", sourceId: stripe.id, runId: "run-cloud-0004" }, env);
     expect(logs).toEqual([expect.objectContaining({ outcome: "partial" })]);
     expect(await dueOf(db, stripe.id)).toBe(T + 3600);
+  });
+
+  it("a breaker refusal during details finalizes partial at once instead of enqueueing another slice", async () => {
+    const board: SourceConfig = {
+      id: "smartrecruiters:big",
+      platform: "smartrecruiters",
+      key: "big",
+      company: "Big",
+      params: {},
+    };
+    const jobs = Array.from({ length: 12 }, (_, i) => ({ id: `posting-${i}`, name: `Job ${i}` }));
+    const { env, db, logs, messages } = harness({
+      fetch: async (input) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.pathname.endsWith("/postings"))
+          return new Response(JSON.stringify({ content: jobs, totalFound: jobs.length }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        return new Response("forbidden", { status: 403 });
+      },
+    });
+    await registerSources(db, [board], new Set());
+    await handleCollect({ kind: "start", sourceId: board.id, runId: "run-refused-01" }, env);
+    expect(messages).toHaveLength(0);
+    expect(logs).toEqual([
+      expect.objectContaining({
+        outcome: "partial",
+        listed: 0,
+        changed: 12,
+        detailsComplete: false,
+      }),
+    ]);
+    const [run] = await db.select().from(schema.runs);
+    expect(run?.status).toBe("partial");
+    const [row] = await db.select().from(schema.sources).where(eq(schema.sources.id, board.id));
+    expect(row).toMatchObject({ lastStatus: "partial", failureCount: 1 });
+    expect(row?.lastCompleteRunAt).toBeNull();
   });
 
   it.each([403, 422])(

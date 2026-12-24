@@ -101,17 +101,20 @@ pnpm --filter @tallo/runner tallo verify greenhouse:stripe      # dry run: field
 pnpm --filter @tallo/runner tallo abandon walmart:walmart       # release a stopped run's board now, not in 2 h
 ```
 
-`sync` skips boards completed within `--stale-hours`, so a rerun is cheap and a stopped sweep resumes where it left off.
+`tallo verify` (and `discover`) pace every host at the sweep's fixed lane/platform limits, never faster than the
+host policy (1 request/s for most Eightfold hosts, 2.5 s for Qualcomm), so a dry run cannot exceed production pacing. `sync` skips boards
+completed within `--stale-hours`, so a rerun is cheap and a stopped sweep resumes where it left off.
 Boards tagged `"egress": "local"` (Amazon, Apple, Google, Meta, Netflix, four Workday tenants) are slow, single-host
 platforms; they are only ever collected from the Mac.
 
 **Full sweep: `tallo sweep`.** One process, one lane per platform group (greenhouse, lever, ashby, smartrecruiters,
-workday, oracle-icims, small-ats, walmart, microsoft, apple, meta, big-sites), up to 80 boards in flight in total, the Mac
+workday, oracle-icims, small-ats, walmart, microsoft, starbucks, apple, meta, big-sites, employer-sites), up to 80 boards in flight in total, the Mac
 kept awake (`caffeinate`). A freed slot goes to the least-served lane (fewest boards running for its concurrency). For a
 single-host lane, `concurrency` is not what a source sees — `perHost` is, shared by the whole lane — it is how much
 ingest the lane may overlap: a board costs ~7 API round trips, so a catalog lane is limited by round trips, not by the
-source (Greenhouse 24, Lever and Ashby 16, SmartRecruiters 12, small ATS 20). Workday holds 3 boards: it throttles the IP
-across its pods, and 14 at once drew hundreds of 429s (D22); Oracle runs 8. A multi-host lane's gap is every pod's floor,
+source (Greenhouse 24, Lever and Ashby 16, SmartRecruiters 12, small ATS 20). Microsoft, Starbucks and the Morgan Stanley/Ericsson floors run sequential at a fixed 1 request a second with no probing below; Qualcomm runs at a fixed 2.5 s (its search 429s aggressively even at that spacing on 2026-12-24). A board run has a 90 min wall-time budget (`BOARD_BUDGET_MS`, inside the 2 h run lease) and closes partial when it expires; the sweep retries a budget stop at once without spending an attempt, so Starbucks' first sync (~2,124 search pages plus ~21,200 details, ~6.5 h of work, each later run re-listing ~35 min) finishes in about 7 runs (Qualcomm's first sync takes about 2 runs). With an old API that does not return `FinalizeResult.progressed`, the server does not accept progressing budget partials, so every budget partial counts as a failure and backs off. Workday runs up to 8 boards on distinct
+pods under a lane-wide cap of 8 requests a second: it throttles the IP across its pods, so more pods at a steady rate
+replace fewer boards on the busiest pods (D22); Oracle runs 8. A multi-host lane's gap is every pod's floor,
 so it never goes above a pod's own 30 s cap. Each lane has its own queue, host limiter and settings (concurrency, ceiling, perHost, gapMs,
 paused, enabled), so a rate-limited host slows only its lane. The work list is computed once at start with the staleness
 horizon fixed then (`--stale-hours`, default 20, and `--heavy-stale-hours` for the heavy lanes, default 48): never-synced

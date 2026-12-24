@@ -553,6 +553,29 @@ export function createHttp(options: HttpOptions): Http {
         // Set when a failed response arrives; the next retry hook measures the sleep since then.
         let failedAt = 0;
         const key = podKey(url.hostname);
+        // Fail fast before waiting in the host queue (a long gap or a detail backlog): a held breaker must not
+        // make thousands of queued requests each wait out the interval only to be refused at the slot.
+        const gate = breaker.state(key);
+        if (gate.openMs > 0)
+          throw new HttpError(
+            "blocked",
+            `${key} is refusing requests (403/429); not asking again for ${Math.ceil(gate.openMs / 1000)} s`,
+            url.href,
+            0,
+            gate.openMs,
+            key,
+            true,
+          );
+        if (gate.probing)
+          throw new HttpError(
+            "blocked",
+            `${key} is being probed after a cooldown`,
+            url.href,
+            0,
+            5_000,
+            key,
+            true,
+          );
         const response = await limiter.run(url.hostname, async () => {
           // Checked at the start of the slot, so requests that queued before the breaker opened fail fast too,
           // and a refused request does not count as a request made.
@@ -703,7 +726,9 @@ export function failureOf(error: unknown): {
   host?: string;
   breaker?: true;
 } {
-  const status = error instanceof HttpError ? error.status : isHTTPErrorStatus(error);
+  const rawStatus = error instanceof HttpError ? error.status : isHTTPErrorStatus(error);
+  const status =
+    rawStatus !== undefined && rawStatus >= 100 && rawStatus <= 599 ? rawStatus : undefined;
   const headers = (error as { response?: { headers?: Headers } } | null)?.response?.headers;
   const retryAfterMs =
     error instanceof HttpError
@@ -724,7 +749,7 @@ export function failureOf(error: unknown): {
       status === 409 ||
       status === 429 ||
       (status !== undefined && status >= 500),
-    ...(status ? { status } : {}),
+    ...(status !== undefined ? { status } : {}),
     ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
     ...(host ? { host } : {}),
     ...(breaker ? { breaker } : {}),

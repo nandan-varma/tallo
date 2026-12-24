@@ -267,3 +267,37 @@ struct RefreshPolicyTests {
     #expect(plan.lanes["workday"]?.heavy == true)
   }
 }
+
+struct FreshnessPercentileTests {
+  @Test func p90IsUsedForFreshnessSoAFewFailingBoardsDoNotMakeItRed() throws {
+    let old = "2026-11-01T00:00:00.000Z"
+    let fresh = "2026-11-29T00:00:00.000Z"
+    let json = #"{"updatedAt":"2026-11-29T00:00:00.000Z","total":10,"oldestCompletedAt":"\#(old)","p90CompletedAt":"\#(fresh)","medianCompletedAt":"\#(fresh)","failing":1,"buckets":{"lt1d":9,"d14plus":1},"lanes":{"greenhouse":{"total":10,"oldestCompletedAt":"\#(old)","p90CompletedAt":"\#(fresh)","failing":1,"buckets":{"lt1d":9,"d14plus":1}}}}"#
+    let f = try Freshness.decode(Data(json.utf8))
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let now = formatter.date(from: fresh)!
+    #expect(f.failing == 1)
+    #expect(f.p90Age(now: now) == 0)
+    #expect((f.oldestAge(now: now) ?? 0) > 20 * 86_400)
+    #expect(!f.isOverdue(now: now))
+    #expect(f.lanes["greenhouse"]?.failing == 1)
+    #expect(f.lanes["greenhouse"]?.p90Age(now: now) == 0)
+  }
+
+  @Test func olderFilesWithoutP90FallBackToTheOldestAge() throws {
+    let f = try Freshness.decode(fixture("freshness"))
+    #expect(f.p90Age(now: f.oldestCompletedAt!) == f.oldestAge(now: f.oldestCompletedAt!))
+    #expect(f.lanes["greenhouse"]?.p90Age(now: f.oldestCompletedAt!) == f.oldestAge(now: f.oldestCompletedAt!))
+  }
+
+  @Test func explicitNullP90MeansNotYetNinetyPercentInsteadOfFallingBack() throws {
+    let old = "2026-11-01T00:00:00.000Z"
+    let json = #"{"updatedAt":"2026-11-29T00:00:00.000Z","total":10,"oldestCompletedAt":"\#(old)","p90CompletedAt":null,"failing":3,"buckets":{"never":3,"d14plus":7},"lanes":{"greenhouse":{"total":10,"oldestCompletedAt":"\#(old)","p90CompletedAt":null,"failing":3,"buckets":{"never":3,"d14plus":7}}}}"#
+    let f = try Freshness.decode(Data(json.utf8))
+    #expect(f.p90Age() == nil)
+    #expect(f.oldestAge() != nil)
+    #expect(f.lanes["greenhouse"]?.p90Age() == nil)
+    #expect(f.lanes["greenhouse"]?.oldestAge() != nil)
+  }
+}

@@ -8,7 +8,7 @@ import { createApi } from "../src/api.ts";
 import { dueSources } from "../src/due.ts";
 import { createCpuPool } from "../src/pool.ts";
 import { syncSource } from "../src/sync.ts";
-import { verifySource } from "../src/verify.ts";
+import { paceFor, verifySource } from "../src/verify.ts";
 
 const fx = (name: string) =>
   readFileSync(
@@ -195,6 +195,52 @@ describe("verifySource full listing", () => {
     const report = await verifySource(source, 1, counted, undefined, true);
     expect(report).toMatchObject({ listed: 2, sampled: 1, complete: true });
     expect(requests).toBe(1);
+  });
+});
+
+describe("verifySource pacing", () => {
+  it("uses the sweep lane floor and host policy, never a faster pace", () => {
+    for (const id of ["microsoft", "starbucks", "morganstanley", "ericsson"])
+      expect(paceFor(id)).toEqual({ concurrency: 1, gapMs: 1000 });
+    expect(paceFor("qualcomm")).toEqual({ concurrency: 1, gapMs: 2500 });
+    expect(paceFor("netflix")).toEqual({ concurrency: 1, gapMs: 3000 });
+    expect(paceFor("greenhouse")).toEqual({ concurrency: 4, gapMs: 0 });
+  });
+
+  it("paces listing pages and details at the platform production rate by default", async () => {
+    const times: number[] = [];
+    const detail = fx("microsoft-detail");
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      times.push(Date.now());
+      if (url.pathname.endsWith("/search")) {
+        const start = Number(url.searchParams.get("start"));
+        const n = start === 0 ? 10 : 1;
+        const positions = Array.from({ length: n }, (_, i) => ({
+          id: String(1000 + start + i),
+          name: "Job",
+        }));
+        return new Response(JSON.stringify({ status: 200, data: { count: 11, positions } }));
+      }
+      return new Response(detail);
+    };
+    const report = await verifySource(
+      {
+        id: "microsoft:microsoft.com",
+        platform: "microsoft",
+        key: "microsoft.com",
+        company: "Microsoft",
+        params: {},
+      },
+      1,
+      fetchImpl,
+      undefined,
+      true,
+    );
+    expect(report).toMatchObject({ listed: 11, complete: true, sampled: 1 });
+    expect(times).toHaveLength(3);
+    expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(950);
+    expect(times[2]! - times[1]!).toBeGreaterThanOrEqual(950);
   });
 });
 

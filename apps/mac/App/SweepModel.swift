@@ -572,10 +572,10 @@ final class SweepModel {
     }
     guard settings.notifications.stale, !UserDefaults.standard.bool(forKey: key) else { return }
     UserDefaults.standard.set(true, forKey: key)
-    let days = Int((freshness.oldestAge() ?? 0) / 86_400)
+    let days = Int((freshness.p90Age() ?? 0) / 86_400)
     notifier.post(
       .problem, title: "The catalogue is getting old",
-      body: "A board was last completed \(days) days ago. Tallo hides a board's postings after 14 days.")
+      body: "90% of boards were last completed over \(days) days ago. Tallo hides a board's postings after 14 days.")
   }
 
   /// A pause or resume made outside the app (`tallo sweep pause`, a sweep that was already paused when the app opened)

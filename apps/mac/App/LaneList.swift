@@ -104,9 +104,11 @@ private struct LaneTileData {
     guard let lane else { return false }
     return lane.showsProgress(isAlive: isAlive, enabled: enabled, paused: paused)
   }
-  var oldestAge: TimeInterval? {
-    fresh?.oldestCompletedAt.map { max(0, now.timeIntervalSince($0)) }
+  /// The lane's 90th-percentile age: 90% of its boards completed at or after this instant.
+  var freshAge: TimeInterval? {
+    fresh?.p90Age(now: now)
   }
+  var failing: Int { fresh?.failing ?? 0 }
 }
 
 private struct LaneTile: View {
@@ -122,7 +124,7 @@ private struct LaneTile: View {
             .lineLimit(1)
             .layoutPriority(1)
           Spacer(minLength: 0)
-          LaneBadges(lane: data.lane, enabled: data.enabled, paused: data.paused)
+          LaneBadges(lane: data.lane, enabled: data.enabled, paused: data.paused, failing: data.failing)
         }
         HStack(spacing: 6) {
           ring
@@ -164,7 +166,7 @@ private struct LaneTile: View {
     if data.showsProgress, let lane = data.lane {
       return "\(lane.done.formatted()) / \(lane.due.formatted())"
     }
-    return data.oldestAge.map(Format.shortAge) ?? "—"
+    return data.freshAge.map(Format.shortAge) ?? "—"
   }
 
   private var caption: String {
@@ -173,11 +175,13 @@ private struct LaneTile: View {
       if !data.isEstimating, let eta = lane.etaMin { return "\(Format.eta(minutes: eta)) left" }
       return "\(lane.remaining.formatted()) left"
     }
-    return data.fresh == nil ? "No data" : "oldest"
+    if data.fresh == nil { return "No data" }
+    if data.freshAge == nil && data.fresh?.p90IsRecorded == true { return "not yet 90%" }
+    return "90% within"
   }
 
   private var primaryTint: Color {
-    if !data.showsProgress, let age = data.oldestAge {
+    if !data.showsProgress, let age = data.freshAge {
       if age >= 14 * 86_400 { return .red }
       if age >= Freshness.warnAfter { return .orange }
     }
@@ -197,12 +201,18 @@ private struct LaneTile: View {
         parts.append("\(lane.remaining) boards left.")
       }
     } else if let fresh = data.fresh {
-      if let age = data.oldestAge {
-        parts.append("Oldest board completed \(Format.age(age)) ago.")
+      if let age = data.freshAge {
+        parts.append("90% of boards completed within \(Format.age(age)).")
+      } else if fresh.p90IsRecorded {
+        parts.append("Fewer than 90% of boards completed.")
       } else {
         parts.append("No board completed yet.")
       }
+      if let oldest = fresh.oldestCompletedAt {
+        parts.append("Oldest board completed \(Format.age(max(0, data.now.timeIntervalSince(oldest)))) ago.")
+      }
       parts.append("\(fresh.total) boards.")
+      if fresh.failing > 0 { parts.append("\(fresh.failing) failed or never completed.") }
     }
     if let lane = data.lane {
       if lane.failedPermanent > 0 || lane.stuck > 0 {
@@ -231,6 +241,10 @@ private struct LaneBadges: View {
   let lane: SweepStatus.Lane?
   let enabled: Bool
   let paused: Bool
+  var failing: Int = 0
+
+  private var liveProblems: Int { (lane?.failedPermanent ?? 0) + (lane?.stuck ?? 0) }
+  private var problemCount: Int { max(liveProblems, failing) }
 
   var body: some View {
     HStack(spacing: 4) {
@@ -248,8 +262,8 @@ private struct LaneBadges: View {
           .help("This lane is held for now")
           .accessibilityLabel("This lane is held for now")
       }
-      if let lane, lane.failedPermanent + lane.stuck > 0 {
-        let count = lane.failedPermanent + lane.stuck
+      if problemCount > 0 {
+        let count = problemCount
         HStack(spacing: 2) {
           Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 9, weight: .semibold))
           Text("\(count)").font(.caption2.weight(.semibold)).monospacedDigit()
@@ -267,16 +281,19 @@ private struct LaneBadges: View {
   }
 
   private var badgeAccessibilityLabel: String {
-    guard let lane else { return "" }
-    let count = lane.failedPermanent + lane.stuck
-    return count == 1 ? "1 failed or stuck board" : "\(count) failed or stuck boards"
+    let count = problemCount
+    return count == 1 ? "1 board failed or needs attention" : "\(count) boards failed or need attention"
   }
 
   private var badgeHelp: String {
-    guard let lane else { return "" }
     var parts: [String] = []
-    if lane.failedPermanent > 0 { parts.append("\(lane.failedPermanent) failed") }
-    if lane.stuck > 0 { parts.append("\(lane.stuck) stuck") }
+    let live = liveProblems
+    if let lane {
+      if lane.failedPermanent > 0 { parts.append("\(lane.failedPermanent) failed in this pass") }
+      if lane.stuck > 0 { parts.append("\(lane.stuck) stuck in this pass") }
+    }
+    if failing > live { parts.append("\(failing) failed, partial or never completed") }
+    if parts.isEmpty { return "" }
     return parts.joined(separator: ", ") + ". Each is retried after a back-off: 1, 3, 6 hours, then daily."
   }
 
@@ -332,7 +349,7 @@ struct LaneDetailPage: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       SubpageHeader(title: laneTitle(name), back: back) {
-        LaneBadges(lane: lane, enabled: enabled, paused: paused)
+        LaneBadges(lane: lane, enabled: enabled, paused: paused, failing: fresh?.failing ?? 0)
       }
       summary
       controls
@@ -389,8 +406,8 @@ struct LaneDetailPage: View {
     if showsProgress, let lane {
       return "\(lane.done.formatted()) / \(lane.due.formatted())"
     }
-    if let oldest = fresh?.oldestCompletedAt.map({ max(0, model.minute.timeIntervalSince($0)) }) {
-      return Format.shortAge(oldest)
+    if let age = fresh?.p90Age(now: model.minute) {
+      return Format.shortAge(age)
     }
     return "—"
   }
@@ -404,10 +421,16 @@ struct LaneDetailPage: View {
       return "boards done · \(lane.remaining.formatted()) left"
     }
     if let fresh {
-      if let age = fresh.oldestCompletedAt.map({ max(0, model.minute.timeIntervalSince($0)) }) {
-        return "oldest of \(Format.count(fresh.total)) boards · \(Format.age(age)) ago"
+      var line: String
+      if let age = fresh.p90Age(now: model.minute) {
+        line = "90% of \(Format.count(fresh.total)) boards within \(Format.age(age))"
+      } else if fresh.p90IsRecorded {
+        line = "\(Format.count(fresh.total)) boards · fewer than 90% completed"
+      } else {
+        line = "\(Format.count(fresh.total)) boards · none completed yet"
       }
-      return "\(Format.count(fresh.total)) boards · none completed yet"
+      if fresh.failing > 0 { line += " · \(fresh.failing) failing" }
+      return line
     }
     return "No catalogue data for this lane yet"
   }

@@ -12,7 +12,7 @@ struct MenuBarLabel: View {
     // The model's minute clock moves the age instead.
     let phase = model.phase
     let now = model.minute
-    let age = model.freshness?.oldestAge(now: now)
+    let age = model.freshness?.p90Age(now: now)
     let overdue = model.freshness?.isOverdue(now: now) ?? false
     HStack(spacing: 4) {
       Image(systemName: overdue && phase.isHealthy ? "exclamationmark.triangle.fill" : phase.symbol)
@@ -22,7 +22,7 @@ struct MenuBarLabel: View {
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Tallo Sweep")
     .accessibilityValue(
-      age.map { "\(phase.title). Whole catalogue last completed \(Format.age($0)) ago." } ?? phase.title)
+      age.map { "\(phase.title). 90% of boards last completed within \(Format.age($0))." } ?? phase.title)
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
       model.end()
     }

@@ -16,6 +16,7 @@ import {
   RETIRE_MAX_ROWS,
   RETIRE_MAX_SOURCES,
   type RunOutcome,
+  SCHEDULE,
   STALE_HIDE_DAYS,
   titleTokens as tokenizeTitle,
 } from "@tallo/contracts";
@@ -441,12 +442,14 @@ export async function finalize(
       closureApplied: current.closed !== null,
       closed: current.closed ?? 0,
       reopened: current.reopened ?? 0,
+      applied: false,
     };
   }
   // Read before the batch advances last_listed_at: a stale source that lists again un-hides its rows.
   const [before] = await db
     .select({
       lastListedAt: sources.lastListedAt,
+      lastCompleteRunAt: sources.lastCompleteRunAt,
       status: sources.status,
       tier: sources.tier,
       consecutiveFailures: sources.consecutiveFailures,
@@ -569,8 +572,24 @@ export async function finalize(
     !fin.emptyIsAuthoritative;
   const listingOk = fin.listingComplete && !unproven;
   const status = listingOk ? "complete" : "partial";
+  // A progressing budget partial is a continuation, not a failed run: it does not grow the failure streak
+  // and is due again at once, but only while the board is still inside the continue window.
+  let progressed = false;
+  if (fin.progressed === true && !listingOk && before?.status !== "dead") {
+    let since = before?.lastCompleteRunAt ?? null;
+    if (since === null) {
+      // Runs are pruned after 30 days; a continuously running board always has a run within that window, so
+      // pruning cannot make it look new. After a gap longer than 30 days with no runs, the window restarts.
+      const [first] = await db
+        .select({ startedAt: sql<number | null>`min(${runs.startedAt})` })
+        .from(runs)
+        .where(eq(runs.sourceId, current.sourceId));
+      since = first?.startedAt ?? null;
+    }
+    progressed = since !== null && now - since < SCHEDULE.continueWindow;
+  }
   // A listing that returned (proven complete, or any postings seen) counts for freshness; a failed one does not.
-  const listed = listingOk || fin.seenIds.length > 0;
+  const listed = listingOk || fin.seenIds.length > 0 || progressed;
   // Board health. Only a successful listing resets the not-found streak and revives a dead board.
   // A board-not-found run adds to the streak. Any other failure says nothing about whether the
   // board exists, so it leaves the streak as it is: a timeout between two 404s must not hide them.
@@ -589,8 +608,13 @@ export async function finalize(
       .set({
         lastStatus: status,
         ...health,
-        // Any run that did not list completely is a failed run; a complete one resets the back-off.
-        failureCount: listingOk ? 0 : sql`${sources.failureCount} + 1`,
+        // Any run that did not list completely is a failed run, except a progressing budget partial;
+        // a complete one resets the back-off.
+        failureCount: listingOk
+          ? 0
+          : progressed
+            ? (before?.failureCount ?? 0)
+            : sql`${sources.failureCount} + 1`,
         // Kept only by a listing that was complete and fully applied; a 304 re-confirms the stored one.
         ...(fin.notModified
           ? {}
@@ -601,13 +625,15 @@ export async function finalize(
                   : null,
             }),
         ...(listed ? { lastListedAt: now } : {}),
-        nextDueAt: nextDueAt({
-          tier: before?.tier ?? "normal",
-          outcome: runOutcome({ ...fin, listingComplete: listingOk }, before),
-          finishedAt: fin.finishedAt,
-          failures: listingOk ? 0 : (before?.failureCount ?? 0) + 1,
-          neverListed: before?.lastListedAt == null,
-        }),
+        nextDueAt: progressed
+          ? fin.finishedAt
+          : nextDueAt({
+              tier: before?.tier ?? "normal",
+              outcome: runOutcome({ ...fin, listingComplete: listingOk }, before),
+              finishedAt: fin.finishedAt,
+              failures: listingOk ? 0 : (before?.failureCount ?? 0) + 1,
+              neverListed: before?.lastListedAt == null,
+            }),
       })
       .where(
         and(eq(sources.id, current.sourceId), stillRunning, sql`${sources.status} != 'retiring'`),
@@ -632,7 +658,14 @@ export async function finalize(
   const recovered = listed && wasStale;
   const grouped = current.added + current.changed + closed + reopened > 0;
   if (recovered || grouped) await regroupSource(db, current.sourceId, now, recovered);
-  return { status, closureApplied, closed, reopened };
+  return {
+    status,
+    closureApplied,
+    closed,
+    reopened,
+    applied: true,
+    ...(fin.progressed === true ? { progressed } : {}),
+  };
 }
 
 /**

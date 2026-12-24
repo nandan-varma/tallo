@@ -1,0 +1,54 @@
+{
+  "status": 200,
+  "error": {
+    "message": "",
+    "body": ""
+  },
+  "data": {
+    "count": 984,
+    "positions": [
+      {
+        "id": 549801218489,
+        "displayJobId": "PT-JR046356",
+        "name": "Client Success Manager, Associate",
+        "locations": [
+          "Sandy, Utah, United States of America"
+        ],
+        "standardizedLocations": [
+          "Sandy, UT, US"
+        ],
+        "postedTs": 1794787200,
+        "solrScore": null,
+        "stars": 0,
+        "department": "Client Services",
+        "creationTs": 1793923200,
+        "isHot": 0,
+        "workLocationOption": "onsite",
+        "locationFlexibility": null,
+        "atsJobId": "PT-JR046356",
+        "positionUrl": "/careers/job/549801218489"
+      },
+      {
+        "id": 549801255350,
+        "displayJobId": "PT-JR046407",
+        "name": "Americas Workforce Screening Risk & Investigations - Associate/AVP",
+        "locations": [
+          "Alpharetta, Georgia, United States of America"
+        ],
+        "standardizedLocations": [
+          "Alpharetta, GA, US"
+        ],
+        "postedTs": 1797465600,
+        "solrScore": null,
+        "stars": 0,
+        "department": "Security & Investigations",
+        "creationTs": 1794182400,
+        "isHot": 0,
+        "workLocationOption": "onsite",
+        "locationFlexibility": null,
+        "atsJobId": "PT-JR046407",
+        "positionUrl": "/careers/job/549801255350"
+      }
+    ]
+  }
+}

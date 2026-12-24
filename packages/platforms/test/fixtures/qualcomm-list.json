@@ -1,0 +1,54 @@
+{
+  "status": 200,
+  "error": {
+    "message": "",
+    "body": ""
+  },
+  "data": {
+    "count": 2234,
+    "positions": [
+      {
+        "id": 446722792963,
+        "displayJobId": "3101230",
+        "name": "Senior Staff, Business Analyst",
+        "locations": [
+          "San Diego, California, United States of America"
+        ],
+        "standardizedLocations": [
+          "San Diego, CA, US"
+        ],
+        "postedTs": 1797811200,
+        "solrScore": null,
+        "stars": 0,
+        "department": "Business Process Analysis",
+        "creationTs": 1797465600,
+        "isHot": 0,
+        "workLocationOption": "onsite",
+        "locationFlexibility": null,
+        "atsJobId": "3101230",
+        "positionUrl": "/careers/job/446722792963"
+      },
+      {
+        "id": 446722794850,
+        "displayJobId": "3101164",
+        "name": "MBIST CAD/Methodology Engineer, Sr Lead",
+        "locations": [
+          "Bangalore, India"
+        ],
+        "standardizedLocations": [
+          "Bengaluru, KA, IN"
+        ],
+        "postedTs": 1797552000,
+        "solrScore": null,
+        "stars": 0,
+        "department": "CAD Engineering",
+        "creationTs": 1797465600,
+        "isHot": 0,
+        "workLocationOption": "onsite",
+        "locationFlexibility": null,
+        "atsJobId": "3101164",
+        "positionUrl": "/careers/job/446722794850"
+      }
+    ]
+  }
+}

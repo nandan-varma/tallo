@@ -50,7 +50,7 @@ public struct SweepSettings: Equatable, Codable, Sendable {
     public var finished = true
     public var problems = true
     public var budget = true
-    /// The oldest board has gone 10 days without a complete listing.
+    /// 90% of boards have gone 10 days without a complete listing.
     public var stale = true
     public init() {}
     public init(from decoder: any Decoder) throws {

@@ -9,8 +9,14 @@ public struct Freshness: Decodable, Equatable, Sendable {
   /// Boards counted: not skipped, not dead, and on a platform some lane collects.
   public var total: Int
   public var oldestCompletedAt: Date?
+  /// The 90th-percentile completion time: 90% of boards completed at or after it (never-completed counts as oldest).
+  public var p90CompletedAt: Date?
+  /// True when the file carried `p90CompletedAt` (even null); older files lack the key and fall back to oldest.
+  private var p90Recorded = false
   public var medianCompletedAt: Date?
   public var buckets: Buckets
+  /// Boards whose last attempt failed or was partial, or that never completed.
+  public var failing: Int = 0
   /// An upper bound on the boards a pass started at `updatedAt` would take.
   public var dueNow: Int
   public var staleHours: Int
@@ -53,12 +59,43 @@ public struct Freshness: Decodable, Equatable, Sendable {
   public struct LaneFreshness: Decodable, Equatable, Sendable {
     public var total: Int
     public var oldestCompletedAt: Date?
+    public var p90CompletedAt: Date?
+    private var p90Recorded = false
     public var buckets: Buckets
+    public var failing: Int
 
-    public init(total: Int = 0, oldestCompletedAt: Date? = nil, buckets: Buckets = Buckets()) {
+    public init(
+      total: Int = 0, oldestCompletedAt: Date? = nil, p90CompletedAt: Date? = nil, buckets: Buckets = Buckets(),
+      failing: Int = 0
+    ) {
       self.total = total
       self.oldestCompletedAt = oldestCompletedAt
+      self.p90CompletedAt = p90CompletedAt
+      self.p90Recorded = p90CompletedAt != nil
       self.buckets = buckets
+      self.failing = failing
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      total = try c.decodeIfPresent(Int.self, forKey: .total) ?? 0
+      oldestCompletedAt = try c.decodeIfPresent(Date.self, forKey: .oldestCompletedAt)
+      p90Recorded = c.contains(.p90CompletedAt)
+      p90CompletedAt = try c.decodeIfPresent(Date.self, forKey: .p90CompletedAt)
+      buckets = try c.decodeIfPresent(Buckets.self, forKey: .buckets) ?? Buckets()
+      failing = try c.decodeIfPresent(Int.self, forKey: .failing) ?? 0
+    }
+    enum CodingKeys: String, CodingKey { case total, oldestCompletedAt, p90CompletedAt, buckets, failing }
+
+    /// The robust freshness age: 90% of boards are at least this fresh. Older files without the key fall back to the
+    /// oldest; an explicit null in a new file means fewer than 90% have completed and stays nil.
+    public func p90Age(now: Date = .now) -> TimeInterval? {
+      (p90Recorded ? p90CompletedAt : oldestCompletedAt).map { max(0, now.timeIntervalSince($0)) }
+    }
+
+    public var p90IsRecorded: Bool { p90Recorded }
+    public func oldestAge(now: Date = .now) -> TimeInterval? {
+      oldestCompletedAt.map { max(0, now.timeIntervalSince($0)) }
     }
   }
 
@@ -68,8 +105,11 @@ public struct Freshness: Decodable, Equatable, Sendable {
     updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? .distantPast
     total = try c.decodeIfPresent(Int.self, forKey: .total) ?? 0
     oldestCompletedAt = try c.decodeIfPresent(Date.self, forKey: .oldestCompletedAt)
+    p90Recorded = c.contains(.p90CompletedAt)
+    p90CompletedAt = try c.decodeIfPresent(Date.self, forKey: .p90CompletedAt)
     medianCompletedAt = try c.decodeIfPresent(Date.self, forKey: .medianCompletedAt)
     buckets = try c.decodeIfPresent(Buckets.self, forKey: .buckets) ?? Buckets()
+    failing = try c.decodeIfPresent(Int.self, forKey: .failing) ?? 0
     dueNow = try c.decodeIfPresent(Int.self, forKey: .dueNow) ?? 0
     staleHours = try c.decodeIfPresent(Int.self, forKey: .staleHours) ?? 20
     skipped = try c.decodeIfPresent(Int.self, forKey: .skipped) ?? 0
@@ -78,7 +118,8 @@ public struct Freshness: Decodable, Equatable, Sendable {
     lanes = try c.decodeIfPresent([String: LaneFreshness].self, forKey: .lanes) ?? [:]
   }
   enum CodingKeys: String, CodingKey {
-    case updatedAt, total, oldestCompletedAt, medianCompletedAt, buckets, dueNow, staleHours, skipped, dead, unlaned, lanes
+    case updatedAt, total, oldestCompletedAt, p90CompletedAt, medianCompletedAt, buckets, dueNow, staleHours, skipped,
+      dead, unlaned, failing, lanes
   }
 
   public static func decode(_ data: Data) throws -> Freshness {
@@ -91,6 +132,14 @@ public struct Freshness: Decodable, Equatable, Sendable {
     oldestCompletedAt.map { max(0, now.timeIntervalSince($0)) }
   }
 
+  /// The 90th-percentile age: 90% of boards were completed at or after this instant. Older files without the key
+  /// fall back to oldest; an explicit null means fewer than 90% have completed and is not replaced.
+  public func p90Age(now: Date = .now) -> TimeInterval? {
+    (p90Recorded ? p90CompletedAt : oldestCompletedAt).map { max(0, now.timeIntervalSince($0)) }
+  }
+
+  public var p90IsRecorded: Bool { p90Recorded }
+
   public func medianAge(now: Date = .now) -> TimeInterval? {
     medianCompletedAt.map { max(0, now.timeIntervalSince($0)) }
   }
@@ -98,8 +147,8 @@ public struct Freshness: Decodable, Equatable, Sendable {
   /// Tallo hides postings of a board 14 days after its last complete listing.
   public static let warnAfter: TimeInterval = 10 * 86_400
 
-  /// True when the oldest board is at the warning line.
-  public func isOverdue(now: Date = .now) -> Bool { (oldestAge(now: now) ?? 0) >= Self.warnAfter }
+  /// True when 90% of boards are at the warning line.
+  public func isOverdue(now: Date = .now) -> Bool { (p90Age(now: now) ?? 0) >= Self.warnAfter }
 }
 
 /// One board in `boards-index.json`.

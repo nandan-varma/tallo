@@ -49,10 +49,11 @@ const stats: SiteStats = {
   },
   health: {
     failing: 12,
+    partial: 5,
     dead: 40,
     byPlatform: {
-      greenhouse: { boards: 4000, listed1d: 3_950, listed7d: 3_960, failing: 8 },
-      lever: { boards: 900, listed1d: 850, listed7d: 840, failing: 4 },
+      greenhouse: { boards: 4000, listed1d: 3_950, listed7d: 3_960, failing: 8, partial: 3 },
+      lever: { boards: 900, listed1d: 850, listed7d: 840, failing: 4, partial: 2 },
     },
   },
   history: [
@@ -89,7 +90,8 @@ describe("StatusPage", () => {
       within(greenhouse).getByText(/3,960 of 4,000 boards listed in the last 7 days/),
     ).toBeTruthy();
     expect(within(greenhouse).getByText("8")).toBeTruthy();
-    expect(screen.getByText(/12 boards have recent failures/)).toBeTruthy();
+    expect(within(greenhouse).getByText("3")).toBeTruthy();
+    expect(screen.getByText(/12 boards have recent failures; 5 have partial runs/)).toBeTruthy();
     await expectNoViolations(container);
   });
 
@@ -109,7 +111,7 @@ describe("StatusPage", () => {
       topEmployers: [],
       countries: { distinct: 0, top: [] },
       freshness: { ...stats.freshness, listed1d: 0, listed7d: 0, newestRunAt: null },
-      health: { failing: 0, dead: 0, byPlatform: {} },
+      health: { failing: 0, partial: 0, dead: 0, byPlatform: {} },
       history: [],
     };
     const { container, rerender } = render(<StatusPage stats={empty} />);
@@ -122,7 +124,7 @@ describe("StatusPage", () => {
         stats={{
           ...stats,
           freshness: { ...stats.freshness, listed1d: undefined },
-          health: { failing: 12, dead: 40, byPlatform: {} },
+          health: { failing: 12, partial: 5, dead: 40, byPlatform: {} },
         }}
       />,
     );

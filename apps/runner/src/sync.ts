@@ -19,6 +19,8 @@ interface SyncOptions {
   log: Logger;
   /** Parallel detail fetches within one source. */
   detailConcurrency?: number;
+  /** One board run's wall-clock budget; defaults to the engine's `BOARD_BUDGET_MS` (90 min). */
+  boardBudgetMs?: number;
   /** One limiter for the whole process, so per-host limits hold across parallel sources. */
   limiter?: HostLimiter;
   maxPostings?: number;
@@ -41,6 +43,7 @@ export async function syncSource(source: SourceConfig, options: SyncOptions): Pr
     ...(options.cpu ? { cpu: options.cpu } : {}),
     ...(options.maxPostings ? { maxPostings: options.maxPostings } : {}),
     ...(options.detailConcurrency ? { detailConcurrency: options.detailConcurrency } : {}),
+    ...(options.boardBudgetMs !== undefined ? { boardBudgetMs: options.boardBudgetMs } : {}),
   };
   return collectSource(
     source,

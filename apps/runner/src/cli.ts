@@ -23,7 +23,7 @@ import { createCpuPool, defaultThreads } from "./pool.ts";
 import { loadHot, loadSources, retirableSourceIds } from "./sources.ts";
 import { registerSweep } from "./sweep/cli.ts";
 import { syncSource } from "./sync.ts";
-import { verifySource } from "./verify.ts";
+import { createVerifyLimiter, verifySource } from "./verify.ts";
 
 try {
   process.loadEnvFile();
@@ -205,7 +205,7 @@ program
   .option("--json", "machine-readable output")
   .action(async (id: string, opts) => {
     const net = createPooledFetch();
-    const limiter = createPlatformLimiter();
+    const limiter = createVerifyLimiter();
     const result = await verifySource(
       pick(id),
       opts.sample,
@@ -226,7 +226,7 @@ program
     const urls = readFileSync(file === "-" ? 0 : file, "utf8").split("\n");
     const net = createPooledFetch();
     // One limiter for all boards, so a platform's per-host limits hold however many verify at once.
-    const limiter = createPlatformLimiter();
+    const limiter = createVerifyLimiter();
     const found = await discover(
       urls,
       loadSources(SOURCES_DIR).map((s) => s.id),

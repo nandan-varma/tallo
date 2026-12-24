@@ -1,4 +1,4 @@
-import type { SourceConfig } from "@tallo/contracts";
+import { SCHEDULE, type SourceConfig } from "@tallo/contracts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -116,6 +116,245 @@ describe("claimDue", () => {
   it("returns the config a collector needs", async () => {
     const [hot] = (await claimDue(db, T, 10)).filter((s) => s.id === "greenhouse:d");
     expect(hot).toMatchObject({ platform: "greenhouse", key: "d", company: "Hot Co", params: {} });
+  });
+
+  it("does not count a progressing budget partial as a failure or back it off", async () => {
+    const source = config("progress");
+    await registerSources(db, [source], new Set());
+    let now = T + 100;
+    for (let i = 0; i < 10; i++) {
+      now += 1000;
+      const runId = `run-progress-${i}`;
+      await startRun(
+        db,
+        { runId, source, runnerId: "t", collectorVersion: "t", startedAt: now },
+        now,
+      );
+      const result = await finalize(
+        db,
+        runId,
+        {
+          seenIds: [],
+          listingComplete: false,
+          detailsComplete: false,
+          emptyIsAuthoritative: false,
+          requests: 1,
+          finishedAt: now,
+          issues: [],
+          boardNotFound: false,
+          progressed: true,
+        },
+        now,
+      );
+      expect(result).toMatchObject({ status: "partial", applied: true, progressed: true });
+    }
+    const row = await rowOf(source.id);
+    expect(row.failureCount).toBe(0);
+    expect(row.lastStatus).toBe("partial");
+    expect(row.status).toBe("active");
+    expect(row.nextDueAt).toBe(now);
+    // A non-progressing partial still counts as a failure and backs off.
+    now += 1000;
+    await startRun(
+      db,
+      { runId: "run-progress-fail", source, runnerId: "t", collectorVersion: "t", startedAt: now },
+      now,
+    );
+    await finalize(
+      db,
+      "run-progress-fail",
+      {
+        seenIds: [],
+        listingComplete: false,
+        detailsComplete: false,
+        emptyIsAuthoritative: false,
+        requests: 1,
+        finishedAt: now,
+        issues: [],
+        boardNotFound: false,
+      },
+      now,
+    );
+    expect(await rowOf(source.id)).toMatchObject({
+      failureCount: 1,
+      nextDueAt: now + HOUR,
+    });
+  });
+
+  it("only counts a progressing partial inside the continue window after a complete run", async () => {
+    const source = config("window-complete");
+    await registerSources(db, [source], new Set());
+    const completeAt = T;
+    await startRun(
+      db,
+      {
+        runId: "run-window-complete",
+        source,
+        runnerId: "t",
+        collectorVersion: "t",
+        startedAt: completeAt,
+      },
+      completeAt,
+    );
+    await finalize(
+      db,
+      "run-window-complete",
+      {
+        seenIds: [],
+        listingComplete: true,
+        detailsComplete: true,
+        emptyIsAuthoritative: true,
+        requests: 1,
+        finishedAt: completeAt,
+        issues: [],
+        boardNotFound: false,
+      },
+      completeAt,
+    );
+    const inside = completeAt + SCHEDULE.continueWindow - 1;
+    await startRun(
+      db,
+      {
+        runId: "run-window-inside",
+        source,
+        runnerId: "t",
+        collectorVersion: "t",
+        startedAt: inside,
+      },
+      inside,
+    );
+    const insideResult = await finalize(
+      db,
+      "run-window-inside",
+      {
+        seenIds: [],
+        listingComplete: false,
+        detailsComplete: false,
+        emptyIsAuthoritative: false,
+        requests: 1,
+        finishedAt: inside,
+        issues: [],
+        boardNotFound: false,
+        progressed: true,
+      },
+      inside,
+    );
+    expect(insideResult).toMatchObject({ status: "partial", progressed: true });
+    expect(await rowOf(source.id)).toMatchObject({
+      failureCount: 0,
+      nextDueAt: inside,
+      lastCompleteRunAt: completeAt,
+    });
+
+    const outside = completeAt + SCHEDULE.continueWindow;
+    await startRun(
+      db,
+      {
+        runId: "run-window-outside",
+        source,
+        runnerId: "t",
+        collectorVersion: "t",
+        startedAt: outside,
+      },
+      outside,
+    );
+    const outsideResult = await finalize(
+      db,
+      "run-window-outside",
+      {
+        seenIds: [],
+        listingComplete: false,
+        detailsComplete: false,
+        emptyIsAuthoritative: false,
+        requests: 1,
+        finishedAt: outside,
+        issues: [],
+        boardNotFound: false,
+        progressed: true,
+      },
+      outside,
+    );
+    expect(outsideResult).toMatchObject({ status: "partial", progressed: false });
+    expect(await rowOf(source.id)).toMatchObject({
+      failureCount: 1,
+      nextDueAt: outside + HOUR,
+      lastCompleteRunAt: completeAt,
+    });
+  });
+
+  it("uses the first run for a never-complete board's continue window", async () => {
+    const source = config("window-never");
+    await registerSources(db, [source], new Set());
+    const first = T;
+    await startRun(
+      db,
+      {
+        runId: "run-never-first",
+        source,
+        runnerId: "t",
+        collectorVersion: "t",
+        startedAt: first,
+      },
+      first,
+    );
+    const inside = first + SCHEDULE.continueWindow - 1;
+    const insideResult = await finalize(
+      db,
+      "run-never-first",
+      {
+        seenIds: [],
+        listingComplete: false,
+        detailsComplete: false,
+        emptyIsAuthoritative: false,
+        requests: 1,
+        finishedAt: inside,
+        issues: [],
+        boardNotFound: false,
+        progressed: true,
+      },
+      inside,
+    );
+    expect(insideResult).toMatchObject({ status: "partial", progressed: true });
+    expect(await rowOf(source.id)).toMatchObject({
+      failureCount: 0,
+      nextDueAt: inside,
+      lastCompleteRunAt: null,
+    });
+
+    const outside = first + SCHEDULE.continueWindow;
+    await startRun(
+      db,
+      {
+        runId: "run-never-second",
+        source,
+        runnerId: "t",
+        collectorVersion: "t",
+        startedAt: outside,
+      },
+      outside,
+    );
+    const outsideResult = await finalize(
+      db,
+      "run-never-second",
+      {
+        seenIds: [],
+        listingComplete: false,
+        detailsComplete: false,
+        emptyIsAuthoritative: false,
+        requests: 1,
+        finishedAt: outside,
+        issues: [],
+        boardNotFound: false,
+        progressed: true,
+      },
+      outside,
+    );
+    expect(outsideResult).toMatchObject({ status: "partial", progressed: false });
+    expect(await rowOf(source.id)).toMatchObject({
+      failureCount: 1,
+      nextDueAt: outside + HOUR,
+      lastCompleteRunAt: null,
+    });
   });
 });
 

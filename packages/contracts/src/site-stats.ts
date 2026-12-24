@@ -35,12 +35,19 @@ export const siteStatsSchema = z.object({
   }),
   health: z.object({
     failing: count,
+    partial: count.default(0),
     dead: count,
     /** Per-platform health, added after the first snapshots: defaults to empty until the next hourly refresh. */
     byPlatform: z
       .record(
         z.string(),
-        z.object({ boards: count, listed1d: count, listed7d: count, failing: count }),
+        z.object({
+          boards: count,
+          listed1d: count,
+          listed7d: count,
+          failing: count,
+          partial: count.default(0),
+        }),
       )
       .default({}),
   }),

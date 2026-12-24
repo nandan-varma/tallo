@@ -86,7 +86,7 @@ private struct GeneralSettings: View {
       } header: {
         Text("Menu bar")
       } footer: {
-        Text("The symbol shows what the sweep is doing; the age shows how long ago every board was last completed.")
+        Text("The symbol shows what the sweep is doing; the age shows how long ago 90% of boards were last completed.")
       }
 
       Section {
@@ -100,7 +100,7 @@ private struct GeneralSettings: View {
   }
 
   private var preview: some View {
-    let age = model.freshness?.oldestAge(now: model.minute)
+    let age = model.freshness?.p90Age(now: model.minute)
     return HStack(spacing: 4) {
       Image(systemName: model.phase.symbol).symbolRenderingMode(.hierarchical)
       if model.settings.menuBar == .symbolAndAge {

@@ -46,7 +46,7 @@ function server(opts: { conditional: boolean }) {
     };
   const finalize: Ingest["finalize"] = async (_id, body) => {
     validator = body.validator ?? validator;
-    return { status: "complete", closureApplied: false, closed: 0, reopened: 0 };
+    return { status: "complete", closureApplied: false, closed: 0, reopened: 0, applied: true };
   };
   const diffNow = (postings: { id: string; hash: string }[]) =>
     postings.filter((p) => hashes.get(p.id) !== p.hash).map((p) => p.id);

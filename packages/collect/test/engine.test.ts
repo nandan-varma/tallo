@@ -1,9 +1,18 @@
 import { readFileSync } from "node:fs";
-import type { Finalize, JobFacts, SourceConfig } from "@tallo/contracts";
-import { createHostLimiter } from "@tallo/http";
+import {
+  type Finalize,
+  type FinalizeResult,
+  finalizeSchema,
+  type Issue,
+  type JobFacts,
+  type SourceConfig,
+} from "@tallo/contracts";
+import { createHostLimiter, HttpError } from "@tallo/http";
+import { microsoft } from "@tallo/platforms";
 import { describe, expect, it, vi } from "vitest";
 import {
   advance,
+  BOARD_BUDGET_MS,
   begin,
   collectSource,
   complete,
@@ -40,7 +49,6 @@ function fakeIngest(over: Partial<Ingest> = {}) {
   const calls = {
     finalize: [] as Finalize[],
     applied: [] as JobFacts[],
-    raw: [] as Uint8Array[],
   };
   const blobs = new Set<string>();
   const ingest: Ingest = {
@@ -71,6 +79,7 @@ function fakeIngest(over: Partial<Ingest> = {}) {
         closureApplied: false,
         closed: 0,
         reopened: 0,
+        applied: true,
       };
     },
     ...over,
@@ -124,6 +133,422 @@ describe("collectSource", () => {
   });
 });
 
+describe("host refusal during details", () => {
+  it("stops the remaining details on the breaker and closes a partial run without closing jobs", async () => {
+    const board: SourceConfig = {
+      id: "bamboohr:big",
+      platform: "bamboohr",
+      key: "big",
+      company: "Big",
+      params: {},
+    };
+    const template = JSON.parse(fx("bamboohr-list")).result[0];
+    const result = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((i) => ({
+      ...template,
+      id: String(1000 + i),
+    }));
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname.endsWith("/careers/list"))
+        return new Response(JSON.stringify({ meta: { totalCount: result.length }, result }));
+      return new Response("forbidden", { status: 403 });
+    };
+    const { ingest, calls } = fakeIngest();
+    const run = await collectSource(board, meta, {
+      ...options(ingest),
+      fetch: fetchImpl,
+      detailConcurrency: 1,
+      limiter: createHostLimiter(),
+    });
+    expect(calls.finalize).toHaveLength(1);
+    expect(run).toMatchObject({
+      listingComplete: false,
+      detailsComplete: false,
+      seenIds: [],
+      changed: 0,
+    });
+    expect(calls.applied).toHaveLength(0);
+    // Only the listing and the eight refusals that tripped the breaker were requested; the rest were skipped.
+    expect(run.requests).toBe(9);
+    expect(calls.finalize[0]?.issues?.some((i) => i.code === "detail")).toBe(true);
+  });
+});
+
+describe("host refusal on the last changed posting", () => {
+  it("closes partial (never complete) and keeps the applied postings", async () => {
+    const board: SourceConfig = {
+      id: "bamboohr:big",
+      platform: "bamboohr",
+      key: "big",
+      company: "Big",
+      params: {},
+    };
+    const template = JSON.parse(fx("bamboohr-list")).result[0];
+    const result = Array.from({ length: 10 }, (_, i) => ({ ...template, id: String(1000 + i) }));
+    let details = 0;
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname.endsWith("/careers/list"))
+        return new Response(JSON.stringify({ meta: { totalCount: result.length }, result }));
+      details++;
+      if (details <= 2) return new Response(fx("bamboohr-detail"));
+      return new Response("forbidden", { status: 403 });
+    };
+    const { ingest, calls } = fakeIngest();
+    const run = await collectSource(board, meta, {
+      ...options(ingest),
+      fetch: fetchImpl,
+      detailConcurrency: 1,
+      limiter: createHostLimiter(),
+    });
+    // The 2 postings before the refusal were applied; the eighth 403 tripped the breaker on the last posting.
+    expect(calls.applied).toHaveLength(2);
+    expect(calls.finalize).toHaveLength(1);
+    expect(run).toMatchObject({
+      listingComplete: false,
+      detailsComplete: false,
+      seenIds: [],
+      changed: 0,
+    });
+    expect(calls.finalize[0]?.issues?.some((i) => i.code === "detail")).toBe(true);
+  });
+});
+
+describe("board wall-time budget", () => {
+  it("stops starting details at the budget, keeps applied postings, and the next run finishes", async () => {
+    expect(BOARD_BUDGET_MS).toBe(90 * 60_000);
+    const board: SourceConfig = {
+      id: "bamboohr:big",
+      platform: "bamboohr",
+      key: "big",
+      company: "Big",
+      params: {},
+    };
+    const template = JSON.parse(fx("bamboohr-list")).result[0];
+    const result = Array.from({ length: 8 }, (_, i) => ({ ...template, id: String(1000 + i) }));
+    let now = 1_800_000_000;
+    let step = 20;
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname.endsWith("/careers/list"))
+        return new Response(JSON.stringify({ meta: { totalCount: result.length }, result }));
+      now += step;
+      return new Response(fx("bamboohr-detail"));
+    };
+    const { ingest, calls } = fakeIngest();
+    const appliedIds = new Set<string>();
+    const stateful = {
+      ...ingest,
+      diff: async (_runId: string, postings: { id: string; hash: string }[]) =>
+        postings.map((p) => p.id).filter((id) => !appliedIds.has(id)),
+      applyJobs: async (runId: string, jobs: JobFacts[], uploaded?: string[]) => {
+        for (const job of jobs) appliedIds.add(job.postingId);
+        return ingest.applyJobs(runId, jobs, uploaded);
+      },
+    };
+    const first = await collectSource(board, meta, {
+      ...options(stateful),
+      fetch: fetchImpl,
+      detailConcurrency: 1,
+      now: () => now,
+      boardBudgetMs: 60_000,
+    });
+    expect(first).toMatchObject({
+      listingComplete: false,
+      detailsComplete: false,
+      seenIds: [],
+      changed: 0,
+      stoppedByBudget: true,
+      progressed: true,
+    });
+    expect(calls.applied).toHaveLength(3);
+    expect(calls.finalize[0]?.issues).toEqual([]);
+    expect(calls.finalize[0]?.progressed).toBe(true);
+
+    now += 1_000;
+    step = 1;
+    const second = await collectSource(
+      board,
+      { ...meta, runId: "run-engine-0002" },
+      {
+        ...options(stateful),
+        fetch: fetchImpl,
+        detailConcurrency: 1,
+        now: () => now,
+        boardBudgetMs: 10 * 60_000,
+      },
+    );
+    expect(second).toMatchObject({ listingComplete: true, detailsComplete: true });
+    expect(calls.applied).toHaveLength(8);
+    expect(calls.finalize[1]?.seenIds).toEqual(result.map((r) => String(r.id)));
+  });
+
+  it("does not mark a budget stop without any applied posting as progress", async () => {
+    let now = 1_800_000_000;
+    const { ingest, calls } = fakeIngest({
+      diff: async (_runId, postings) => {
+        now += 100;
+        return postings.map((p) => p.id);
+      },
+    });
+    const result = await collectSource(source, meta, {
+      ...options(ingest),
+      now: () => now,
+      boardBudgetMs: 50_000,
+    });
+    expect(result).toMatchObject({
+      listingComplete: false,
+      detailsComplete: false,
+      changed: 0,
+    });
+    expect(result.stoppedByBudget).toBeUndefined();
+    expect(result.progressed).toBeUndefined();
+    expect(calls.applied).toHaveLength(0);
+    expect(calls.finalize[0]?.progressed).toBeUndefined();
+  });
+
+  it.each([
+    ["PostingGone", () => new Response("", { status: 404 })],
+    [
+      "timeout",
+      () => {
+        throw new TypeError("fetch failed");
+      },
+    ],
+  ])(
+    "does not count a budget stop as progress when details started and all failed (%s)",
+    async (_name, detail) => {
+      let now = 1_800_000_000;
+      let details = 0;
+      const board: SourceConfig = {
+        id: "bamboohr:big",
+        platform: "bamboohr",
+        key: "big",
+        company: "Big",
+        params: {},
+      };
+      const template = JSON.parse(fx("bamboohr-list")).result[0];
+      const result = Array.from({ length: 8 }, (_, i) => ({ ...template, id: String(1000 + i) }));
+      const fetchImpl: typeof fetch = async (input) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.pathname.endsWith("/careers/list"))
+          return new Response(JSON.stringify({ meta: { totalCount: result.length }, result }));
+        details++;
+        now += 20;
+        return detail();
+      };
+      const { ingest, calls } = fakeIngest();
+      const outcome = await collectSource(board, meta, {
+        ...options(ingest),
+        fetch: fetchImpl,
+        detailConcurrency: 1,
+        now: () => now,
+        boardBudgetMs: 30_000,
+      });
+      expect(details).toBeGreaterThan(0);
+      expect(calls.applied).toHaveLength(0);
+      expect(outcome).toMatchObject({
+        listingComplete: false,
+        detailsComplete: false,
+        seenIds: [],
+      });
+      expect(outcome.progressed).toBeUndefined();
+      expect(outcome.stoppedByBudget).toBeUndefined();
+      expect(calls.finalize[0]?.progressed).toBeUndefined();
+    },
+  );
+
+  it("stops listing at the board budget, closes partial and records a pagination issue", async () => {
+    let now = 1_800_000_000;
+    let details = 0;
+    const board: SourceConfig = {
+      id: "bamboohr:big",
+      platform: "bamboohr",
+      key: "big",
+      company: "Big",
+      params: {},
+    };
+    const template = JSON.parse(fx("bamboohr-list")).result[0];
+    const result = Array.from({ length: 8 }, (_, i) => ({ ...template, id: String(1000 + i) }));
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname.endsWith("/careers/list")) {
+        now += 100;
+        return new Response(JSON.stringify({ meta: { totalCount: result.length }, result }));
+      }
+      details++;
+      return new Response(fx("bamboohr-detail"));
+    };
+    const { ingest, calls } = fakeIngest();
+    const outcome = await collectSource(board, meta, {
+      ...options(ingest),
+      fetch: fetchImpl,
+      now: () => now,
+      boardBudgetMs: 50_000,
+    });
+    expect(details).toBe(0);
+    expect(outcome).toMatchObject({
+      listingComplete: false,
+      detailsComplete: false,
+      seenIds: [],
+      changed: 0,
+    });
+    expect(outcome.stoppedByBudget).toBeUndefined();
+    expect(calls.applied).toHaveLength(0);
+    expect(calls.finalize[0]).toMatchObject({
+      listingComplete: false,
+      detailsComplete: false,
+    });
+    expect(calls.finalize[0]?.issues).toContainEqual(
+      expect.objectContaining({
+        code: "pagination",
+        message: expect.stringMatching(/board time budget/),
+      }),
+    );
+  });
+
+  it("never reports a completed run when the server says the run was already reaped", async () => {
+    const { ingest, calls } = fakeIngest({
+      finalize: async (_runId, body) => {
+        calls.finalize.push(body);
+        return { status: "partial", closureApplied: false, closed: 0, reopened: 0, applied: false };
+      },
+    });
+    const outcome = await collectSource(source, meta, options(ingest));
+    expect(outcome).toMatchObject({
+      listingComplete: false,
+      detailsComplete: false,
+      notApplied: true,
+    });
+    expect(outcome.issues).toContainEqual(
+      expect.objectContaining({
+        code: "http",
+        retryable: true,
+        message: expect.stringMatching(/no longer running/),
+      }),
+    );
+  });
+
+  it("treats an older API response without applied as applied", async () => {
+    let now = 1_800_000_000;
+    const step = 20;
+    const board: SourceConfig = {
+      id: "bamboohr:big",
+      platform: "bamboohr",
+      key: "big",
+      company: "Big",
+      params: {},
+    };
+    const template = JSON.parse(fx("bamboohr-list")).result[0];
+    const result = Array.from({ length: 8 }, (_, i) => ({ ...template, id: String(1000 + i) }));
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname.endsWith("/careers/list"))
+        return new Response(JSON.stringify({ meta: { totalCount: result.length }, result }));
+      now += step;
+      return new Response(fx("bamboohr-detail"));
+    };
+    const oldResult: FinalizeResult = {
+      status: "partial",
+      closureApplied: false,
+      closed: 0,
+      reopened: 0,
+    };
+    const { ingest, calls } = fakeIngest();
+    ingest.finalize = async (_runId, body) => {
+      calls.finalize.push(body);
+      return oldResult;
+    };
+    const outcome = await collectSource(board, meta, {
+      ...options(ingest),
+      fetch: fetchImpl,
+      detailConcurrency: 1,
+      now: () => now,
+      boardBudgetMs: 60_000,
+    });
+    expect(outcome).toMatchObject({
+      listingComplete: false,
+      detailsComplete: false,
+      stoppedByBudget: true,
+      progressed: true,
+    });
+    expect(outcome.notApplied).toBeUndefined();
+    expect(outcome.issues.some((i) => /no longer running/.test(i.message))).toBe(false);
+    expect(calls.finalize).toHaveLength(1);
+  });
+
+  it("does not continue a budget stop when the server rejects progressed", async () => {
+    let now = 1_800_000_000;
+    const board: SourceConfig = {
+      id: "bamboohr:big",
+      platform: "bamboohr",
+      key: "big",
+      company: "Big",
+      params: {},
+    };
+    const template = JSON.parse(fx("bamboohr-list")).result[0];
+    const result = Array.from({ length: 8 }, (_, i) => ({ ...template, id: String(1000 + i) }));
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname.endsWith("/careers/list"))
+        return new Response(JSON.stringify({ meta: { totalCount: result.length }, result }));
+      now += 20;
+      return new Response(fx("bamboohr-detail"));
+    };
+    const rejected: FinalizeResult = {
+      status: "partial",
+      closureApplied: false,
+      closed: 0,
+      reopened: 0,
+      applied: true,
+      progressed: false,
+    };
+    const { ingest, calls } = fakeIngest();
+    ingest.finalize = async (_runId, body) => {
+      calls.finalize.push(body);
+      return rejected;
+    };
+    const outcome = await collectSource(board, meta, {
+      ...options(ingest),
+      fetch: fetchImpl,
+      detailConcurrency: 1,
+      now: () => now,
+      boardBudgetMs: 60_000,
+    });
+    expect(calls.finalize[0]?.progressed).toBe(true);
+    expect(outcome).toMatchObject({
+      listingComplete: false,
+      detailsComplete: false,
+      progressed: false,
+    });
+    expect(outcome.stoppedByBudget).toBeUndefined();
+  });
+
+  it("never reports an unchanged board as complete when diffOrFinish was a no-op", async () => {
+    const { ingest, calls } = fakeIngest({
+      diff: async () => [],
+      finalize: async (_runId, body) => {
+        calls.finalize.push(body);
+        return { status: "partial", closureApplied: false, closed: 0, reopened: 0, applied: false };
+      },
+    });
+    const outcome = await collectSource(source, meta, options(ingest));
+    expect(outcome).toMatchObject({
+      listingComplete: false,
+      detailsComplete: false,
+      notApplied: true,
+    });
+    expect(outcome.issues).toContainEqual(
+      expect.objectContaining({
+        code: "http",
+        retryable: true,
+        message: expect.stringMatching(/no longer running/),
+      }),
+    );
+    expect(calls.finalize).toHaveLength(1);
+  });
+});
+
 describe("timings", () => {
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   // BambooHR: a thin list and one detail request per posting, so the limiter and detail phases both have work.
@@ -156,7 +581,7 @@ describe("timings", () => {
       },
       finalize: async () => {
         await sleep(10);
-        return { status: "complete", closureApplied: false, closed: 0, reopened: 0 };
+        return { status: "complete", closureApplied: false, closed: 0, reopened: 0, applied: true };
       },
     });
     const started = Date.now();
@@ -371,6 +796,76 @@ describe("how the first request fails", () => {
     const begun = await firstFailure(async () => new Response("", { status: 400 }));
     expect(begun).toMatchObject({ finished: { boardNotFound: false, issues: [{ code: "http" }] } });
   });
+
+  it("writes network-failure issue metadata that finalizeSchema accepts", async () => {
+    const { ingest, calls } = fakeIngest();
+    const result = await collectSource(source, meta, {
+      ...options(ingest),
+      fetch: async () => {
+        throw new TypeError("fetch failed");
+      },
+      retryDelay: () => 0,
+    });
+    expect(result.listingComplete).toBe(false);
+    expect(result.issues[0]).toMatchObject({ code: "http", retryable: true });
+    expect(result.issues[0]?.status).toBeUndefined();
+    expect(finalizeSchema.safeParse(calls.finalize[0]).success).toBe(true);
+  });
+
+  it("omits status 0 from network and breaker HttpError issues for finalizeSchema", async () => {
+    const src: SourceConfig = {
+      id: "microsoft:microsoft.com",
+      platform: "microsoft",
+      key: "microsoft.com",
+      company: "Microsoft",
+      params: {},
+    };
+    for (const error of [
+      new HttpError("network", "fetch failed", "https://apply.careers.microsoft.com/x"),
+      new HttpError(
+        "blocked",
+        "apply.careers.microsoft.com is refusing requests",
+        "https://apply.careers.microsoft.com/x",
+        0,
+        60_000,
+        "apply.careers.microsoft.com",
+        true,
+      ),
+    ]) {
+      const http = {
+        getText: async () => {
+          throw new Error("unexpected getText");
+        },
+        getJson: async () => {
+          throw error;
+        },
+        postJson: async () => {
+          throw new Error("unexpected postJson");
+        },
+      };
+      const issues: Issue[] = [];
+      const gen = microsoft.list(src, {
+        http,
+        maxPostings: 100,
+        record: (issue) => void issues.push(issue),
+      });
+      let next = await gen.next();
+      while (!next.done) next = await gen.next();
+      expect(next.value.complete).toBe(false);
+      expect(issues).toHaveLength(1);
+      expect(issues[0]?.status).toBeUndefined();
+      const finals = finalizeSchema.safeParse({
+        seenIds: [],
+        listingComplete: false,
+        detailsComplete: false,
+        emptyIsAuthoritative: false,
+        requests: 1,
+        finishedAt: 1,
+        issues,
+      });
+      expect(finals.success).toBe(true);
+    }
+  });
 });
 
 describe("conditional listing", () => {
@@ -424,7 +919,6 @@ describe("conditional listing", () => {
     expect(served).toEqual([{ url: "/v1/boards/stripe/jobs", inm: ETAG, status: 304 }]);
     expect(diffs).toEqual([]);
     expect(calls.applied).toEqual([]);
-    expect(calls.raw).toEqual([]);
     expect(result).toMatchObject({
       listingComplete: true,
       detailsComplete: true,

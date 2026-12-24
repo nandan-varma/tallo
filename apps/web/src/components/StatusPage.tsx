@@ -91,7 +91,7 @@ function PlatformHealth({ stats }: { stats: SiteStats }) {
       <div className="overflow-x-auto rounded-xl border bg-card">
         <table className="w-full min-w-[32rem] border-collapse text-sm">
           <caption className="sr-only">
-            Boards, open jobs, seven-day listing share and failing boards by platform
+            Boards, open jobs, seven-day listing share, failing and partial boards by platform
           </caption>
           <thead>
             <tr className="border-b text-xs text-muted-foreground">
@@ -109,6 +109,9 @@ function PlatformHealth({ stats }: { stats: SiteStats }) {
               </th>
               <th scope="col" className="px-4 py-2 text-right font-medium">
                 Failing
+              </th>
+              <th scope="col" className="px-4 py-2 text-right font-medium">
+                Partial
               </th>
             </tr>
           </thead>
@@ -142,6 +145,19 @@ function PlatformHealth({ stats }: { stats: SiteStats }) {
                     {h ? (
                       h.failing > 0 ? (
                         num(h.failing)
+                      ) : (
+                        <span className="text-muted-foreground">0</span>
+                      )
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td
+                    className={`px-4 py-2 text-right tabular-nums${h && h.partial > 0 ? " font-medium" : ""}`}
+                  >
+                    {h ? (
+                      h.partial > 0 ? (
+                        num(h.partial)
                       ) : (
                         <span className="text-muted-foreground">0</span>
                       )
@@ -263,7 +279,7 @@ function Body({ stats }: { stats: SiteStats }) {
       <Section
         id="platforms"
         title="Platforms"
-        lead={`Collection health by applicant tracking system. ${num(stats.health.failing)} boards have recent failures; ${num(stats.health.dead)} retired.`}
+        lead={`Collection health by applicant tracking system. ${num(stats.health.failing)} boards have recent failures; ${num(stats.health.partial)} have partial runs; ${num(stats.health.dead)} retired.`}
       >
         <PlatformHealth stats={stats} />
       </Section>

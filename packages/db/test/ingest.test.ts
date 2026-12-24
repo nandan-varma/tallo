@@ -180,7 +180,10 @@ describe("diffOrFinish", () => {
     expect(result.changed).toEqual([]);
     expect(result.finalized).toMatchObject({ status: "complete", closed: 0 });
     expect((await row(run)).status).toBe("complete");
-    expect(await diffOrFinish(db, run, posting, finish, T + 2000)).toEqual(result);
+    expect(await diffOrFinish(db, run, posting, finish, T + 2000)).toEqual({
+      ...result,
+      finalized: { ...result.finalized!, applied: false },
+    });
   });
 
   it("a partial listing never closes through it", async () => {
@@ -270,7 +273,7 @@ describe("closure", () => {
   it("finalize is idempotent", async () => {
     const run = await start();
     const first = await finalize(db, run, fin(["1"]));
-    expect(await finalize(db, run, fin(["1"]))).toEqual(first);
+    expect(await finalize(db, run, fin(["1"]))).toEqual({ ...first, applied: false });
   });
 
   it("purges long-closed jobs and queues their orphaned blobs for GC", async () => {

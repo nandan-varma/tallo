@@ -120,6 +120,9 @@ const duration = (ms: number) =>
   ms >= 3_600_000 ? `${Math.round(ms / 3_600_000)} h` : minutes(ms);
 const boardName = (id: string) => id.slice(id.indexOf(":") + 1);
 
+/** Most consecutive wall-time-budget continuations a board may chain in one sweep before it costs an attempt. */
+export const MAX_CONTINUATIONS = 12;
+
 /** The in-process adaptive controller: lanes, deferral, global guard, cost meter, control file, status. */
 export class Sweep {
   readonly lanes: Lane[];
@@ -151,6 +154,8 @@ export class Sweep {
   private lastErrorLog = "";
   /** Boards another run holds (409 busy): when the first 409 came and how many retries since. */
   private held = new Map<string, { since: number; n: number }>();
+  /** Consecutive budget continuations used by each board in this sweep. */
+  private continuations = new Map<string, number>();
   private laneTimings = new Map<string, LaneTimings>();
   private lastBottleneckAt = 0;
   private lastStatusAt = 0;
@@ -465,6 +470,7 @@ export class Sweep {
     }
     if (verdict.kind === "retryable") {
       if (interrupted) {
+        this.continuations.delete(source.id);
         this.retryInterrupted(lane, source, attempts, verdict, now, "interrupted by sleep");
         return;
       }
@@ -472,23 +478,48 @@ export class Sweep {
       // attempt so a server that keeps answering this way cannot loop the board. One lapsed by sleep is
       // `interrupted` above and costs nothing.
       if (verdict.busy) {
+        this.continuations.delete(source.id);
         this.deferBusy(lane, source, attempts, verdict, now);
         this.checkBudget();
         this.pump();
         return;
       }
       if (this.global.paused) {
+        this.continuations.delete(source.id);
         this.retryInterrupted(lane, source, attempts, verdict, now, "interrupted by pause");
         return;
       }
+      // A board that hit its wall-time budget continues in another run without spending an attempt (a long
+      // first sync takes several runs); requeue it at once so it resumes as soon as its lane has a slot.
+      // The chain is capped so a board that never makes progress cannot loop forever in one sweep.
+      let capped = false;
+      if (verdict.continuous && verdict.retryAfterMs === undefined) {
+        const continued = this.continuations.get(source.id) ?? 0;
+        if (continued < MAX_CONTINUATIONS) {
+          this.continuations.set(source.id, continued + 1);
+          this.held.delete(source.id);
+          lane.deferred.push({ source, attempts, notBefore: now, reason: verdict.reason });
+          this.checkBudget();
+          this.pump();
+          return;
+        }
+        capped = true;
+        this.event(
+          `${lane.name}: ${name} continuation limit reached, treating the budget stop as an ordinary attempt`,
+        );
+      }
+      // Only a non-continuous verdict resets the chain; once capped, the counter stays for the rest of the sweep.
+      if (!capped) this.continuations.delete(source.id);
     }
     this.held.delete(source.id);
     if (verdict.kind === "ok") {
+      this.continuations.delete(source.id);
       this.mark(source.id, "complete", new Date(now).toISOString());
       lane.done++;
       lane.completions.push(now);
       if (clean) lane.onClean(now);
     } else if (verdict.kind === "permanent") {
+      this.continuations.delete(source.id);
       this.mark(source.id, "failed");
       lane.failedPermanent++;
       lane.note(`${name}: ${verdict.reason}`);

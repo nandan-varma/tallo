@@ -37,6 +37,13 @@ export interface BoardEntry {
 export interface LaneFreshness {
   total: number;
   oldestCompletedAt: string | null;
+  /**
+   * The 90th-percentile completion time: 90% of boards (counting never-completed as oldest) were completed at or
+   * after this instant. Null when fewer than 90% have completed. Robust to a few permanently failing boards.
+   */
+  p90CompletedAt: string | null;
+  /** Counted boards whose last attempt failed/partial, or that never completed. */
+  failing: number;
   buckets: Buckets;
 }
 
@@ -74,7 +81,10 @@ const emptyBuckets = (): Buckets => ({
   never: 0,
 });
 
-/** Every configured board with its lane, last completed time and the owner's choices. */
+/**
+ * Every configured, registered board with its lane, last completed time and the owner's choices. A configured
+ * board the server does not list (retired, or not registered yet) is left out: it cannot be collected by a pass.
+ */
 export function buildIndex(
   configured: SourceConfig[],
   state: Map<string, SourceState>,
@@ -82,39 +92,53 @@ export function buildIndex(
   choices: BoardChoices,
 ): BoardEntry[] {
   const laneOf = new Map(lanes.flatMap((l) => l.platforms.map((p) => [p, l.name] as const)));
-  return configured.map((s) => {
+  return configured.flatMap((s) => {
     const row = state.get(s.id);
-    return {
-      source: s.id,
-      lane: laneOf.get(s.platform) ?? null,
-      lastCompletedAt: row?.lastCompleteRunAt
-        ? new Date(row.lastCompleteRunAt * 1000).toISOString()
-        : null,
-      status: row?.lastStatus ?? null,
-      pinned: choices.pinned.has(s.id),
-      skipped: choices.skipped.has(s.id),
-      dead: isDeadOrRetiring(row),
-    };
+    if (!row) return [];
+    return [
+      {
+        source: s.id,
+        lane: laneOf.get(s.platform) ?? null,
+        lastCompletedAt: row.lastCompleteRunAt
+          ? new Date(row.lastCompleteRunAt * 1000).toISOString()
+          : null,
+        status: row.lastStatus ?? null,
+        pinned: choices.pinned.has(s.id),
+        skipped: choices.skipped.has(s.id),
+        dead: isDeadOrRetiring(row),
+      },
+    ];
   });
 }
 
 function laneNumbers(entries: BoardEntry[], now: number): LaneFreshness {
   const buckets = emptyBuckets();
   let oldest: number | null = null;
+  let failing = 0;
+  const times: number[] = [];
   for (const e of entries) {
+    if (!e.lastCompletedAt || e.status === "failed" || e.status === "partial") failing++;
     if (!e.lastCompletedAt) {
       buckets.never++;
+      // Never completed is the oldest possible state, so a lane with 10%+ never completed has no finite p90.
+      times.push(Number.NEGATIVE_INFINITY);
       continue;
     }
     const at = Date.parse(e.lastCompletedAt);
+    times.push(at);
     if (oldest === null || at < oldest) oldest = at;
     const days = (now - at) / DAY;
     const edge = EDGES.find(([, upTo]) => days < upTo);
     buckets[edge ? edge[0] : "d14plus"]++;
   }
+  times.sort((a, b) => a - b);
+  const rank = times.length ? Math.min(times.length - 1, Math.floor(times.length * 0.1)) : -1;
+  const p90 = rank >= 0 ? times[rank] : undefined;
   return {
     total: entries.length,
     oldestCompletedAt: oldest === null ? null : new Date(oldest).toISOString(),
+    p90CompletedAt: p90 === undefined || !Number.isFinite(p90) ? null : new Date(p90).toISOString(),
+    failing,
     buckets,
   };
 }

@@ -4,14 +4,14 @@ import { join } from "node:path";
 import type { Outcome, Timings } from "@tallo/collect";
 import type { SourceConfig } from "@tallo/contracts";
 import { breakerFor, createHostLimiter, HttpError, podKey } from "@tallo/http";
-import { requestHosts } from "@tallo/platforms";
+import { platforms, requestHosts } from "@tallo/platforms";
 import { afterEach, describe, expect, it } from "vitest";
 import { estimateCost, guardedFetch, planSweep, withErrorText } from "../src/sweep/board.ts";
 import { classifyError, classifyOutcome } from "../src/sweep/classify.ts";
 import { type RunBoard, Sweep, sweepPaths, type Timing } from "../src/sweep/controller.ts";
 import { boardGroup, Lane, TUNING, type Tuning } from "../src/sweep/lane.ts";
 import { formatStatus, setControl } from "../src/sweep/report.ts";
-import { type LaneDef, readEdits } from "../src/sweep/settings.ts";
+import { LANES, type LaneDef, readEdits } from "../src/sweep/settings.ts";
 import { bottleneckMessage, LaneTimings, sharesLine } from "../src/sweep/timing.ts";
 
 const board = (platform: string, key: string): SourceConfig => ({
@@ -38,7 +38,7 @@ const def = (name: string, concurrency: number, gapMs = 0, floorMs?: number): La
 });
 const outcome = (over: Partial<Outcome> = {}): Outcome =>
   ({
-    seenIds: [],
+    seenIds: ["p"],
     listingComplete: true,
     detailsComplete: true,
     emptyIsAuthoritative: false,
@@ -116,6 +116,58 @@ function setup(
 }
 afterEach(() => {
   dir = "";
+});
+
+describe("lane coverage", () => {
+  it("assigns every registered platform to exactly one lane", () => {
+    const assigned = LANES.flatMap((l) => l.platforms);
+    expect(new Set(assigned).size).toBe(assigned.length);
+    expect([...assigned].sort()).toEqual(Object.keys(platforms).sort());
+  });
+
+  it("keeps Workday on several pods under one IP-wide pace", () => {
+    const workday = LANES.find((l) => l.name === "workday");
+    expect(workday).toMatchObject({
+      platforms: ["workday"],
+      heavy: true,
+      multiHost: true,
+      maxRequestsPerSecond: 8,
+    });
+    expect(workday?.settings.perHost).toBeLessThanOrEqual(2);
+  });
+
+  it("pins the Eightfold search hosts to a fixed 1 request a second", () => {
+    for (const name of ["microsoft", "starbucks"]) {
+      const lane = LANES.find((l) => l.name === name)!;
+      expect(lane.settings).toMatchObject({
+        concurrency: 1,
+        ceiling: 1,
+        perHost: 1,
+        perHostCeiling: 1,
+        gapMs: 1000,
+        floorMs: 1000,
+      });
+    }
+    const employer = LANES.find((l) => l.name === "employer-sites")!;
+    expect(employer.floors?.qualcomm).toEqual({ perHost: 1, gapMs: 2500 });
+    for (const platform of ["morganstanley", "ericsson"])
+      expect(employer.floors?.[platform]).toEqual({ perHost: 1, gapMs: 1000 });
+  });
+
+  it("paces a lane's requests across hosts when maxRequestsPerSecond is set", async () => {
+    const started: number[] = [];
+    const l = new Lane({ ...def("workday", 2), maxRequestsPerSecond: 20 }, [], tuning, () => {});
+    const limiter = l.limiterFor("workday");
+    await Promise.all(
+      [0, 1, 2].map(() =>
+        limiter.run("a.wd1.myworkdayjobs.com", async () => {
+          started.push(Date.now());
+        }),
+      ),
+    );
+    started.sort((a, b) => a - b);
+    expect(started[2]! - started[0]!).toBeGreaterThanOrEqual(80);
+  });
 });
 
 describe("AIMD", () => {
@@ -659,7 +711,7 @@ describe("per-host 429", () => {
 });
 
 describe("learned limits", () => {
-  it("restores a faster gap than the configured start, and a slower one", () => {
+  it("restores a faster gap than the configured start, and caps a slower one", () => {
     const mk = () => {
       const events: string[] = [];
       const lane = new Lane(def("walmart", 1, 700, 250), [], tuning, (m) => events.push(m));
@@ -673,16 +725,45 @@ describe("learned limits", () => {
     expect(fast.settings.gapMs).toBe(250);
     const slow = mk().lane;
     slow.applyLearned(
-      { at: 0, perHost: 2, gapMs: 4000, last429At: null, perHostBad: null, hosts: {} },
+      {
+        at: 0,
+        perHost: 2,
+        gapMs: 4000,
+        last429At: null,
+        perHostBad: null,
+        badGap: 4000,
+        hosts: {},
+      },
       1000,
     );
-    expect(slow.settings.gapMs).toBe(4000);
+    // A poisoned gap of 4 s starts at the 2x cap (1.4 s) and its bad-gap guard is forgotten (above the cap).
+    expect(slow.settings.gapMs).toBe(1400);
+    slow.observe(200, undefined, 1000);
+    expect(slow.snapshot(2000)?.badGap).toBe(0);
   });
 
-  it("restores a multi-host lane's gap and its guard no slower than a host's cap", () => {
+  it("keeps a learned gap on a lane that starts at gap 0", () => {
+    const lane = new Lane(def("ashby", 4), [], tuning, () => {});
+    lane.applyLearned(
+      {
+        at: 0,
+        perHost: 2,
+        gapMs: 8000,
+        last429At: null,
+        perHostBad: null,
+        badGap: 8000,
+        hosts: {},
+      },
+      1000,
+    );
+    expect(lane.settings.gapMs).toBe(8000);
+    lane.observe(200, undefined, 1000);
+    expect(lane.snapshot(2000)?.badGap).toBe(8000);
+  });
+
+  it("ignores the poisoned multi-host gap left by a 429 storm (2026-12-24)", () => {
     const lane = new Lane({ ...def("workday", 6, 250), multiHost: true }, [], tuning, () => {});
-    // What a burst of IP-wide 429s left behind (2026-12-24): a 2-minute gap would hold every pod to one request in
-    // 2 minutes, a day per Workday board.
+    // What a burst of IP-wide 429s left behind: 30 s per request on every pod for a day.
     lane.applyLearned(
       {
         at: 0,
@@ -695,7 +776,9 @@ describe("learned limits", () => {
       },
       1000,
     );
-    expect(lane.settings.gapMs).toBe(tuning.hostGapCapMs);
+    expect(lane.settings.gapMs).toBe(500);
+    lane.observe(200, undefined, 1000);
+    expect(lane.snapshot(2000)?.badGap).toBe(0);
   });
 });
 
@@ -772,6 +855,140 @@ describe("sweep", () => {
     expect(order).toEqual(["x", "y", "z", "x"]);
     expect(t.lane("a").done).toBe(3);
     expect(readFileSync(t.paths.events, "utf8")).toMatch(/a: x deferred .*HTTP 503/);
+  });
+
+  it("continues a board that hit its time budget with progress past maxAttempts without spending attempts", async () => {
+    let calls = 0;
+    const t = setup([def("a", 1)], { a: ["x"] }, async () => {
+      calls++;
+      if (calls < 6)
+        return {
+          outcome: outcome({
+            listingComplete: false,
+            detailsComplete: false,
+            stoppedByBudget: true,
+            progressed: true,
+          }),
+          cost: { rows: 1, r2Puts: 0 },
+        };
+      return ok;
+    });
+    expect(await t.sweep.run()).toBe("finished");
+    expect(calls).toBe(6);
+    expect(t.lane("a").done).toBe(1);
+    expect(t.lane("a").stuck).toBe(0);
+    expect(
+      classifyOutcome(
+        outcome({
+          listingComplete: false,
+          detailsComplete: false,
+          stoppedByBudget: true,
+          progressed: true,
+        }),
+      ),
+    ).toEqual({ kind: "retryable", reason: "board time budget", continuous: true });
+  });
+
+  it("does not continue a budget stop without progress or hide listing and retry issues", () => {
+    expect(
+      classifyOutcome(
+        outcome({
+          listingComplete: false,
+          detailsComplete: false,
+          stoppedByBudget: true,
+        }),
+      ),
+    ).toEqual({ kind: "retryable", reason: "incomplete run" });
+    expect(
+      classifyOutcome(
+        outcome({
+          listingComplete: false,
+          detailsComplete: false,
+          stoppedByBudget: true,
+          progressed: false,
+        }),
+      ),
+    ).toEqual({ kind: "retryable", reason: "incomplete run" });
+    expect(
+      classifyOutcome(
+        outcome({
+          listingComplete: false,
+          detailsComplete: false,
+          stoppedByBudget: true,
+          progressed: true,
+          issues: [{ code: "pagination", message: "listed 9 distinct postings of 10" }],
+        }),
+      ),
+    ).toEqual({
+      kind: "retryable",
+      reason: "listed 9 distinct postings of 10",
+    });
+    expect(
+      classifyOutcome(
+        outcome({
+          listingComplete: false,
+          detailsComplete: false,
+          stoppedByBudget: true,
+          progressed: true,
+          issues: [
+            {
+              code: "detail",
+              message: "HTTP 429",
+              retryable: true,
+              retryAfterMs: 5000,
+            },
+          ],
+        }),
+      ),
+    ).toEqual({ kind: "retryable", reason: "HTTP 429", retryAfterMs: 5000 });
+  });
+
+  it("caps consecutive budget continuations per board in one sweep", async () => {
+    let calls = 0;
+    const t = setup(
+      [def("a", 1)],
+      { a: ["x"] },
+      async () => {
+        calls++;
+        return {
+          outcome: outcome({
+            listingComplete: false,
+            detailsComplete: false,
+            stoppedByBudget: true,
+            progressed: true,
+          }),
+          cost: { rows: 1, r2Puts: 0 },
+        };
+      },
+      { tuning: { ...tuning, maxAttempts: 2, deferBaseMs: 5, deferCapMs: 10 } },
+    );
+    expect(await t.sweep.run()).toBe("finished");
+    expect(calls).toBe(14);
+    expect(t.lane("a").stuck).toBe(1);
+    expect(readFileSync(t.paths.events, "utf8")).toMatch(/continuation limit reached/);
+  });
+
+  it("spends attempts on budget stops without progress", async () => {
+    let calls = 0;
+    const t = setup(
+      [def("a", 1)],
+      { a: ["x"] },
+      async () => {
+        calls++;
+        return {
+          outcome: outcome({
+            listingComplete: false,
+            detailsComplete: false,
+            stoppedByBudget: true,
+          }),
+          cost: { rows: 1, r2Puts: 0 },
+        };
+      },
+      { tuning: { ...tuning, maxAttempts: 2, deferBaseMs: 5, deferCapMs: 10 } },
+    );
+    expect(await t.sweep.run()).toBe("finished");
+    expect(calls).toBe(2);
+    expect(t.lane("a").stuck).toBe(1);
   });
 
   it("marks a board stuck after the maximum attempts, with the reason", async () => {
@@ -1566,6 +1783,11 @@ describe("settings and classification", () => {
       "permanent",
     );
     expect(classifyOutcome(outcome()).kind).toBe("ok");
+    expect(classifyOutcome(outcome({ seenIds: [], emptyIsAuthoritative: true })).kind).toBe("ok");
+    expect(classifyOutcome(outcome({ seenIds: [], emptyIsAuthoritative: false }))).toEqual({
+      kind: "permanent",
+      reason: "empty listing (not authoritative)",
+    });
     expect(classifyOutcome(outcome({ listingComplete: false, boardNotFound: true })).kind).toBe(
       "permanent",
     );

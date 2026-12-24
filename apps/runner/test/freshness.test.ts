@@ -73,6 +73,7 @@ describe("catalogue freshness", () => {
     ["b:never", row(null)],
     ["b:dead", row(30, { status: "dead" })],
     ["b:skipped", row(40)],
+    ["zzz:nolane", row(100, { id: "zzz:nolane" })],
   ]);
   const choices: BoardChoices = { pinned: new Set(["a:old"]), skipped: new Set(["b:skipped"]) };
 
@@ -125,11 +126,46 @@ describe("catalogue freshness", () => {
     expect(f.lanes.none).toBeUndefined();
   });
 
+  it("leaves configured boards the server has not registered out of the index", () => {
+    const configured = [board("a", "registered"), board("a", "retired")];
+    const state = new Map<string, SourceState>([["a:registered", row(1, { id: "a:registered" })]]);
+    const index = buildIndex(configured, state, lanes, noChoices());
+    expect(index.map((e) => e.source)).toEqual(["a:registered"]);
+  });
+
   it("says nothing is complete when no board ever was", () => {
-    const f = summarize(buildIndex([board("a", "x")], new Map(), lanes, noChoices()), NOW);
+    const state = new Map<string, SourceState>([
+      ["a:x", row(null, { id: "a:x", lastStatus: "complete" })],
+    ]);
+    const f = summarize(buildIndex([board("a", "x")], state, lanes, noChoices()), NOW);
     expect(f.oldestCompletedAt).toBeNull();
     expect(f.medianCompletedAt).toBeNull();
+    expect(f.p90CompletedAt).toBeNull();
+    expect(f.failing).toBe(1);
     expect(f.buckets.never).toBe(1);
+  });
+
+  it("measures the 90th percentile so a few failing boards do not make the whole lane stale", () => {
+    const boards = [
+      ...Array.from({ length: 9 }, (_, i) => board("a", `fresh${i}`)),
+      board("a", "stuck"),
+    ];
+    const state = new Map<string, SourceState>(
+      boards.map((b) => [
+        b.id,
+        row(b.key === "stuck" ? 20 : 0.1, {
+          id: b.id,
+          ...(b.key === "stuck" ? { lastStatus: "failed" } : {}),
+        }),
+      ]),
+    );
+    const f = summarize(buildIndex(boards, state, lanes, noChoices()), NOW);
+    expect(f.oldestCompletedAt).toBe(new Date(ago(20) * 1000).toISOString());
+    expect(f.p90CompletedAt).toBe(new Date(ago(0.1) * 1000).toISOString());
+    expect(f.failing).toBe(1);
+    expect(f.lanes.a?.oldestCompletedAt).toBe(new Date(ago(20) * 1000).toISOString());
+    expect(f.lanes.a?.p90CompletedAt).toBe(new Date(ago(0.1) * 1000).toISOString());
+    expect(f.lanes.a?.failing).toBe(1);
   });
 
   it("plans a pass without skipped boards and with pinned ones first", () => {
@@ -189,7 +225,7 @@ const fast: Timing = {
 };
 const ok = {
   outcome: {
-    seenIds: [],
+    seenIds: ["p"],
     listingComplete: true,
     detailsComplete: true,
     emptyIsAuthoritative: false,
@@ -223,7 +259,10 @@ describe("a pass writes the freshness files", () => {
   function setup(run: (id: string) => Promise<typeof ok>) {
     const dir = mkdtempSync(join(tmpdir(), "fresh-"));
     const paths = sweepPaths(dir);
-    const index = buildIndex(configured, new Map(), lanes, noChoices());
+    const registered = new Map<string, SourceState>(
+      configured.map((b) => [b.id, row(null, { id: b.id, lastStatus: null })]),
+    );
+    const index = buildIndex(configured, registered, lanes, noChoices());
     const sweep = new Sweep({
       lanes: [lanes[0] as LaneDef],
       work: new Map([["a", [...configured]]]),
