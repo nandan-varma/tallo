@@ -1,7 +1,7 @@
 import { prepareJob } from "@tallo/catalog";
 import { jobFactsSchema } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
-import { PostingGone, platformFor, successfactors } from "../src/index.ts";
+import { PostingGone, platformFor, SchemaError, successfactors } from "../src/index.ts";
 import { drain, source, textCtx, textFixture } from "./helpers.ts";
 
 const src = source("successfactors", "careers.jetblue.com");
@@ -104,10 +104,87 @@ describe("successfactors", () => {
     });
   });
 
-  it("treats a page without the posting as gone", async () => {
+  it("turns a 404 or 410 into a gone posting", async () => {
+    const posting = { id: "1", listing: { url: "https://careers.jetblue.com/job/x/1/" } };
+    for (const status of [404, 410]) {
+      const { ctx } = textCtx("");
+      ctx.http.getText = async () => {
+        throw Object.assign(new Error(`HTTP ${status}`), { status });
+      };
+      await expect(successfactors.detail?.(src, posting, ctx)).rejects.toBeInstanceOf(PostingGone);
+    }
+  });
+
+  it("fails on a page without the posting markup instead of closing the posting", async () => {
     const posting = { id: "1", listing: { url: "https://careers.jetblue.com/job/x/1/" } };
     const { ctx } = textCtx("<html><body>not found</body></html>");
-    await expect(successfactors.detail?.(src, posting, ctx)).rejects.toBeInstanceOf(PostingGone);
+    await expect(successfactors.detail?.(src, posting, ctx)).rejects.toThrow(SchemaError);
+  });
+
+  it("lists and maps SAP's RSS sitemap and Career Site Builder job page", async () => {
+    const sap = source("successfactors", "careers.sap.com");
+    expect(platformFor(sap).id).toBe("successfactors");
+    const { items, result } = await drain(
+      successfactors.list(sap, textCtx(textFixture("successfactors-sap-sitemap.xml")).ctx),
+    );
+    expect(result).toEqual({ complete: true, emptyIsAuthoritative: false });
+    expect(items.map((posting) => posting.id)).toEqual(["1455835233", "1452354533"]);
+    expect(items[0]?.listing).toEqual({
+      id: "1455835233",
+      url: "https://careers.sap.com/job/Tokyo-Account-Executive-Corporate-Strategic-Toky-100-0004/1455835233/",
+    });
+    const posting = {
+      id: "1451503133",
+      listing: {
+        id: "1451503133",
+        url: "https://careers.sap.com/job/Tokyo-High-tech-Business-Process-Senior-Consultant-Japan-Toky-100-0004/1451503133/",
+      },
+    };
+    const { ctx, urls } = textCtx(textFixture("successfactors-sap-job.html"));
+    const detail = await successfactors.detail?.(sap, posting, ctx);
+    expect(urls).toEqual([posting.listing.url]);
+    const job = successfactors.map({ ...posting, detail }, sap);
+    expect(job).toMatchObject({
+      postingId: posting.id,
+      title: "High-tech Business Process Senior Consultant - Japan",
+      url: posting.listing.url,
+      department: "Consulting and Professional Services",
+      postedAt: "2026-12-24T02:00:00.000Z",
+      applyUrl: "https://careers.sap.com/talentcommunity/apply/1451503133/?locale=en_US",
+    });
+    expect(job.locations[0]).toMatchObject({
+      city: "Tokyo",
+      region: "Toky",
+      country: "JP",
+    });
+    expect(job.description).toContain("We help the world run better");
+    expect(job.extras).toMatchObject({
+      organization: "SAP",
+      properties: {
+        facility: "459927",
+        location: "Tokyo, Tokyo, JP, 100-0004",
+        shifttype: "Regular Full Time",
+      },
+    });
+    expect(jobFactsSchema.safeParse((await prepareJob(job, sap, sha)).facts).success).toBe(true);
+    const streetPosting = {
+      id: "1452354533",
+      listing: {
+        id: "1452354533",
+        url: "https://careers.sap.com/job/Bangalore-Cyber-Security-Design-Sr-Specialist-560066/1452354533/",
+      },
+    };
+    const streetDetail = await successfactors.detail?.(
+      sap,
+      streetPosting,
+      textCtx(textFixture("successfactors-sap-street-job.html")).ctx,
+    );
+    const streetJob = successfactors.map({ ...streetPosting, detail: streetDetail }, sap);
+    expect(streetJob.locations[0]?.text).toBe("Bangalore, IN, 560066");
+    expect(streetJob.locations[0]?.city).toBeUndefined();
+    expect(streetJob.extras).toMatchObject({
+      properties: { location: "Bangalore, IN, 560066" },
+    });
   });
 
   it("only accepts the stated date format, leaving other text untyped", async () => {
