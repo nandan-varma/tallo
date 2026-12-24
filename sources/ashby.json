@@ -212,6 +212,10 @@
   "company": "Sciforium"
  },
  {
+  "key": "ServiceTitan",
+  "company": "ServiceTitan"
+ },
+ {
   "key": "Strava",
   "company": "Strava"
  },
@@ -258,6 +262,10 @@
  {
   "key": "abby-care",
   "company": "Abby Care"
+ },
+ {
+  "key": "abnormal.ai",
+  "company": "Abnormal"
  },
  {
   "key": "abound",
@@ -592,6 +600,10 @@
   "company": "Ambrook"
  },
  {
+  "key": "amca",
+  "company": "Amca"
+ },
+ {
   "key": "amenitiz",
   "company": "Amenitiz Solutions"
  },
@@ -756,10 +768,6 @@
   "company": "Apify Technologies s.r.o."
  },
  {
-  "key": "apiphany",
-  "company": "Apiphany"
- },
- {
   "key": "apolink",
   "company": "Apolink"
  },
@@ -874,6 +882,10 @@
  {
   "key": "arketa",
   "company": "Arketa"
+ },
+ {
+  "key": "arkoselabs",
+  "company": "Arkose Labs"
  },
  {
   "key": "arlo",
@@ -1616,6 +1628,10 @@
   "company": "Bree"
  },
  {
+  "key": "breeze",
+  "company": "Breeze"
+ },
+ {
   "key": "brelle",
   "company": "Brelle"
  },
@@ -1634,10 +1650,6 @@
  {
   "key": "bridger",
   "company": "Bridger"
- },
- {
-  "key": "brighterly",
-  "company": "Brighterly"
  },
  {
   "key": "brighterway",
@@ -1754,10 +1766,6 @@
  {
   "key": "c1",
   "company": "C1"
- },
- {
-  "key": "c898d712-c4ab-4157-954a-5df226a781e2",
-  "company": "Thoughtworks"
  },
  {
   "key": "cadregs",
@@ -2132,6 +2140,10 @@
   "company": "Clarion"
  },
  {
+  "key": "claritymovescapital",
+  "company": "Clarity"
+ },
+ {
   "key": "claritypay",
   "company": "ClarityPay"
  },
@@ -2384,10 +2396,6 @@
   "company": "Condor Software"
  },
  {
-  "key": "conductor",
-  "company": "Conductor"
- },
- {
   "key": "conductorai",
   "company": "ConductorAI"
  },
@@ -2432,10 +2440,6 @@
   "company": "Constructor"
  },
  {
-  "key": "context",
-  "company": "Context"
- },
- {
   "key": "contoro",
   "company": "Contoro Inc."
  },
@@ -2470,10 +2474,6 @@
  {
   "key": "coram-ai",
   "company": "Coram AI"
- },
- {
-  "key": "coreoftheheart",
-  "company": "Core of the Heart"
  },
  {
   "key": "coreplan",
@@ -2560,11 +2560,11 @@
   "company": "Credit Genie"
  },
  {
-  "key": "crisp",
-  "company": "Crisp"
+  "key": "cribl",
+  "company": "Cribl"
  },
  {
-  "key": "crispgrowth",
+  "key": "crisp",
   "company": "Crisp"
  },
  {
@@ -2778,6 +2778,10 @@
  {
   "key": "deeter-analytics",
   "company": "Deeter Analytics"
+ },
+ {
+  "key": "defenseunicorns",
+  "company": "Defense Unicorns"
  },
  {
   "key": "deft-ai",
@@ -3576,10 +3580,6 @@
   "company": "Finch Legal"
  },
  {
-  "key": "findarbor",
-  "company": "Arbor"
- },
- {
   "key": "finni-health",
   "company": "Finni Health"
  },
@@ -4244,10 +4244,6 @@
   "company": "Gradera Inc."
  },
  {
-  "key": "gradient",
-  "company": "gradient"
- },
- {
   "key": "gradient-labs",
   "company": "Gradient Labs"
  },
@@ -4270,10 +4266,6 @@
  {
   "key": "grapevine",
   "company": "Grapevine"
- },
- {
-  "key": "graphite",
-  "company": "Graphite"
  },
  {
   "key": "graphitehq",
@@ -4434,6 +4426,10 @@
  {
   "key": "harmonic-security-inc",
   "company": "Harmonic Security, Inc"
+ },
+ {
+  "key": "harmony",
+  "company": "Harmony"
  },
  {
   "key": "harperinsure",
@@ -5092,7 +5088,7 @@
   "company": "iyo"
  },
  {
-  "key": "jack-jill-external-ats",
+  "key": "jack-jill",
   "company": "Jack & Jill"
  },
  {
@@ -5512,6 +5508,10 @@
   "company": "LatamCent"
  },
  {
+  "key": "latchbio",
+  "company": "LatchBio"
+ },
+ {
   "key": "latent",
   "company": "Latent"
  },
@@ -5542,6 +5542,10 @@
  {
   "key": "layerfi",
   "company": "Layer Financial Technologies"
+ },
+ {
+  "key": "layerzerolabs",
+  "company": "LayerZero Labs"
  },
  {
   "key": "lazer",
@@ -5696,10 +5700,6 @@
   "company": "Limbic"
  },
  {
-  "key": "limble",
-  "company": "Limble"
- },
- {
   "key": "linear",
   "company": "Linear"
  },
@@ -5790,10 +5790,6 @@
  {
   "key": "lottie",
   "company": "Lottie"
- },
- {
-  "key": "lotushealth",
-  "company": "Lotus Health AI"
  },
  {
   "key": "loula",
@@ -5974,6 +5970,10 @@
  {
   "key": "manifest-law",
   "company": "Manifest Law"
+ },
+ {
+  "key": "manychat",
+  "company": "Manychat"
  },
  {
   "key": "mapbox",
@@ -7220,6 +7220,10 @@
   "company": "Overflow"
  },
  {
+  "key": "overstory",
+  "company": "Overstory"
+ },
+ {
   "key": "overtone",
   "company": "Overtone"
  },
@@ -7302,10 +7306,6 @@
  {
   "key": "panther-life-sciences",
   "company": "Panther Life Sciences"
- },
- {
-  "key": "parabola-io",
-  "company": "Parabola"
  },
  {
   "key": "paradigm",
@@ -7988,6 +7988,10 @@
   "company": "Provision"
  },
  {
+  "key": "prowork.ai",
+  "company": "ProWork"
+ },
+ {
   "key": "proxima",
   "company": "Proxima"
  },
@@ -8486,10 +8490,6 @@
  {
   "key": "rillet",
   "company": "Rillet"
- },
- {
-  "key": "riseguide",
-  "company": "RiseGuide"
  },
  {
   "key": "risklabs",
@@ -10090,6 +10090,10 @@
  {
   "key": "thought-machine",
   "company": "Thought Machine"
+ },
+ {
+  "key": "thoughtworks",
+  "company": "Thoughtworks"
  },
  {
   "key": "thread-ai",

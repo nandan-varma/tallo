@@ -152,10 +152,6 @@
   "company": "Adora Technologies Inc"
  },
  {
-  "key": "adventus",
-  "company": "Adventus"
- },
- {
   "key": "adverum",
   "company": "Adverum Biotechnologies, Inc."
  },
@@ -720,10 +716,6 @@
   "company": "Badge"
  },
  {
-  "key": "balbix",
-  "company": "Balbix"
- },
- {
   "key": "bamko",
   "company": "BAMKO"
  },
@@ -1232,10 +1224,6 @@
   "company": "City IT"
  },
  {
-  "key": "celaralabs",
-  "company": "Celara"
- },
- {
   "key": "celerion",
   "company": "Celerion"
  },
@@ -1532,10 +1520,6 @@
   "params": {
    "region": "eu"
   }
- },
- {
-  "key": "cority",
-  "company": "Cority"
  },
  {
   "key": "coupa",
@@ -2070,10 +2054,6 @@
   "company": "Energy Recovery"
  },
  {
-  "key": "enforceconsulting",
-  "company": "Enforce Consulting"
- },
- {
   "key": "enhanced-us",
   "company": "Enhanced Games"
  },
@@ -2558,10 +2538,6 @@
   "company": "Wing Assistant"
  },
  {
-  "key": "getzuma",
-  "company": "Zuma"
- },
- {
   "key": "ghj",
   "company": "GHJ"
  },
@@ -2756,10 +2732,6 @@
  {
   "key": "happyhiller",
   "company": "Hiller Plumbing, Heating, Cooling & Electrical"
- },
- {
-  "key": "harmony",
-  "company": "Harmony"
  },
  {
   "key": "harrisonst",
@@ -3440,10 +3412,6 @@
  {
   "key": "last-energy",
   "company": "Last Energy"
- },
- {
-  "key": "latch",
-  "company": "LatchBio"
  },
  {
   "key": "latitudeinc",
@@ -4454,10 +4422,6 @@
   "company": "Pattern"
  },
  {
-  "key": "payactiv",
-  "company": "Payactiv"
- },
- {
   "key": "payjoy",
   "company": "PayJoy"
  },
@@ -5288,16 +5252,16 @@
   "company": "Laminar"
  },
  {
-  "key": "rupa",
-  "company": "Rupa Health"
- },
- {
   "key": "rws",
   "company": "RWS TrainAI"
  },
  {
   "key": "RyzLabs",
   "company": "RYZ Labs"
+ },
+ {
+  "key": "safe",
+  "company": "Safe Security"
  },
  {
   "key": "safran-ai",
@@ -5358,10 +5322,6 @@
  {
   "key": "scality",
   "company": "Scality"
- },
- {
-  "key": "scheduleengine",
-  "company": "Schedule Engine"
  },
  {
   "key": "schmidt-entities",
@@ -5466,10 +5426,6 @@
  {
   "key": "shieldai",
   "company": "Shield AI"
- },
- {
-  "key": "shiru",
-  "company": "Shiru"
  },
  {
   "key": "shopback-2",
@@ -6970,9 +6926,5 @@
  {
   "key": "zurichinstruments",
   "company": "Zurich Instruments"
- },
- {
-  "key": "zushealth",
-  "company": "Zus Health"
  }
 ]

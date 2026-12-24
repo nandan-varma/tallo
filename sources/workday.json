@@ -1255,6 +1255,13 @@
   }
  },
  {
+  "key": "exadel/Exadel",
+  "company": "Exadel",
+  "params": {
+   "wd": "wd503"
+  }
+ },
+ {
   "key": "exelixis/exel",
   "company": "Exelixis",
   "params": {
@@ -1509,6 +1516,13 @@
  {
   "key": "godirect/voya_jobs",
   "company": "Voya Financial",
+  "params": {
+   "wd": "wd5"
+  }
+ },
+ {
+  "key": "goodwinprocter/External_Careers",
+  "company": "Goodwin Procter",
   "params": {
    "wd": "wd5"
   }

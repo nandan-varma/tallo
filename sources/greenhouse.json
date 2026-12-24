@@ -124,10 +124,6 @@
   "company": "ABBYY"
  },
  {
-  "key": "abc",
-  "company": "ThoughtWorks_new"
- },
- {
   "key": "abcellera",
   "company": "AbCellera"
  },
@@ -138,10 +134,6 @@
  {
   "key": "able",
   "company": "Able"
- },
- {
-  "key": "abnormalsecurity",
-  "company": "Abnormal"
  },
  {
   "key": "abricareinc",
@@ -508,10 +500,6 @@
   "company": "AirCapture"
  },
  {
-  "key": "airia",
-  "company": "Airia"
- },
- {
   "key": "airnorth",
   "company": "Air North"
  },
@@ -684,10 +672,6 @@
   "company": "Ally Behavior Centers"
  },
  {
-  "key": "alma31",
-  "company": "Alma"
- },
- {
   "key": "aloyoga",
   "company": "ALO"
  },
@@ -740,10 +724,6 @@
   "company": "Altamira for freelancers"
  },
  {
-  "key": "altanaai",
-  "company": "Altana"
- },
- {
   "key": "altaresourcetechnologiesinc",
   "company": "Alta Resource Technologies"
  },
@@ -786,10 +766,6 @@
  {
   "key": "amarok",
   "company": "AMAROK"
- },
- {
-  "key": "amca",
-  "company": "Amca"
  },
  {
   "key": "ame",
@@ -974,10 +950,6 @@
  {
   "key": "apollobehaviorservices",
   "company": "Apollo Behavior"
- },
- {
-  "key": "apolloio",
-  "company": "Apollo.io"
  },
  {
   "key": "apparatus",
@@ -1412,10 +1384,6 @@
   "company": "Atwell, LLC"
  },
  {
-  "key": "auctane",
-  "company": "Auctane"
- },
- {
   "key": "audaxgroup",
   "company": "Audax Group"
  },
@@ -1474,10 +1442,6 @@
  {
   "key": "autods",
   "company": "AutoDS"
- },
- {
-  "key": "automatticcareers",
-  "company": "Automattic Careers"
  },
  {
   "key": "automox",
@@ -1754,10 +1718,6 @@
  {
   "key": "baton",
   "company": "Baton (A Ryder Technology Lab)"
- },
- {
-  "key": "baubap",
-  "company": "Baubap"
  },
  {
   "key": "bauerhockeycascademaveriklacrosse",
@@ -2320,10 +2280,6 @@
   "company": "Braze"
  },
  {
-  "key": "breezecash",
-  "company": "Breeze"
- },
- {
   "key": "breezeway",
   "company": "Breezeway"
  },
@@ -2402,6 +2358,10 @@
  {
   "key": "broadwayventures",
   "company": "Broadway Ventures"
+ },
+ {
+  "key": "browserbaseinc",
+  "company": "Browserbase"
  },
  {
   "key": "brph",
@@ -3628,10 +3588,6 @@
   "company": "Courier Health"
  },
  {
-  "key": "coursera",
-  "company": "Coursera"
- },
- {
   "key": "covar",
   "company": "CoVar"
  },
@@ -3698,10 +3654,6 @@
  {
   "key": "crexi",
   "company": "Crexi"
- },
- {
-  "key": "cribl",
-  "company": "Cribl"
  },
  {
   "key": "crisprecruit",
@@ -3896,10 +3848,6 @@
   "company": "Daybreak Health"
  },
  {
-  "key": "daylight",
-  "company": "Daylight"
- },
- {
   "key": "daymarkhealth",
   "company": "Daymark Health"
  },
@@ -3954,10 +3902,6 @@
  {
   "key": "defensenewscareers",
   "company": "Defense News"
- },
- {
-  "key": "defenseunicorns",
-  "company": "Defense Unicorns"
  },
  {
   "key": "definitivehc",
@@ -4286,10 +4230,6 @@
  {
   "key": "dreemhealth",
   "company": "Dreem Health"
- },
- {
-  "key": "drivewealth",
-  "company": "DriveWealth"
  },
  {
   "key": "drizquierdocharterschools",
@@ -4652,6 +4592,10 @@
   "company": "LINQ"
  },
  {
+  "key": "emtrain",
+  "company": "Emtrain"
+ },
+ {
   "key": "enavatecareers",
   "company": "Enavate"
  },
@@ -4920,10 +4864,6 @@
   "company": "Essential Anesthesia Management"
  },
  {
-  "key": "etchedai",
-  "company": "Etched"
- },
- {
   "key": "etec",
   "company": "energytec.ai"
  },
@@ -5026,10 +4966,6 @@
  {
   "key": "evydtech",
   "company": "EVYD Technology"
- },
- {
-  "key": "exadelinc",
-  "company": "Exadel Inc (Website)"
  },
  {
   "key": "exame",
@@ -5624,10 +5560,6 @@
   "company": "Formlabsinternships"
  },
  {
-  "key": "forsgrenassociates",
-  "company": "Forsgren Associates"
- },
- {
   "key": "forter",
   "company": "Forter"
  },
@@ -6016,10 +5948,6 @@
   "company": "Get Well Network"
  },
  {
-  "key": "getyourguide",
-  "company": "GetYourGuide"
- },
- {
   "key": "gge-asia",
   "company": "Guidepost Global Education Asia"
  },
@@ -6030,10 +5958,6 @@
  {
   "key": "gigfinesse",
   "company": "GigFinesse"
- },
- {
-  "key": "gillig",
-  "company": "GILLIG"
  },
  {
   "key": "gingerlabsinc",
@@ -6250,10 +6174,6 @@
  {
   "key": "goodwaygroup",
   "company": "Goodway Group"
- },
- {
-  "key": "goodwin",
-  "company": "Goodwin"
  },
  {
   "key": "googlefiber",
@@ -6486,10 +6406,6 @@
  {
   "key": "gtslivingfoods",
   "company": "GT'S Living Foods"
- },
- {
-  "key": "guardianrestoration",
-  "company": "Guardian Restoration"
  },
  {
   "key": "guardsquare",
@@ -6814,10 +6730,6 @@
  {
   "key": "hiram",
   "company": "Hiram Animal Hospital"
- },
- {
-  "key": "hive",
-  "company": "Hive"
  },
  {
   "key": "hivefinancialsystems",
@@ -8136,10 +8048,6 @@
   "company": "KBRA"
  },
  {
-  "key": "kronosresearch",
-  "company": "Kronos Research"
- },
- {
   "key": "kulficollective",
   "company": "Kulfi Collective"
  },
@@ -8262,10 +8170,6 @@
  {
   "key": "layerhealth",
   "company": "Layer Health"
- },
- {
-  "key": "layerzerolabs",
-  "company": "LayerZero Labs"
  },
  {
   "key": "lazarusenterprises",
@@ -8824,10 +8728,6 @@
   "company": "Mantra Health"
  },
  {
-  "key": "manychat",
-  "company": "Manychat"
- },
- {
   "key": "map",
   "company": "VML MAP"
  },
@@ -8870,10 +8770,6 @@
  {
   "key": "marqueeig1",
   "company": "marqueeig1"
- },
- {
-  "key": "marqvision",
-  "company": "MarqVision"
  },
  {
   "key": "marscousg",
@@ -12500,10 +12396,6 @@
   "company": "Salsify"
  },
  {
-  "key": "saltbox",
-  "company": "Saltbox"
- },
- {
   "key": "saltsecurity",
   "company": "saltsecurity"
  },
@@ -12906,10 +12798,6 @@
  {
   "key": "shakepay",
   "company": "Shakepay"
- },
- {
-  "key": "shapercapital",
-  "company": "Shaper Capital"
  },
  {
   "key": "sharkninjaoperatingllc",
@@ -14184,10 +14072,6 @@
   "company": "TD Thornton"
  },
  {
-  "key": "teachablecareers",
-  "company": "Teachable"
- },
- {
   "key": "teachstone",
   "company": "teachstone"
  },
@@ -14538,10 +14422,6 @@
  {
   "key": "theorchard",
   "company": "theorchard"
- },
- {
-  "key": "theoriamedical",
-  "company": "theoriamedical"
  },
  {
   "key": "theperiscopegroup",
@@ -15464,6 +15344,10 @@
   "company": "Velora"
  },
  {
+  "key": "venncity",
+  "company": "Venn City"
+ },
+ {
   "key": "venturatravel",
   "company": "venturatravel"
  },
@@ -16118,10 +16002,6 @@
  {
   "key": "ww",
   "company": "Weight Watchers"
- },
- {
-  "key": "xai",
-  "company": "xAI"
  },
  {
   "key": "xairatherapeutics",
