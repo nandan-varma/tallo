@@ -273,6 +273,11 @@ The page shows the snapshot's as-of time rather than relative labels, so a cache
 leaves the last row in place (logged as `job: "site-stats"`). To refresh by hand, run the hourly cron from the
 dashboard. Change the numbers in `packages/db/src/site-stats.ts`.
 
+`GET /status.json` returns the headline fields (`asOf`, `boards`, `freshness.listed1d`, `listed7d`, `newestRunAt`)
+for `scripts/liveness.ts`, which fails the daily `liveness` workflow when fewer than 70% of boards listed in the last
+day or the hourly snapshot / newest collection run is more than 6 hours old. It shares the one-hour edge cache with
+the page and is not part of the `/v1` public API.
+
 ## Weekly check (five minutes)
 
 1. Has a sweep run in the last two weeks? `tallo sources` lists boards by last listing; run `tallo sync` if many are old.

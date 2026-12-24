@@ -23,9 +23,9 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261216.1",
+    "@cloudflare/workers-types": "^5.20261217.1",
     "cf": "1.4.0",
-    "wrangler": "4.176.0"
+    "wrangler": "4.176.2"
   },
   "exports": {
     "./app": "./src/app.ts"
