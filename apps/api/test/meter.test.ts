@@ -91,6 +91,24 @@ describe("meterD1", () => {
     expect(cost).toEqual({ statements: 0, rows_read: null, rows_written: null, rows_returned: 0 });
   });
 
+  it("forwards statement members the meter does not wrap to the underlying statement", async () => {
+    const statement = {
+      bind: () => statement,
+      all: async () => ({ results: [] }),
+      run: async () => ({ results: [] }),
+      first: async () => null,
+      raw: async () => [],
+      columnNames: ["id"],
+      label(this: { columnNames: string[] }) {
+        return this.columnNames.join(",");
+      },
+    };
+    const d1 = { prepare: () => statement, batch: async () => [] };
+    const wrapped = meterD1(d1 as unknown as D1Like).prepare("SELECT 1");
+    expect((wrapped as unknown as typeof statement).columnNames).toEqual(["id"]);
+    expect((wrapped as unknown as typeof statement).label()).toBe("id");
+  });
+
   it("keeps each request's cost apart when two run at once", async () => {
     const { d1 } = fakeD1({
       "SELECT 6": { results: [{ a: 1 }], meta: { rows_read: 1 } },

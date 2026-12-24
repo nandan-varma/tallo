@@ -804,7 +804,8 @@ export async function purgeClosedPage(
             isNotNull(jobs.closedAt),
             lt(jobs.closedAt, cutoff),
           ),
-        ),
+        )
+        .returning({ id: jobs.id }),
       ...enqueueBlobGcStatements(db, orphanHashes, now),
     ];
     const results = (await batch(db, statements)) as unknown[];
@@ -1180,7 +1181,12 @@ async function retirePage(
           ),
       );
     deleteIndex = statements.length;
-    statements.push(db.delete(jobs).where(sql`${jobs.id} IN ${jsonIds(pageIds)}`));
+    statements.push(
+      db
+        .delete(jobs)
+        .where(sql`${jobs.id} IN ${jsonIds(pageIds)}`)
+        .returning({ id: jobs.id }),
+    );
     if (orphanJdHashes.length > 0)
       statements.push(...enqueueBlobGcStatements(db, orphanJdHashes, now));
     // Mid-retirement: explicit status keeps the schedule/collector away while pages remain.
@@ -1207,7 +1213,12 @@ async function retirePage(
       );
     deleteIndex = statements.length;
     // Final page: delete every remaining job of the retiring sources by source_id (small-path shape).
-    statements.push(db.delete(jobs).where(sql`${jobs.sourceId} IN ${jsonIds(sourceIds)}`));
+    statements.push(
+      db
+        .delete(jobs)
+        .where(sql`${jobs.sourceId} IN ${jsonIds(sourceIds)}`)
+        .returning({ id: jobs.id }),
+    );
     if (orphanJdHashes.length > 0)
       statements.push(...enqueueBlobGcStatements(db, orphanJdHashes, now));
     statements.push(

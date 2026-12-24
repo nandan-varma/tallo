@@ -38,7 +38,11 @@ export interface MaintenancePage {
 /** Hash count per queue statement: keeps the bound JSON parameter well under D1's statement size cap. */
 const BLOB_GC_INSERT_CHUNK = 1000;
 
-/** Insert one or more queue statements for the distinct hashes, refreshing queued_at on conflict. */
+/**
+ * Insert one or more queue statements for the distinct hashes, refreshing queued_at on conflict.
+ * Built through drizzle (not `db.run(sql)`): drizzle's D1 batch driver maps each item through its
+ * prepared query's `stmt`, so a raw SQL item would fail there before reaching the binding.
+ */
 export function enqueueBlobGcStatements(
   db: Db,
   hashes: readonly string[],
@@ -46,9 +50,14 @@ export function enqueueBlobGcStatements(
 ): BatchItem<"sqlite">[] {
   const unique = [...new Set(hashes)];
   return chunks(unique, BLOB_GC_INSERT_CHUNK).map((part) =>
-    db.run(
-      sql`INSERT INTO blob_gc (hash, queued_at) SELECT value, ${now} FROM json_each(${JSON.stringify(part)}) WHERE true ON CONFLICT(hash) DO UPDATE SET queued_at = excluded.queued_at`,
-    ),
+    db
+      .insert(blobGc)
+      // `WHERE true` disambiguates ON CONFLICT from a JOIN's ON clause after a SELECT source.
+      .select(sql`SELECT value, ${now} FROM json_each(${JSON.stringify(part)}) WHERE true`)
+      .onConflictDoUpdate({
+        target: blobGc.hash,
+        set: { queuedAt: sql`excluded.queued_at` },
+      }),
   );
 }
 
@@ -183,7 +192,8 @@ export async function drainBlobGc(
                   sql`${jobs.jdHash} IN ${jsonIds(missingReferenced)}`,
                   sql`${jobs.sourceHash} != ''`,
                 ),
-              );
+              )
+              .returning({ id: jobs.id });
             const rows = changedRows(updated, "blob GC repair");
             result.repaired += rows;
             console.error(
