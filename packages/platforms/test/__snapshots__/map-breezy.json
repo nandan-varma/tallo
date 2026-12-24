@@ -1,0 +1,31 @@
+{
+  "version": 3,
+  "jobs": [
+    {
+      "postingId": "36028fb8ea4f",
+      "title": "AI Automation Engineer (Remote - U.S.)",
+      "url": "https://urrly.breezy.hr/p/36028fb8ea4f-ai-automation-engineer-remote-u-s",
+      "description": "Join a healthcare technology company as a hands-on, AI-native builder focused on making internal teams faster.\n\n- Build automations",
+      "locations": [
+        {
+          "city": "Beverly Hills",
+          "region": "California",
+          "country": "United States",
+          "countryCode": "US",
+          "remote": true,
+          "primary": true,
+          "text": "Beverly Hills, CA"
+        }
+      ],
+      "workMode": "remote",
+      "employmentType": "Full-Time",
+      "postedAt": "2026-10-19T17:49:10.246Z",
+      "compensation": [],
+      "experience": [],
+      "extras": {
+        "remoteType": "remote",
+        "remoteDetails": "Fully remote, no location restrictions"
+      }
+    }
+  ]
+}

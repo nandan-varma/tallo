@@ -142,12 +142,12 @@ describe("amazon", () => {
       department: "Software Development",
       team: "aws",
       employmentType: "full-time",
-      requisitionId: "10610733",
       postedAt: "2026-11-20",
       workMode: "onsite",
       compensation: [],
       experience: [],
     });
+    expect(job.requisitionId).toBeUndefined();
     expect(job.locations).toEqual([
       {
         text: "US, CA, Cupertino",

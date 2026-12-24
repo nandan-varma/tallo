@@ -30,7 +30,9 @@ Nothing else changes: not contracts, not the db, not the runner.
      typed fields; put source-specific leftovers worth searching later in `extras`; everything else
      stays in the raw payload. Use `describe(html...)` for description text and `locations([...])`.
      Map pay to `Money[]` with currency/interval/component, and experience to `Quantity[]`, only from
-     structured source fields. Use the interval the source states and leave it `unknown` otherwise. Nothing
+     structured source fields. Use the interval the source states and leave it `unknown` otherwise. Work mode
+     comes from a closed vocabulary of exact labels for that source field (`workModeOf(value, vocabulary)`);
+     keep the raw value in `extras`. Never fabricate a requisition id from the posting id. Nothing
      is parsed from description text: the database stores what the source stated and the reader judges the rest.
 4. Register it in `src/index.ts`.
 5. Tests in `packages/platforms/test/` (a `<id>.test.ts`, or `platforms.test.ts` / `generic-ats.test.ts` for

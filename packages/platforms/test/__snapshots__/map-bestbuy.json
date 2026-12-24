@@ -1,0 +1,41 @@
+{
+  "version": 2,
+  "jobs": [
+    {
+      "postingId": "1056984BR",
+      "title": "Geek Squad Agent (Retail Store)",
+      "url": "https://jobs.bestbuy.com/bby?id=job_details&req_id=1056984BR",
+      "applyUrl": "https://sjobs.brassring.com/TGnewUI/Search/home/HomeWithPreLoad?PageType=JobDetails&partnerid=25632&siteid=5649&jobid=3775772&codes=US_INT_BBYCareers&AL=1",
+      "description": "As a Geek Squad Agent, you’ll be the first point of contact for people seeking technology support, knowledge and solutions for computers and other devices at our local Best Buy store. We’ll provide the training and resources you need to assess customers’ needs, perform basic services and partner with other agents as needed on more complex repairs. If family and friends go to you with their tech questions, this might be the perfect role for you.\n\nWhat you’ll do\n- Provide positive, timely service to customers during the check-in and checkout process\n- Understand technology issues by asking questions, listening, asking follow-up questions, taking detailed notes and providing accurate time estimates for next steps\n- Help customers set up new devices and provide advice on whether to repair or replace old devices\n- Monitor service queues and provide accurate status updates to customers\n- Maintain knowledge and skillsets through certified training courses\n- Clearly communicate and partner with fellow agents\n\nBasic qualifications\n- 3 months of experience working in retail or customer service\n- Ability to work a flexible schedule, including holidays, nights and weekends\n\nPreferred qualifications\n- Passion for technology and desire to solve problems\n- Ability to adapt and learn new skills in a fast-paced industry\n\nWhat’s in it for you\n\nWe’re committed to helping our people thrive at work and at home. Best Buy offers a range of benefits to support your overall well-being and provide support as you need it, especially at key moments in your life.\n\nOur benefits include:\n- Competitive pay\n- Great employee discount\n- Financial savings and retirement resources\n- Support for your physical and mental well-being\n\nBest Buy provides different types of leaves of absence (LOA) and potential pay sources to employees based on eligibility. The length of your LOA depends on your situation, where you live, your full-time or part-time employment status, and federal and state regulations. Intermittent or reduced-schedule leave is also available for certain medical or family care leaves. Paid time off (vacation or PTO) is offered to full-time and part-time employees based on work location, employment status, salary or hourly status (exempt/non-exempt), and years of continued or bridged service.\n\nCertain roles, where market norms demand it, are eligible for various forms of incentive pay to drive performance and offer recognition for achieving financial and strategic results. For more information about our incentive pay plans, including eligibility, please refer to our Incentive Programs Summary.\n\nFor more information about benefits, LOA and paid time off, please refer to our Benefits Guide.\n\nAbout us\n\nAs part of the Best Buy team, you’ll help us fulfill our purpose to enrich lives through technology. We bring that to life every day by humanizing and personalizing tech solutions for every stage of life — in our stores, online and in customers’ homes.\n\nOur culture is built on deeply supporting and valuing our amazing employees who make it all possible. We’re committed to being a great place to work, where you can unlock unique career possibilities. Above all, we aim to provide a place where you can bring your full, authentic self to work now and into the future. Tomorrow works here.™\n\nBest Buy is an equal opportunity employer.\n\nApplication deadline: Minimum of 5 days from the posting date. You can find that date above the job title at the top of the page.",
+      "locations": [
+        {
+          "city": "Geneva",
+          "region": "Illinois",
+          "country": "United States",
+          "primary": true,
+          "text": "1876 S Randall Rd, Geneva, Illinois, United States",
+          "countryCode": "US"
+        }
+      ],
+      "department": "Services Group",
+      "employmentType": "Part time",
+      "requisitionId": "1056984BR",
+      "updatedAt": "2026-11-21",
+      "compensation": [
+        {
+          "min": 16,
+          "max": 20.8,
+          "currency": "USD",
+          "interval": "hour",
+          "component": "base"
+        }
+      ],
+      "experience": [],
+      "extras": {
+        "workerType": "Regular",
+        "experienceLevel": "Individual Contributor",
+        "site": "000387 Geneva IL Store"
+      }
+    }
+  ]
+}

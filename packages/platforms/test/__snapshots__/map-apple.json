@@ -1,0 +1,36 @@
+{
+  "version": 3,
+  "jobs": [
+    {
+      "postingId": "200696388-0836",
+      "title": "iPhone Analog Design Engineer",
+      "url": "https://jobs.apple.com/en-us/details/200696388-0836/iphone-analog-design-engineer",
+      "description": "The iPhone Division is seeking an enthusiastic Analog Design Engineer to join a creative and energetic engineering team developing future iPhone products. You will be responsible for the design, implementation, and integration of a variety of analog function blocks and subsystems — including power, audio, battery management, and sensors. This is a great opportunity to be at the focal point of many cross-functional interactions with Apple's internal hardware/software teams, contract manufacturer teams, and IC vendor teams throughout different development stages. We expect familiarity with portable, low-power consumer electronics, preferably in a high-volume, high-quality product environment.\n\nDescription\n\nThis role requires strong analog and mixed-signal fundamentals, including a deep understanding of noise, linearity, and signal integrity in mixed-signal systems. You should be well-versed in mixed-signal building blocks such as op-amps, filters, ADCs, DACs, and output drivers, as well as low-power sensor and sensor-interface circuits. Hands-on experience in prototyping, characterization, and debugging of mixed-signal hardware is essential.\n\nResponsibilities\n\nParticipate in datasheet drafting and reviews for a variety of ICs Follow through the full IC design cycle: design review, bring-up, bench characterization, and bug tracking Work with multi-functional teams for function block system integration, including schematic and layout reviews Support production test, manufacturing, system validation, and troubleshooting Perform hardware prototyping and demonstration\n\nMinimum qualifications\n\nBS/MS in Electrical Engineering or equivalent 2+ years of industry experience Strong analog/mixed-signal fundamentals: noise, linearity, signal integrity in mixed-signal systems Deep understanding of mixed-signal building blocks: op-amps, filters, ADCs/DACs, output drivers Familiarity with low-power electronics, sensors, and sensor-interface circuits Hands-on experience with prototyping, characterization, and debugging of mixed-signal hardware Excellent interpersonal skills with strong verbal and written communication\n\nPreferred qualifications\n\nExperience across multiple analog domains: power management, audio analog circuits, sensor interfaces, or battery management Exposure to IC definition, IP development, and cross-functional collaboration with software, mechanical, and thermal teams MS or PhD in Electrical Engineering or equivalent\n\nPay & Benefits\n\nAt Apple, base pay is one part of our total compensation package and is determined within a range. This provides the opportunity to progress as you grow and develop within a role. The base pay range for this role is between $150,400 and $225,300, and your base pay will depend on your skills, qualifications, experience, and location.\n\nApple employees also have the opportunity to become an Apple shareholder through participation in Apple’s discretionary employee stock programs. Apple employees are eligible for discretionary restricted stock unit awards, and can purchase Apple stock at a discount if voluntarily participating in Apple’s Employee Stock Purchase Plan. You’ll also receive benefits including: Comprehensive medical and dental coverage, retirement benefits, a range of discounted products and free services, and for formal education related to advancing your career at Apple, reimbursement for certain educational expenses — including tuition. Additionally, this role might be eligible for discretionary bonuses or commission payments as well as relocation. Learn more about Apple Benefits\n\nNote: Apple benefit, compensation and employee stock programs are subject to eligibility requirements and other terms of the applicable plan or program.\n\nEEO Statement\n\nApple is an equal opportunity employer that is committed to inclusion and diversity. We seek to promote equal opportunity for all applicants without regard to race, color, religion, sex, sexual orientation, gender identity, national origin, disability, Veteran status, or other legally protected characteristics. Learn more about your EEO rights as an applicant\n\nAccessibility\n\nAt Apple, we believe accessibility is a fundamental human right. You’ll find that idea reflected in everything here — in our culture, our benefits and our digital tools. By welcoming as many perspectives as possible, we help you build a career where you feel like you belong.\n\nLearn about accessibility in Apple’s workplace\n\nLearn about reasonable accommodations for job applicants\n\nApplication Deadline\n\nApple accepts applications to this posting on an ongoing basis.",
+      "locations": [
+        {
+          "city": "Cupertino",
+          "region": "California",
+          "country": "United States",
+          "primary": true,
+          "text": "Cupertino, California, United States",
+          "countryCode": "US"
+        }
+      ],
+      "department": "Hardware",
+      "employmentType": "Standard",
+      "requisitionId": "200696388-0836",
+      "postedAt": "2026-11-21",
+      "compensation": [],
+      "experience": [],
+      "extras": {
+        "teams": ["Hardware"],
+        "jobType": "CORPORATE",
+        "highJobTitle": "Hardware Systems Engineering ICT3",
+        "standardWeeklyHours": 40,
+        "homeOffice": false,
+        "type": "REQ",
+        "postingDate": "Nov 21, 2026"
+      }
+    }
+  ]
+}

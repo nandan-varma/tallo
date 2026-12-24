@@ -150,12 +150,13 @@ describe("greenhouse", () => {
     expect(job.description.length).toBeGreaterThan(500);
     expect(job.description).not.toContain("<");
   });
-  it("keeps a Greenhouse pay range's interval unknown unless its title states one", () => {
+  it("keeps a Greenhouse pay range's interval unknown unless its exact title label is in the table", () => {
     const listing = {
       id: 1,
       title: "Engineer",
       pay_input_ranges: [
         { min_cents: 9000000, max_cents: 12000000, currency_type: "USD", title: "Salary" },
+        { min_cents: 200000, max_cents: 300000, currency_type: "USD", title: "Hourly Salary:" },
       ],
     };
     const job = greenhouse.map(
@@ -170,6 +171,14 @@ describe("greenhouse", () => {
         interval: "unknown",
         component: "base",
         text: "Salary",
+      },
+      {
+        min: 2000,
+        max: 3000,
+        currency: "USD",
+        interval: "hour",
+        component: "base",
+        text: "Hourly Salary:",
       },
     ]);
   });
@@ -352,6 +361,33 @@ describe("ashby", () => {
     const row = obj((jobs("ashby-list", "jobs") as Json[])[0]);
     const { ctx } = fakeCtx(() => ({ jobs: [row, { ...row, id: "hidden", isListed: false }] }));
     expect((await drain(ashby.list(src, ctx))).items).toHaveLength(1);
+  });
+  it("keeps Commission as an unknown component rather than calling it bonus", () => {
+    const row = obj((jobs("ashby-list", "jobs") as Json[])[0]);
+    const listing = {
+      ...row,
+      compensation: {
+        compensationTiers: [
+          {
+            title: null,
+            components: [
+              {
+                compensationType: "Commission",
+                minValue: 1000,
+                maxValue: 2000,
+                currencyCode: "USD",
+                interval: "1 YEAR",
+                summary: "Commission",
+              },
+            ],
+          },
+        ],
+      },
+    };
+    expect(ashby.map({ id: "x", listing }, src).compensation[0]).toMatchObject({
+      component: "unknown",
+      interval: "year",
+    });
   });
 });
 

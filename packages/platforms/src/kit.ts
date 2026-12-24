@@ -71,27 +71,44 @@ export function requireKey(source: SourceConfig, pattern = /^[A-Za-z0-9][\w.-]*$
 export const isoFromMs = (ms: unknown): string | undefined =>
   typeof ms === "number" && Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
 
-const MODE_WORDS: [WorkMode, RegExp][] = [
-  ["hybrid", /\bhybrid\b/],
-  ["remote", /\bremote\b/],
-  ["onsite", /\b(onsite|on site|inoffice|in office|inperson|in person)\b/],
-];
-const NEGATION = /\b(non|not|no)\b/;
+/**
+ * Exact work-mode labels reviewed against stored source data: single-mode labels only, trimmed and
+ * case-insensitive. Platforms spread this into their own field vocabulary and add source-specific labels.
+ */
+export const COMMON_WORK_MODES: Readonly<Record<string, WorkMode>> = {
+  remote: "remote",
+  "fully remote": "remote",
+  "remote - us": "remote",
+  "remote (us)": "remote",
+  hybrid: "hybrid",
+  "hybrid (nyc)": "hybrid",
+  "hybrid (travel-required)": "hybrid",
+  onsite: "onsite",
+  "on-site": "onsite",
+  "on site": "onsite",
+  on_site: "onsite",
+  "on-site (us)": "onsite",
+  "in office": "onsite",
+  "in-office": "onsite",
+  in_office: "onsite",
+  inoffice: "onsite",
+  "in person": "onsite",
+  "in-person": "onsite",
+  in_person: "onsite",
+  inperson: "onsite",
+};
 
 /**
- * The work mode a source states, when exactly one mode family appears and nothing negates it.
- * "Hybrid (Travel-Required)" states one mode (hybrid) with other words. "Remote or On-Site",
- * "Hybrid Remote", "Non-Remote" or "Not remote" state either several modes or a negation, so the
- * source does not state one mode and the result is undefined.
+ * The work mode of one source field, only when its exact value is in that field's closed vocabulary
+ * (case-insensitive, surrounding whitespace ignored). Anything else is unknown; no words are extracted
+ * from the value and no negation is interpreted. Callers keep the raw value in `extras`.
  */
-export function workModeOf(value: unknown): WorkMode | undefined {
-  const words = (str(value) ?? "")
-    .toLowerCase()
-    .replace(/[^a-z]+/g, " ")
-    .trim();
-  if (!words || NEGATION.test(words)) return undefined;
-  const stated = MODE_WORDS.filter(([, pattern]) => pattern.test(words)).map(([mode]) => mode);
-  return stated.length === 1 ? stated[0] : undefined;
+export function workModeOf(
+  value: unknown,
+  vocabulary: Readonly<Record<string, WorkMode>>,
+): WorkMode | undefined {
+  const label = str(value)?.trim().toLowerCase();
+  return label !== undefined && Object.hasOwn(vocabulary, label) ? vocabulary[label] : undefined;
 }
 
 /** Description text from HTML fragments, in order. Fragments may be missing. */
@@ -101,6 +118,17 @@ export function describe(...html: unknown[]): string {
       .map((h) => str(h))
       .filter(Boolean)
       .join("\n"),
+  );
+}
+
+/** Description text from HTML that the source escaped once as text (Greenhouse's JSON `content`). */
+export function describeEscaped(...html: unknown[]): string {
+  return htmlToText(
+    html
+      .map((h) => str(h))
+      .filter(Boolean)
+      .join("\n"),
+    { decodeEntities: true },
   );
 }
 

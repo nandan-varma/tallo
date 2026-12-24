@@ -8,7 +8,7 @@ const PAGE = 10;
 /** Netflix's Eightfold domain. The API answers 404 for a domain it does not know. */
 const DOMAIN = "netflix.com";
 
-const WORK_MODES: Record<string, WorkMode> = {
+export const WORK_MODES: Record<string, WorkMode> = {
   onsite: "onsite",
   remote: "remote",
   remotelocal: "remote",
@@ -75,7 +75,7 @@ function customFields(value: unknown): JsonObject {
 
 export const netflix: Platform = {
   id: "netflix",
-  version: 1,
+  version: 2,
   hosts: ["explore.jobs.netflix.net"],
   validate(source) {
     requireKey(source);
@@ -174,7 +174,7 @@ export const netflix: Platform = {
       locations: locations(arr(j("locations")).map((text) => ({ text }))),
       workMode: workModeOf(j("work_location_option")) ?? workModeOf(firstString(fields.work_type)),
       department: str(j("department")) ?? team,
-      requisitionId: str(j("ats_job_id")) ?? str(j("display_job_id")),
+      requisitionId: str(j("ats_job_id")),
       postedAt: postingDate(firstString(fields.posting_date)) ?? isoFromSeconds(j("t_create")),
       updatedAt: isoFromSeconds(j("t_update")),
       // Netflix states pay in the description text, not in a structured field.

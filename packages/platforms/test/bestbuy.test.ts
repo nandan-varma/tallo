@@ -103,5 +103,22 @@ describe("bestbuy", () => {
       { min: 16, max: 20.8, currency: "USD", interval: "hour", component: "base" },
     ]);
     expect(job.url).toBe("https://jobs.bestbuy.com/bby?id=job_details&req_id=1056984BR");
+    const unknown = bestbuy.map(
+      {
+        id: "1",
+        listing: null,
+        detail: {
+          job: {
+            title: "x",
+            pay_min: "10",
+            pay_max: "20",
+            pay_currency: "USD",
+            pay_range: "$10 - $20 /year",
+          },
+        },
+      },
+      src,
+    );
+    expect(unknown.compensation[0]).toMatchObject({ interval: "unknown" });
   });
 });

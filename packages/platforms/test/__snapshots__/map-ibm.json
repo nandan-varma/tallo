@@ -1,0 +1,58 @@
+{
+  "version": 2,
+  "jobs": [
+    {
+      "postingId": "145865",
+      "title": "Data Engineer-Data Platforms-AWS",
+      "url": "https://careers.ibm.com/careers/JobDetail?jobId=145865",
+      "applyUrl": "https://careers.ibm.com/careers/JobDetail?jobId=145865",
+      "description": "A career in IBM Consulting is built on long-term client relationships and close collaboration worldwide. You'll work with leading companies across industries, helping them shape their hybrid cloud and AI journeys. With support from our strategic partners, robust IBM technology, and Red Hat, you'll have the tools to drive meaningful change and accelerate client impact. At IBM Consulting, curiosity fuels success. You'll be encouraged to challenge the norm, explore new ideas, and create innovative solutions that deliver real results. Our culture of growth and empathy focuses on your long-term career development while valuing your unique skills and experiences. As a Data Engineer specializing in Data Platforms on AWS, you will advise on, develop, and maintain data engineering solutions on the AWS Cloud ecosystem. You will design, build, and operate batch and real-time data pipelines using various AWS services. Your primary responsibilities will include: • Design and Develop Data Pipelines: Design, build, and operate batch and real-time data pipelines using AWS services such as AWS EMR, AWS Glue, Glue Catalog, and Kinesis, ensuring seamless integration and operation of data engineering solutions. • Create Data Layers: Create data layers on AWS RedShift, Aurora, and DynamoDB, and migrate data using AWS DMS. • Manage Data Services: Schedule and manage data services on the AWS Platform, ensuring efficient operation of data engineering solutions. • Develop Batch and Real-time Pipelines: Develop batch and real-time data pipelines for Data Warehouse and Datalake, utilizing AWS Kinesis and Managed Streaming for Apache Kafka. • Utilize Open Source Technologies: Utilize open source technologies like Apache Airflow and dbt, Spark / Python or Spark / Scala on AWS Platform to support data engineering solutions. • Exposure to AWS Toolset: Experience working with AWS services such as AWS EMR, AWS Glue, Glue Catalog, and Kinesis to design, build, and operate batch and real-time data pipelines. • Data Pipeline Development: Exposure to developing batch and real-time data pipelines for Data Warehouse and Datalake, utilizing AWS Kinesis and Managed Streaming for Apache Kafka. • Data Layer Creation: Experience working with AWS RedShift, Aurora, and DynamoDB to create data layers and migrate data using AWS DMS. • Open Source Technologies: Exposure to utilizing open source technologies like Apache Airflow and dbt, Spark / Python or Spark / Scala on AWS Platform to support data engin",
+      "locations": [
+        {
+          "country": "India",
+          "countryCode": "IN",
+          "primary": true,
+          "text": "Multiple Cities"
+        }
+      ],
+      "workMode": "hybrid",
+      "department": "Software Engineering",
+      "compensation": [],
+      "experience": [],
+      "extras": {
+        "careerLevel": "Professional",
+        "legalEntity": "(0063) IBM India Private Limited",
+        "language": "en",
+        "indexedDate": "2026-11-21",
+        "workplaceType": "Hybrid",
+        "skills": [
+          "Amazon Web Services",
+          "Apache Kafka",
+          "Data Processing",
+          "Data Quality",
+          "Data Warehousing",
+          "Design",
+          "Python",
+          "Scheduling",
+          "Spark",
+          "Data Preparation",
+          "Data Engineering",
+          "Data Pipelines",
+          "AWS Lambda",
+          "Amazon Redshift",
+          "Apache Airflow",
+          "Open Source",
+          "Data Analytics",
+          "Amazon DynamoDataBase",
+          "Data Transformation",
+          "Real-time Data",
+          "Dealership Management Systems",
+          "Amazon Web Services Glue",
+          "AWS Kinesis",
+          "AWS Elastic MapReduce",
+          "Service Management"
+        ]
+      }
+    }
+  ]
+}

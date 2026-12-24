@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "jobs": [
+    {
+      "postingId": "2824483",
+      "title": "Clinical Research Scientist",
+      "url": "https://deephealth.recruitee.com/o/clinical-research-scientist",
+      "applyUrl": "https://deephealth.recruitee.com/o/clinical-research-scientist/c/new",
+      "description": "The Clinical Research Scientist I conducts analyses that help DeepHealth evaluate new product opportunities, understand clinical needs, and assess the performance and potential impact of AI-enabled medical imaging products. Working within the Clinical Development division, this scientist translates clinical and product questions into analytical tasks, analyzes real-world healthcare data, and communicates findings that support product decisions and inform clinical evidence activities. The position works under guidance while taking responsibility for assigned analyses and developing expertise in medical imaging and clinical analytics.\n\nNOTE: Candidate must reside in Massachusetts\n\nEssential Duties and Responsibilities\n\n- Collaborate with clinical, product, and technical teams to deliver analytics supporting clinical AI product validation.\n\n- Query, combine, clean, and validate healthcare datasets, working with technical teams to resolve data issues and documenting definitions and limitations.\n\n- Conduct exploratory and statistical analyses to characterize patient populations and clinical workflows, assess product performance, and evaluate the feasibility and potential clinical value of new product opportunities.\n\n- Develop reproducible analyses and reusable tools, checking the accuracy of code and outputs and documenting assumptions, methods, and analytical decisions.\n\n- Communicate findings and practical implications with non-technical stakeholders to support product decisions, clinical evidence planning, and scientific communications.\n\n- Follow applicable data privacy, security, and quality requirements.\n\nPLEASE NOTE: This is not an exhaustive list of all duties, responsibilities and requirements of the position described above. Other functions may be assigned and management retains the right to add or change duties at any time.\n\nMinimum Qualifications, Education and Experience\n\n- Advanced degree with experience in medical R&D (e.g., PhD or MD with 0-3 years of experience, or MS with 4-8 years of experience) (required).\n\n- Demonstrated experience conducting clinical research and data analysis using real-world clinical data, including EHR, RIS, and imaging data (required).\n\n- Deep knowledge of biostatistics, including mixed effects models and Bayesian inference (required).\n\n- Strong analytical skills and ability to communicate analytical findings to clinical, technical, and non-technical audiences (required).\n\n- Proficiency in Python for data preparation, analysis, and visualization (required).\n\n- Familiarity with Git (or another version control system), Linux (or another Unix operating system), and command-line tools (required).\n\n- Experience writing and presenting scientific work, including scientific publications, scientific presentations, or technical reports (required).\n\n- Preferred: R or SQL skills.\n\n- Preferred: Experience using Google Cloud Platform, particularly BigQuery, for data storage, querying, or analysis.\n\n- Preferred: Familiarity with dbt and analytics engineering practices, including organizing source data into documented, reusable analytical tables and implementing data quality checks.\n\nQuality Standards\n\n- Communicates, cooperates, and consistently functions professionally and harmoniously with all levels of supervision, co-workers, visitors, and vendors.\n\n- Demonstrates initiative, personal awareness, professionalism and integrity, and exercises confidentiality in all areas of performance.\n\n- Follows all local, regional and country laws concerning employment.\n\n- Follows all DeepHealth policies and procedures.\n\n- Follows data privacy, compliance, safety and confidentiality standards at all times.\n\n- Practices universal safety precautions.\n\n- Promotes good public relations on the phone and in person.\n\n- Adapts and is willing to learn new tasks, methods, and systems.\n\n- Reports to work regularly as scheduled; consistently punctual with respect to working hours, meal and rest breaks, and maintains satisfactory personal attendance in accordance with DeepHealth guidelines.\n\n- Completes job responsibilities in a quality and timely manner.\n\nTravel\n\nThis position requires domestic / international travel up to 10%.\n\nWorking Environment\n\nRemote / Office / Hybrid. USA.\n\nCompensation:\n\nBased on experience, $110,000-$130,000",
+      "locations": [
+        {
+          "city": "Boston",
+          "region": "Massachusetts",
+          "country": "United States",
+          "countryCode": "US",
+          "remote": true,
+          "primary": true,
+          "text": "Boston"
+        }
+      ],
+      "employmentType": "fulltime_permanent",
+      "postedAt": "2026-11-11T18:12:53.000Z",
+      "updatedAt": "2026-11-11T18:29:10.000Z",
+      "compensation": [
+        {
+          "min": 110000,
+          "max": 130000,
+          "currency": "USD",
+          "interval": "year",
+          "component": "base"
+        }
+      ],
+      "experience": [],
+      "extras": {
+        "experience_code": "experienced",
+        "education_code": "master_degree",
+        "category_code": "internet",
+        "slug": "clinical-research-scientist"
+      }
+    }
+  ]
+}

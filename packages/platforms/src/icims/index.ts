@@ -156,7 +156,7 @@ function parseJobPage(html: string): JsonObject {
 
 export const icims: Platform = {
   id: "icims",
-  version: 5,
+  version: 6,
   hosts: ["*.icims.com", ...JIBE_HOSTS],
 
   validate(source) {
@@ -223,17 +223,13 @@ export const icims: Platform = {
       );
     const field = (...labels: string[]) =>
       str(fieldList.find((f) => labels.includes(str(f.label)?.toLowerCase() ?? ""))?.value);
+    const cardField = (...labels: string[]) =>
+      str(
+        [...header, ...fieldList].find((f) => labels.includes(str(f.label)?.toLowerCase() ?? ""))
+          ?.value,
+      );
     const places = arr(ld("jobLocation")).map((p) => obj(obj(p).address));
     const real = (v: unknown) => (str(v) && str(v) !== "UNAVAILABLE" ? str(v) : undefined);
-    const cardPlaces = [...header, ...fieldList].filter((h) =>
-      /^(job )?locations?$/i.test(str(h.label) ?? ""),
-    );
-    const locationText = cardPlaces.map((h) => str(h.value)).join(" | ");
-    const parts = locationText
-      .split(/[;|]/)
-      .map((part) => part.trim())
-      .filter(Boolean);
-    const only = places.length === 1 && parts.length === 1 ? places[0] : undefined;
     const structure = (a: JsonObject | undefined) => ({
       city: real(a?.addressLocality),
       region: real(a?.addressRegion),
@@ -249,28 +245,27 @@ export const icims: Platform = {
         hints: structure(a),
       }))
       .filter((p) => p.text);
-    // Several JSON-LD addresses each describe one place, so each keeps its own structure. A single
-    // address, or none, is read against the card's own text: the card is the place as the portal states it.
+    // A JSON-LD address is structured; the card's own Job Locations value is used only when the page states none.
+    const locationText = cardField("job location", "job locations", "location", "locations");
     const placeList =
-      addressPlaces.length > 1
-        ? locations(addressPlaces)
-        : locationText
-          ? locations([{ text: locationText, hints: structure(only) }])
-          : locations(addressPlaces);
+      addressPlaces.length > 0 ? locations(addressPlaces) : locations([{ text: locationText }]);
     const sections = arr(page("sections")).map(obj);
     const html = str(ld("description"))
       ? [str(ld("description"))]
       : sections.map((s) => `<h3>${htmlText(str(s.title) ?? "")}</h3>${str(s.html) ?? ""}`);
-    const posted = header.find((h) => /posted/i.test(str(h.label) ?? ""));
     return {
       postingId,
       title: str(ld("title")) ?? str(card("title")) ?? "",
       url: str(card("url")),
       description: describe(...html),
       locations: placeList,
-      department: field("category") ?? str(ld("occupationalCategory")),
-      employmentType: field("position type", "employment type", "job type"),
-      requisitionId: field("job id", "id", "req id", "requisition id") ?? postingId,
+      department: str(ld("occupationalCategory")) ?? field("category"),
+      employmentType:
+        str(ld("employmentType")) ?? field("position type", "employment type", "job type"),
+      requisitionId:
+        str(ld("identifier")) ??
+        str(obj(ld("identifier")).value) ??
+        field("job id", "id", "req id", "requisition id"),
       postedAt: str(ld("datePosted")),
       expiresAt: str(ld("validThrough")),
       compensation: [],
@@ -280,7 +275,6 @@ export const icims: Platform = {
           ? { occupationalCategory: str(ld("occupationalCategory")) }
           : {}),
         ...(str(ld("employmentType")) ? { jsonLdEmploymentType: str(ld("employmentType")) } : {}),
-        ...(posted?.title ? { postedDisplay: str(posted.title) } : {}),
         ...(fieldList.length ? { fields: fieldList } : {}),
         ...(header.length
           ? { header: header.map((h) => ({ label: h.label ?? null, value: h.value ?? null })) }

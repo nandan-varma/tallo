@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "jobs": [
+    {
+      "postingId": "x",
+      "title": "Build Engineer (Sign On Eligible)",
+      "url": "https://ats.rippling.com/boom-supersonic/jobs/9a4d79c0-d602-4cb4-a1d3-629b13faaa74",
+      "description": "A jet engine is a few thousand parts surviving temperatures above the melting point of the metals they're made from, at rotational speeds that push the limits of material science, for thousands of hours. Most engines take a decade and a billion dollars to develop. We are building ours differently.",
+      "locations": [
+        {
+          "city": "Centennial",
+          "region": "Colorado",
+          "country": "United States",
+          "countryCode": "US",
+          "primary": true,
+          "text": "Centennial, CO"
+        }
+      ],
+      "workMode": "onsite",
+      "department": "Build Engineering",
+      "employmentType": "Salaried, full-time",
+      "postedAt": "2026-05-04T15:16:33.269000-07:00",
+      "compensation": [],
+      "experience": [],
+      "extras": {
+        "language": "en-US",
+        "workplaceTypes": ["ON_SITE"]
+      }
+    }
+  ]
+}

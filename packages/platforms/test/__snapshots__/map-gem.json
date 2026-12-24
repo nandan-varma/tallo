@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "jobs": [
+    {
+      "postingId": "x",
+      "title": "Chief of Staff",
+      "url": "https://jobs.gem.com/helm-health/am9icG9zdDrTPgJI6ur_5wseW5cpUsLK",
+      "description": "About Helm Health\n\nHelm is a Series A start-up transforming health insurance with \"Dynamic Copay\" – a new insurance plan that lets members see simple, upfront prices for all medical care before making decisions. Our team is building the infrastructure to power these plans for health insurance payors. With Helm, our clients offer simpler health plans to their members, helping them navigate to higher-value care.\n\nOur team has specialized in Dynamic Copay solutions since 2020, and Helm is the only independent platform in the market. We ha",
+      "locations": [
+        {
+          "primary": true,
+          "text": "United States - Remote"
+        }
+      ],
+      "workMode": "remote",
+      "department": "Executive",
+      "employmentType": "full_time",
+      "requisitionId": "R14",
+      "postedAt": "2026-07-02T02:03:23.673Z",
+      "updatedAt": "2026-09-21T20:22:45.299Z",
+      "compensation": [],
+      "experience": [],
+      "extras": {
+        "locationType": "remote"
+      }
+    }
+  ]
+}

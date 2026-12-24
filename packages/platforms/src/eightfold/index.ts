@@ -1,6 +1,14 @@
-import type { CollectContext, Json, JsonObject, Platform, RawPosting } from "@tallo/contracts";
+import type {
+  CollectContext,
+  Json,
+  JsonObject,
+  Platform,
+  RawPosting,
+  WorkMode,
+} from "@tallo/contracts";
 import { arr, isObject, num, obj, str } from "@tallo/contracts";
 import {
+  COMMON_WORK_MODES,
   describe,
   locations,
   lookup,
@@ -67,6 +75,11 @@ const PAY_FIELDS: [extra: string, field: string][] = [
   ["payRateCanadaRetailHourly", "efcustomTextPcsPayrateCanadaRetailHourly"],
 ];
 
+/** Eightfold's `workLocationOption` values. */
+export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
+  ...COMMON_WORK_MODES,
+};
+
 /** The text of each `<url>` block of a sitemap (a split, not a pattern: no backtracking over a long file). */
 function* urlBlocks(xml: string): Generator<string> {
   for (const part of xml.split("<url>").slice(1)) {
@@ -131,7 +144,7 @@ export function eightfold(site: EightfoldSite): Platform {
 
   return {
     id: site.id,
-    version: 2,
+    version: 3,
     hosts: [site.host],
     validate(source) {
       if (source.key !== site.domain)
@@ -187,6 +200,7 @@ export function eightfold(site: EightfoldSite): Platform {
       put("bonus", first(j("efcustomTextPositionBonus")));
       for (const [key, field] of PAY_FIELDS) put(key, text(j(field)));
       put("locationFlexibility", str(j("locationFlexibility")));
+      put("workLocationOption", str(j("workLocationOption")));
       put("createdAt", isoFromSeconds(j("creationTs")));
       put("displayJobId", str(j("displayJobId")));
       const standardized = arr(j("standardizedLocations"));
@@ -198,10 +212,10 @@ export function eightfold(site: EightfoldSite): Platform {
         applyUrl: url,
         description: describe(j("jobDescription")),
         locations: locations(arr(j("locations")).map((value) => ({ text: value }))),
-        workMode: workModeOf(j("workLocationOption")),
+        workMode: workModeOf(j("workLocationOption"), WORK_MODES),
         department: str(j("department")),
         employmentType: first(j("efcustomTextEmploymentType")),
-        requisitionId: str(j("atsJobId")) ?? str(j("displayJobId")),
+        requisitionId: str(j("atsJobId")),
         postedAt: isoFromSeconds(j("postedTs")),
         expiresAt: isoFromSeconds(arr(j("efcustomIntExtPostExpDate"))[0]),
         compensation: [],

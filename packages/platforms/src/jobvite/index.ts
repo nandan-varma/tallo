@@ -1,7 +1,8 @@
-import type { Json, JsonObject, Platform } from "@tallo/contracts";
+import type { Json, JsonObject, Platform, WorkMode } from "@tallo/contracts";
 import { isObject, str } from "@tallo/contracts";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import {
+  COMMON_WORK_MODES,
   describe,
   locations,
   lookup,
@@ -24,6 +25,11 @@ const parser = new XMLParser({
   isArray: (name) => name === "job",
 });
 
+/** Jobvite's `remote_x0020_type` values. */
+export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
+  ...COMMON_WORK_MODES,
+};
+
 /** `MM/DD/YYYY` (the feed's stated format) to `YYYY-MM-DD`; anything else is not guessed at. */
 function feedDate(value: unknown): string | undefined {
   const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(str(value) ?? "");
@@ -36,7 +42,7 @@ function feedDate(value: unknown): string | undefined {
 
 export const jobvite: Platform = {
   id: "jobvite",
-  version: 1,
+  version: 2,
   hosts: ["app.jobvite.com"],
   validate: (source) => requireKey(source, /^[A-Za-z0-9]{6,16}$/),
 
@@ -79,7 +85,7 @@ export const jobvite: Platform = {
       applyUrl: str(j("apply-url")),
       description: describe(j("description") ?? j("briefdescription")),
       locations: locations([{ text: j("location") }]),
-      workMode: workModeOf(j("remote_x0020_type")),
+      workMode: workModeOf(j("remote_x0020_type"), WORK_MODES),
       department: department ?? category,
       employmentType: str(j("jobtype")),
       requisitionId: str(j("requisitionid")),

@@ -22,6 +22,20 @@ const named = (value: unknown): string | undefined => str(obj(value).value);
 const nonEmpty = (value: unknown): Json | undefined =>
   Array.isArray(value) && value.length > 0 ? (value as Json) : undefined;
 
+/** The Next page's own route for an expired id, not a substring of the HTML. */
+function isNotFoundPage(data: unknown): boolean {
+  const page = obj(obj(obj(data).props).pageProps);
+  for (const key of ["pagePath", "path"]) {
+    const path = str(page[key]);
+    if (path?.endsWith("/job-not-found") === true) return true;
+  }
+  const query = obj(obj(data).query);
+  const queryPage = query.page;
+  return (
+    str(queryPage) === "job-not-found" || arr(queryPage).some((part) => part === "job-not-found")
+  );
+}
+
 function pay(details: (key: string) => unknown): Money[] {
   const plan = obj(details("payPlanData"));
   const currency = str(obj(plan.currencyReference).currencyId);
@@ -46,7 +60,7 @@ function pay(details: (key: string) => unknown): Money[] {
 
 export const walmart: Platform = {
   id: "walmart",
-  version: 2,
+  version: 3,
   hosts: ["careers.walmart.com"],
   validate(source) {
     if (source.key !== "walmart")
@@ -73,14 +87,11 @@ export const walmart: Platform = {
 
   async detail(_source, posting, ctx) {
     const html = (await ctx.http.getText(`${HOST}/us/en/jobs/${posting.id}`)).data;
-    // An expired id answers 307 to /us/en/job-not-found, which renders a page without jobDetails. The sitemap keeps
-    // listing those ids for a while, so this is the common case for a closed requisition, not a broken page.
+    // An expired id answers 307 to /us/en/job-not-found, which renders a Next page without jobDetails. The sitemap
+    // keeps listing those ids for a while, so this is the common case for a closed requisition, not a broken page.
     const gone = () => new PostingGone(`Walmart job ${posting.id} is gone (job-not-found)`);
     const raw = NEXT_DATA.exec(html)?.[1];
-    if (!raw) {
-      if (html.includes("job-not-found")) throw gone();
-      throw new SchemaError(`Walmart job ${posting.id} page without __NEXT_DATA__`);
-    }
+    if (!raw) throw new SchemaError(`Walmart job ${posting.id} page without __NEXT_DATA__`);
     let data: unknown;
     try {
       data = JSON.parse(raw);
@@ -89,7 +100,7 @@ export const walmart: Platform = {
     }
     const page = obj(obj(obj(data).props).pageProps);
     if (!isObject(page.jobDetails)) {
-      if (html.includes("job-not-found")) throw gone();
+      if (isNotFoundPage(data)) throw gone();
       throw new SchemaError(`Walmart job ${posting.id} page without jobDetails`);
     }
     return { jobDetails: page.jobDetails } as JsonObject;
@@ -121,7 +132,6 @@ export const walmart: Platform = {
     put("createdAt", stated(d("createdAt")));
     put("shifts", nonEmpty(d("shifts")));
     const url = `${HOST}/us/en/jobs/${postingId}`;
-    const profile = obj(d("profileMapping"));
     return {
       postingId,
       title: str(d("jobPostingTitle")) ?? str(d("title")) ?? "",
@@ -137,7 +147,6 @@ export const walmart: Platform = {
           };
         }),
       ),
-      department: Object.keys(profile)[0],
       employmentType: str(obj(arr(d("employmentTypes")).map(obj)[0]).value),
       requisitionId: str(d("jobId")),
       postedAt: str(d("jobPostingStartDate")),

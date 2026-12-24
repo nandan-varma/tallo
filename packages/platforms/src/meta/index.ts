@@ -4,7 +4,6 @@ import type {
   Json,
   JsonObject,
   Money,
-  PayInterval,
   Platform,
   RawPosting,
   SourceConfig,
@@ -37,18 +36,9 @@ const SEARCH_DOC = "40084319704492118";
 const SEARCH_NAME = "CareersJobSearchResultsDataQuery";
 const JOB_ID = /^\d{1,20}$/;
 /**
- * The board is not paged, so there is no last page to see. A result set exactly at one of these
- * round numbers is the shape of a server cap and is reported as incomplete rather than trusted.
+ * The board is not paged, so the response itself says whether it is whole: Relay's `extensions.is_final`.
+ * Only an explicit `is_final: true` is complete (conservative: an absent or false flag never closes jobs).
  */
-const SUSPICIOUS_CAPS = new Set([1_000, 2_000, 5_000, 10_000]);
-const INTERVALS: Record<string, PayInterval> = {
-  year: "year",
-  month: "month",
-  week: "week",
-  day: "day",
-  hour: "hour",
-};
-
 interface Token {
   lsd: string;
   params: Record<string, string>;
@@ -247,36 +237,24 @@ function bulletList(label: string, value: unknown): string {
   return `<h3>${label}</h3><ul>${items.map((item) => `<li>${item}</li>`).join("")}</ul>`;
 }
 
-function amountOf(value: string | undefined): number | undefined {
-  if (!value) return undefined;
-  const match = /(\d[\d,]*(?:\.\d+)?)/.exec(value);
-  if (!match?.[1]) return undefined;
-  const amount = Number(match[1].replaceAll(",", ""));
-  return Number.isFinite(amount) && amount >= 0 ? amount : undefined;
-}
-
-/** Base pay, only from the structured `public_compensation` rows. */
+/**
+ * Base pay from the structured `public_compensation` rows. The source states the amounts as display text
+ * and the country as a code; numbers, currency and interval are never parsed out of that text or inferred
+ * from the country. The text is kept verbatim, with interval `unknown`.
+ */
 function compensationOf(value: unknown): Money[] {
   return arr(value).flatMap((entry) => {
     const row = obj(entry);
     const minText = str(row.compensation_amount_minimum);
     const maxText = str(row.compensation_amount_maximum);
-    const min = amountOf(minText);
-    const max = amountOf(maxText);
-    if (min === undefined && max === undefined) return [];
-    const stated = `${minText ?? ""} ${maxText ?? ""}`;
-    const suffix = /\/\s*(year|month|week|day|hour)\b/i.exec(stated)?.[1]?.toLowerCase();
-    const country = str(row.country_code);
-    const currency = country === "US" && stated.includes("$") ? "USD" : undefined;
     const text = [minText, maxText].filter(Boolean).join(" - ");
+    if (!text) return [];
+    const country = str(row.country_code);
     const band: Money = {
-      ...(min === undefined ? {} : { min }),
-      ...(max === undefined ? {} : { max }),
-      ...(currency === undefined ? {} : { currency }),
-      interval: suffix ? (INTERVALS[suffix] ?? "unknown") : "unknown",
+      interval: "unknown",
       component: "base",
       ...(country === undefined ? {} : { region: country }),
-      ...(text ? { text } : {}),
+      text,
     };
     return [band];
   });
@@ -295,7 +273,7 @@ function joinCapped(values: string[], max = 200): string | undefined {
 
 export const meta: Platform = {
   id: "meta",
-  version: 1,
+  version: 2,
   hosts: ["www.metacareers.com"],
 
   validate(source) {
@@ -350,13 +328,12 @@ export const meta: Platform = {
       yield { id: postingId, listing: job } satisfies RawPosting;
     }
 
-    let complete = true;
-    const reported = SUSPICIOUS_CAPS.has(all.length) || SUSPICIOUS_CAPS.has(seen.size);
-    if (reported) {
-      complete = false;
+    const complete = obj(body.extensions).is_final === true;
+    if (!complete) {
       ctx.record({
         code: "pagination",
-        message: `Meta listing returned ${seen.size} jobs, the shape of a server result cap`,
+        message:
+          "Meta listing is not complete: search answer did not state extensions.is_final: true",
       });
     }
     return { complete, emptyIsAuthoritative: teams.length === 0 };

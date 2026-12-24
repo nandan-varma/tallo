@@ -1,0 +1,420 @@
+{
+  "version": 3,
+  "jobs": [
+    {
+      "postingId": "563121775879328",
+      "title": "Network automation engineer IP-infra",
+      "url": "https://jobs.ericsson.com/careers/job/563121775879328",
+      "applyUrl": "https://jobs.ericsson.com/careers/job/563121775879328",
+      "description": "Grow with us!\n\nAbout this opportunity:\n\nAre you an experienced network engineer who enjoys working on complex IP infrastructure in a real customer environment? We are looking for a Network automation engineer IP-infra to strengthen our team in Maastricht. In this role, you will work across the full lifecycle of IP network solutions: from design and lab validation to integration, implementation, and final acceptance. You will join a skilled team of telecom and IT professionals, work with modern technologies, and help deliver reliable, high-impact network solutions for our customers.\n\nWhat you will do?\n\nAs a Network Automation Engineer IP-INFRA, you will:\n\n- Design, implement, and maintain and automat network solutions within IP infrastructure environments.\n- Translate high-level and low-level designs into robust implementation plans and technical configurations.\n- Develop and maintain network automation frameworks using Python, Ansible, and modern API-driven technologies.\n- Build, configure, and maintain lab environments for testing, validation, and proof-of-concept activities.\n- Execute network changes in compliance with change management and operational excellence practices.\n- Analyze network performance, conduct capacity planning, and identify opportunities for optimization.\n- Support deployment and operations teams with advanced technical expertise and troubleshooting.\n- Lead technical discussions with customers and provide guidance on architecture, automation strategies, and technology choices.\n- Develop technical documentation, solution designs, presentations, and customer proposals.\n- Drive continuous improvement initiatives and contribute to knowledge sharing across teams.\n\nWhat We Are Looking For?\n\nYou recognize yourself in the following profile:\n\n- Bachelor’s degree in computer science, Telecommunications, Engineering, or a related technical field.\n- Relevant Cisco certifications (CCNP, CCDP, DevNet, or equivalent) or willingness to obtain them.\n- Minimum 5 years of experience in IP networking, infrastructure engineering, or network automation.\n- Proven experience developing automation solutions using Python and Ansible.\n- Experience working with automation frameworks, APIs, and modern DevOps methodologies.\n- Strong hands-on experience with network design, implementation, migration, and operational support.\n- Experience working in complex Service Provider, Enterprise, or Data Center environments.\n- Strong analytical mindset with a structured and detail-oriented approach to solving complex problems.\n- Excellent communication skills and the ability to engage with technical and non-technical stakeholders.\n- Fluency in English.\n- Dutch language skills are considered a strong advantage.\n\nWhat we offer?\n\n- A technology-driven international organization with a strong focus on innovation\n- Access to training, courses, and opportunities to obtain certifications, including Cisco certifications\n- Flexible working hours and a hybrid way of working between home and the office\n- International career opportunities\n- Professional expert groups and communities\n- A diverse and inclusive workplace where different perspectives are valued and everyone is encouraged to contribute.\n\nThis role requires relocation to Maastricht, Netherlands.\n\nWhy join Ericsson? At Ericsson, you´ll have an outstanding opportunity. The chance to use your skills and imagination to push the boundaries of what´s possible. To build solutions never seen before to some of the world’s toughest problems. You´ll be challenged, but you won’t be alone. You´ll be joining a team of diverse innovators, all driven to go beyond the status quo to craft what comes next.\n\nWhat happens once you apply?Click Here to find all you need to know about what our typical hiring process looks like.Encouraging a diverse and inclusive organization is core to our values at Ericsson, that's why we champion it in everything we do. We truly believe that by collaborating with people with different experiences we drive innovation, which is essential for our future growth. We encourage people from all backgrounds to apply and realize their full potential as part of our Ericsson team. Ericsson is proud to be an Equal Opportunity Employer. learn more.\n\nPrimary country and city: Netherlands (NL) || Maastricht\n\nReq ID: 784644",
+      "locations": [
+        {
+          "primary": true,
+          "text": "Timisoara,Timisoara,Romania"
+        },
+        {
+          "text": "Poznan,Poznan,Poland"
+        },
+        {
+          "text": "Bonn,North Rhine Westphalia,Germany"
+        },
+        {
+          "text": "Warszawa,Warszawa,Poland"
+        },
+        {
+          "text": "Boulogne,Île-de-France,France"
+        },
+        {
+          "text": "Cuenca,Castilla la Mancha,Spain"
+        },
+        {
+          "text": "Ciudad Real,Castilla la Mancha,Spain"
+        },
+        {
+          "text": "Albacete,Castilla la Mancha,Spain"
+        },
+        {
+          "text": "Zamora,Castilla Leon,Spain"
+        },
+        {
+          "text": "Valladolid,Castilla Leon,Spain"
+        },
+        {
+          "text": "Burgos,Castilla Leon,Spain"
+        },
+        {
+          "text": "Budapest,Budapest,Hungary"
+        },
+        {
+          "text": "Bucharest,Bucharest,Romania"
+        },
+        {
+          "text": "Dresden,Saxons,Germany"
+        },
+        {
+          "text": "Kaiserslautern,Rhinland-Palatinate,Germany"
+        },
+        {
+          "text": "Vigo,Galicia,Spain"
+        },
+        {
+          "text": "Copenhagen,Copenhagen,Denmark"
+        },
+        {
+          "text": "Valencia,Comunidad Valenciana,Spain"
+        },
+        {
+          "text": "Castellon,Comunidad Valenciana,Spain"
+        },
+        {
+          "text": "Caceres,Comunidad Valenciana,Spain"
+        },
+        {
+          "text": "Coimbra,Coimbra,Portugal"
+        },
+        {
+          "text": "Vizcaya,Basque Country,Spain"
+        },
+        {
+          "text": "Bruchsal,Baden Württemberg,Germany"
+        },
+        {
+          "text": "Zaragoza,Aragon,Spain"
+        },
+        {
+          "text": "Cordova,Andalusia,Spain"
+        },
+        {
+          "text": "Cadiz,Andalusia,Spain"
+        },
+        {
+          "text": "Arhus,Aarhus,Denmark"
+        },
+        {
+          "text": "Alicante,Comunidad Valenciana,Spain"
+        },
+        {
+          "text": "Berlin,Berlin,Germany"
+        },
+        {
+          "text": "Ibiza,Balearic Islands,Spain"
+        },
+        {
+          "text": "Allmersbach,Baden Württemberg,Germany"
+        },
+        {
+          "text": "Huesca,Aragon,Spain"
+        },
+        {
+          "text": "Jaen,Andalusia,Spain"
+        },
+        {
+          "text": "Huelva,Andalusia,Spain"
+        },
+        {
+          "text": "Almeria,Andalusia,Spain"
+        },
+        {
+          "text": "Aarhus,Aarhus,Denmark"
+        },
+        {
+          "text": "Herzogenrath,North Rhine Westphalia,Germany"
+        },
+        {
+          "text": "Düsseldorf,North Rhine Westphalia,Germany"
+        },
+        {
+          "text": "Aachen,North Rhine Westphalia,Germany"
+        },
+        {
+          "text": "Prague,Prague,Czech Republic"
+        },
+        {
+          "text": "Porto,Porto,Portugal"
+        },
+        {
+          "text": "Osnabrueck,Lower Saxony,Germany"
+        },
+        {
+          "text": "Paco Arcos,Lisboa,Portugal"
+        },
+        {
+          "text": "Massy Palaiseau,Île-de-France,France"
+        },
+        {
+          "text": "Palencia,Castilla Leon,Spain"
+        },
+        {
+          "text": "Taastrup,Taastrup,Denmark"
+        },
+        {
+          "text": "Struer,Struer,Denmark"
+        },
+        {
+          "text": "Magdeburg,Saxony-Anhalt,Germany"
+        },
+        {
+          "text": "Murcia,Region of Murcia,Spain"
+        },
+        {
+          "text": "Navarra,Navarra,Spain"
+        },
+        {
+          "text": "Madrid,Madrid,Spain"
+        },
+        {
+          "text": "Lisbon,Lisboa,Portugal"
+        },
+        {
+          "text": "Maastricht,Limburg,Netherlands"
+        },
+        {
+          "text": "Paris,Île-de-France,France"
+        },
+        {
+          "text": "Soria,Castilla Leon,Spain"
+        },
+        {
+          "text": "Avila,Castilla Leon,Spain"
+        },
+        {
+          "text": "Lannion,Bretagne,France"
+        },
+        {
+          "text": "Évora,Évora,Portugal"
+        },
+        {
+          "text": "Erfurt,Thuringia,Germany"
+        },
+        {
+          "text": "Leipzig,Saxons,Germany"
+        },
+        {
+          "text": "Funchal,Madeira Island,Portugal"
+        },
+        {
+          "text": "Hannover,Lower Saxony,Germany"
+        },
+        {
+          "text": "Logrono,La Rioja,Spain"
+        },
+        {
+          "text": "Lerida,Catalonia,Spain"
+        },
+        {
+          "text": "Gerona,Catalonia,Spain"
+        },
+        {
+          "text": "Leon,Castilla Leon,Spain"
+        },
+        {
+          "text": "Lanzarote,Canary Islands,Spain"
+        },
+        {
+          "text": "Gran Canaria,Canary Islands,Spain"
+        },
+        {
+          "text": "Palma de Mallorca,Balearic Islands,Spain"
+        },
+        {
+          "text": "Menorca,Balearic Islands,Spain"
+        },
+        {
+          "text": "Oviedo,Asturias,Spain"
+        },
+        {
+          "text": "Kraków,Kraków,Poland"
+        },
+        {
+          "text": "Grenoble,Isère,France"
+        },
+        {
+          "text": "Gdańsk,Gdańsk,Poland"
+        },
+        {
+          "text": "Łódź,Łódź,Poland"
+        },
+        {
+          "text": "Badajoz,Comunidad Valenciana,Spain"
+        },
+        {
+          "text": "Madrid,Comunidad de Madrid,Spain"
+        },
+        {
+          "text": "Munich,Bavaria,Germany"
+        },
+        {
+          "text": "Stuttgart,Baden Württemberg,Germany"
+        },
+        {
+          "text": "Backnang,Baden Württemberg,Germany"
+        },
+        {
+          "text": "Malaga,Andalusia,Spain"
+        },
+        {
+          "text": "Frankfurt/Main,Hesse,Germany"
+        },
+        {
+          "text": "Hamburg,Hamburg,Germany"
+        },
+        {
+          "text": "La Corunia,Galicia,Spain"
+        },
+        {
+          "text": "Faro,Faro,Portugal"
+        },
+        {
+          "text": "Granada,Andalusia,Spain"
+        },
+        {
+          "text": "Radeberg,Saxons,Germany"
+        },
+        {
+          "text": "Schwerin,Mecklenburg West Pomerania,Germany"
+        },
+        {
+          "text": "Tarragona,Catalonia,Spain"
+        },
+        {
+          "text": "Segovia,Castilla Leon,Spain"
+        },
+        {
+          "text": "Salamanca,Castilla Leon,Spain"
+        },
+        {
+          "text": "Santander,Cantabria,Spain"
+        },
+        {
+          "text": "Santa Cruz de Tenerife,Canary Islands,Spain"
+        },
+        {
+          "text": "Rennes,Bretagne,France"
+        },
+        {
+          "text": "Barcelona,Catalonia,Spain"
+        },
+        {
+          "text": "Rosenheim,Bavaria,Germany"
+        },
+        {
+          "text": "Regensburg,Bavaria,Germany"
+        },
+        {
+          "text": "Seville,Andalusia,Spain"
+        }
+      ],
+      "workMode": "onsite",
+      "department": "82 Service Delivery",
+      "requisitionId": "784644",
+      "postedAt": "2026-12-07T15:36:04.000Z",
+      "compensation": [],
+      "experience": [],
+      "extras": {
+        "workLocationOption": "onsite",
+        "createdAt": "2026-05-05T09:01:52.000Z",
+        "displayJobId": "784644",
+        "standardizedLocations": [
+          "Timișoara, TM, RO",
+          "Poznań, Greater Poland Voivodeship, PL",
+          "BN, NRW, DE",
+          "Warsaw, Masovian Voivodeship, PL",
+          "Boulogne-Billancourt, IDF, FR",
+          "Cuenca, CM, ES",
+          "Ciudad Real, CM, ES",
+          "Albacete, CM, ES",
+          "Zamora, CL, ES",
+          "Valladolid, CL, ES",
+          "Burgos, CL, ES",
+          "Budapest, HU",
+          "Bucharest, Bucharest, RO",
+          "Dresden, SN, DE",
+          "KL, RP, DE",
+          "Vigo, GA, ES",
+          "Copenhagen, DK",
+          "VC,ES",
+          "El Grao de Castellón, VC, ES",
+          "VC,ES",
+          "Coimbra, Coimbra District, PT",
+          "PV,ES",
+          "Bruchsal, BW, DE",
+          "Zaragoza, AR, ES",
+          "Córdoba, AN, ES",
+          "Cádiz, AN, ES",
+          "Aarhus, DK",
+          "Alicante, VC, ES",
+          "Berlin, BE, DE",
+          "IB,ES",
+          "Allmersbach, BW, DE",
+          "Huesca, AR, ES",
+          "Jaén, AN, ES",
+          "Huelva, AN, ES",
+          "Almería, AN, ES",
+          "Aarhus, DK",
+          "Herzogenrath, NRW, DE",
+          "Düsseldorf, NRW, DE",
+          "AC, NRW, DE",
+          "Prague, Prague, CZ",
+          "Porto, Porto District, PT",
+          "Osnabrück, NDS, DE",
+          "Lisboa, Lisboa, PT",
+          "Massy, IDF, FR",
+          "Palencia, CL, ES",
+          "Taastrup, DK",
+          "Struer, DK",
+          "MD, SA, DE",
+          "MC,ES",
+          "NC,ES",
+          "Madrid, Community of Madrid, ES",
+          "Lisbon, Lisbon, PT",
+          "Maastricht, LI, NL",
+          "Paris, Île-de-France, FR",
+          "Soria, CL, ES",
+          "Ávila‎, CL, ES",
+          "Lannion, Brittany, FR",
+          "Evora, Évora District, PT",
+          "EF, TH, DE",
+          "Leipzig, SN, DE",
+          "Funchal, Madeira, PT",
+          "Hanover, NDS, DE",
+          "Logroño, RI, ES",
+          "Lleida, CT, ES",
+          "Girona, CT, ES",
+          "León, CL, ES",
+          "CN,ES",
+          "CN,ES",
+          "Palma, IB, ES",
+          "IB,ES",
+          "Oviedo, AS, ES",
+          "Kraków, Lesser Poland Voivodeship, PL",
+          "Grenoble, Auvergne-Rhône-Alpes, FR",
+          "Gdańsk, Pomeranian Voivodeship, PL",
+          "Łódź, Łódź Voivodeship, PL",
+          "VC,ES",
+          "Madrid, MD, ES",
+          "Munich, BY, DE",
+          "Stuttgart, BW, DE",
+          "Backnang, BW, DE",
+          "Málaga, AN, ES",
+          "Frankfurt, HE, DE",
+          "Hamburg, HH, DE",
+          "A Coruña, GA, ES",
+          "Faro District,PT",
+          "Granada, AN, ES",
+          "Radeberg, SN, DE",
+          "SN, MV, DE",
+          "Tarragona, CT, ES",
+          "Segovia, CL, ES",
+          "Salamanca, CL, ES",
+          "Santander, CB, ES",
+          "Santa Cruz de Tenerife, CN, ES",
+          "Rennes, Brittany, FR",
+          "Barcelona, CT, ES",
+          "RO, BY, DE",
+          "Regensburg, BY, DE",
+          "Seville, AN, ES"
+        ]
+      }
+    }
+  ]
+}

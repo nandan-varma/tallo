@@ -110,7 +110,7 @@ describe("ibm", () => {
     expect(job.applyUrl).toBe(s.url);
     expect(job.compensation).toEqual([]);
     expect(job.postedAt).toBeUndefined();
-    expect(job.requisitionId).toBe("x");
+    expect(job.requisitionId).toBeUndefined();
     expect(job.description.length).toBeGreaterThan(100);
     expect(job.locations[0]).toMatchObject({ primary: true, country: s.field_keyword_05 });
     expect(job.extras.indexedDate).toBe(s.dcdate);

@@ -1,0 +1,30 @@
+{
+  "version": 3,
+  "jobs": [
+    {
+      "postingId": "446721974850",
+      "title": "Support Engineer, Associate",
+      "url": "https://careers.qualcomm.com/careers/job/446721974850",
+      "applyUrl": "https://careers.qualcomm.com/careers/job/446721974850",
+      "description": "Company:\n\nQualcomm Global Trading Pte. Ltd.\n\nJob Area:\n\nEngineering Services Group, Engineering Services Group > Support Engineering\n\nGeneral Summary:\n\nJob Summary\n\nSupport Digital SoC validation, debug, and High-Volume Manufacturing (HVM) readiness across ATE, SLT, and bench platforms. Work closely with Design, Software, Systems, Product Engineering, and Manufacturing teams to support silicon bring-up, test execution, yield improvement, and production support activities.\n\nKey Responsibilities\n\n- Support Digital SoC validation, characterization, and production readiness activities from silicon bring-up through HVM.\n- Execute silicon validation and debug on ATE, SLT, and bench platforms.\n- Support development, validation, and deployment of manufacturing test solutions.\n- Assist in yield, power, performance, quality, and reliability analysis to identify issues and improvement opportunities.\n- Support test coverage analysis, test program optimization, test hardware validation, and ATE-to-SLT correlation activities.\n- Participate in cross-functional debug activities with Design, Software, Systems, Test, and Product Engineering teams.\n- Support product qualification and manufacturing ramp activities with Reliability, Process, Operations, and Customer Engineering teams.\n- Develop scripts, automation tools, and data analysis solutions to improve engineering productivity and manufacturing efficiency.\n- Document findings, track issues, and communicate progress to project teams.\n\nRequirements\n\n- Fundamental knowledge of Digital SoC architecture, silicon validation, or product engineering concepts.\n- Understanding of ATE, SLT, silicon debug, and manufacturing test methodologies\n- Familiarity with data analysis and statistical techniques.\n- Exposure to scripting or analytics tools such as Python, SQL, JMP, or similar tools is a plus.\n- Strong analytical, troubleshooting, and problem-solving skills.\n\nQualifications\n\nBachelor’s in Electrical/Electronic Engineering, Computer Engineering, or related field.\n\nMinimum Qualifications:\n\n• Bachelor's degree.\nOR\nAssociate's degree and 1+ year of technical or related work experience.\nOR\nHigh School Diploma or equivalent and 2+ years of technical or related work experience.\n\nApplicants: Qualcomm is an equal opportunity employer. If you are an individual with a disability and need an accommodation during the application/hiring process, rest assured that Qualcomm is committed to providing an accessible process. You may e-mail disability-accomodations@qualcomm.com or call Qualcomm's toll-free number found here. Upon request, Qualcomm will provide reasonable accommodations to support individuals with disabilities to be able participate in the hiring process. Qualcomm is also committed to making our workplace accessible for individuals with disabilities. (Keep in mind that this email address is used to provide reasonable accommodations for individuals with disabilities. We will not respond here to requests for updates on applications or resume inquiries).\n\nQualcomm expects its employees to abide by all applicable policies and procedures, including but not limited to security and other requirements regarding protection of Company confidential information and other confidential and/or proprietary information, to the extent those requirements are permissible under applicable law.\n\nTo all Staffing and Recruiting Agencies: Our Careers Site is only for individuals seeking a job at Qualcomm. Staffing and recruiting agencies and individuals being represented by an agency are not authorized to use this site or to submit profiles, applications or resumes, and any such submissions will be considered unsolicited. Qualcomm does not accept unsolicited resumes or applications from agencies. Please do not forward resumes to our jobs alias, Qualcomm employees or any other company location. Qualcomm is not responsible for any fees related to unsolicited resumes/applications.\n\nIf you would like more information about this role, please contact Qualcomm Careers.",
+      "locations": [
+        {
+          "primary": true,
+          "text": "Singapore, Central Singapore, Singapore"
+        }
+      ],
+      "workMode": "onsite",
+      "department": "Support Engineering",
+      "requisitionId": "3098962",
+      "postedAt": "2026-11-10T00:00:00.000Z",
+      "compensation": [],
+      "experience": [],
+      "extras": {
+        "workLocationOption": "onsite",
+        "createdAt": "2026-11-03T00:00:00.000Z",
+        "displayJobId": "3098962",
+        "standardizedLocations": ["Singapore, SG"]
+      }
+    }
+  ]
+}

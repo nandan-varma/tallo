@@ -36,11 +36,12 @@ describe("discover", () => {
     const checked: string[] = [];
     const found = await discover(
       [
-        "https://jobs.gem.com/aviary/x",
-        "https://jobs.gem.com/aviary/y",
-        "https://jobs.gem.com/old",
-        "https://jobs.gem.com/empty",
-        "https://jobs.gem.com/noisy",
+        "https://jobs.gem.com/aviary/x\tAviary Health",
+        "https://jobs.gem.com/aviary/y\tAviary Health",
+        "https://jobs.gem.com/old\tOld",
+        "https://jobs.gem.com/empty\tEmpty",
+        "https://jobs.gem.com/noisy\tNoisy",
+        "https://jobs.gem.com/unnamed/x",
         "https://example.com/careers",
       ],
       ["gem:old"],
@@ -52,10 +53,11 @@ describe("discover", () => {
       },
     );
     expect(checked).toEqual(["gem:aviary", "gem:empty", "gem:noisy"]);
-    expect(found.accepted.map((s) => [s.id, s.company])).toEqual([["gem:aviary", "Aviary"]]);
+    expect(found.accepted.map((s) => [s.id, s.company])).toEqual([["gem:aviary", "Aviary Health"]]);
     expect(found.rejected).toEqual([
       { id: "gem:empty", reason: "no postings" },
       { id: "gem:noisy", reason: "x: no url" },
+      { id: "gem:unnamed", reason: "company name not given (add it after a tab)" },
     ]);
     expect(found.known).toBe(1);
     expect(found.unrecognized).toEqual(["https://example.com/careers"]);
@@ -64,7 +66,7 @@ describe("discover", () => {
   it("rejects a platform's demo tenant without verifying it", async () => {
     const checked: string[] = [];
     const found = await discover(
-      ["https://boards.greenhouse.io/example", "https://boards.greenhouse.io/acme"],
+      ["https://boards.greenhouse.io/example", "https://boards.greenhouse.io/acme\tAcme"],
       [],
       async (source) => {
         checked.push(source.id);
@@ -82,7 +84,7 @@ describe("discover concurrency", () => {
     let peak = 0;
     const keys = ["a", "b", "c", "d", "e", "f"];
     const found = await discover(
-      keys.map((k) => `https://jobs.gem.com/${k}`),
+      keys.map((k) => `https://jobs.gem.com/${k}\t${k.toUpperCase()}`),
       [],
       async (source) => {
         active++;

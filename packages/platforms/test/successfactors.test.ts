@@ -74,4 +74,21 @@ describe("successfactors", () => {
     const { ctx } = textCtx("<html><body>not found</body></html>");
     await expect(successfactors.detail?.(src, posting, ctx)).rejects.toBeInstanceOf(PostingGone);
   });
+
+  it("only accepts the stated date format, leaving other text untyped", async () => {
+    const { ctx } = textCtx(
+      textFixture("successfactors-job.html").replace(
+        "Thu Oct 29 07:00:00 UTC 2026",
+        "Thu Oct 29 07:00:00 PST 2026",
+      ),
+    );
+    const posting = {
+      id: "1435275200",
+      listing: { url: "https://careers.jetblue.com/job/x/1435275200/" },
+    };
+    const detail = await successfactors.detail?.(src, posting, ctx);
+    const job = successfactors.map({ ...posting, detail }, src);
+    expect(job.postedAt).toBeUndefined();
+    expect(job.extras.datePosted).toBe("Thu Oct 29 07:00:00 PST 2026");
+  });
 });

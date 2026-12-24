@@ -60,7 +60,7 @@ function footerSections(detail: Json): string[] {
 
 export const apple: Platform = {
   id: "apple",
-  version: 2,
+  version: 3,
   hosts: ["jobs.apple.com"],
 
   validate(source) {
@@ -180,7 +180,7 @@ export const apple: Platform = {
       ...(homeOffice ? { workMode: "remote" as const } : {}),
       ...(teamNames[0] ? { department: teamNames[0] } : {}),
       ...(employmentType ? { employmentType } : {}),
-      requisitionId: str(j("jobNumber")) ?? str(j("reqId")) ?? id,
+      requisitionId: str(j("jobNumber")) ?? str(j("reqId")),
       ...(postedAt ? { postedAt } : {}),
       compensation: [],
       experience: [],

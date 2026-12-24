@@ -7,7 +7,16 @@ import type {
   WorkMode,
 } from "@tallo/contracts";
 import { isObject, num, obj, str } from "@tallo/contracts";
-import { definedOnly, describe, locations, lookup, rows, SchemaError, workModeOf } from "../kit.ts";
+import {
+  COMMON_WORK_MODES,
+  definedOnly,
+  describe,
+  locations,
+  lookup,
+  rows,
+  SchemaError,
+  workModeOf,
+} from "../kit.ts";
 
 /**
  * Amazon's public jobs search JSON. One request returns up to 100 complete posting rows, including the
@@ -112,8 +121,13 @@ function locationEntries(value: unknown): JsonObject[] {
   });
 }
 
-const modeOf = (type: unknown): WorkMode | undefined =>
-  str(type)?.toUpperCase() === "VIRTUAL" ? "remote" : workModeOf(type);
+/** Amazon's structured `locations[].type` values. */
+export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
+  ...COMMON_WORK_MODES,
+  virtual: "remote",
+};
+
+const modeOf = (type: unknown): WorkMode | undefined => workModeOf(type, WORK_MODES);
 
 /** Work mode only when every structured location states the same one. Mixed places stay unknown. */
 function workModeOfPlaces(entries: JsonObject[]): WorkMode | undefined {
@@ -150,7 +164,7 @@ const bool = (value: Json | undefined): boolean | undefined =>
 
 export const amazon: Platform = {
   id: "amazon",
-  version: 1,
+  version: 2,
   hosts: ["www.amazon.jobs"],
   validate(source) {
     if (!KEY.test(source.key)) throw new Error(`Invalid amazon key: ${source.key}`);
@@ -294,6 +308,7 @@ export const amazon: Platform = {
   map({ id: postingId, listing }) {
     const j = lookup(listing);
     const places = locationEntries(j("locations"));
+    const locationTypes = [...new Set(places.flatMap((place) => str(place.type) ?? []))];
     const path = str(j("job_path"));
     const url =
       path?.startsWith("/en/jobs/") === true
@@ -329,7 +344,6 @@ export const amazon: Platform = {
       department: str(j("job_category")),
       team: str(j("business_category")),
       employmentType: str(j("job_schedule_type")),
-      requisitionId: postingId,
       postedAt: postedDate(j("posted_date")),
       compensation: [],
       experience: [],
@@ -339,6 +353,7 @@ export const amazon: Platform = {
         companyName: str(j("company_name")),
         sourceSystem: str(j("source_system")),
         listingId: str(j("id")),
+        locationTypes: locationTypes.length > 0 ? locationTypes : undefined,
         isIntern: bool(j("is_intern")),
         isManager: bool(j("is_manager")),
         universityJob: bool(j("university_job")),

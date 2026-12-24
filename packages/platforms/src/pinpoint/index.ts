@@ -1,6 +1,14 @@
-import type { Money, PayInterval, Platform, SourceConfig } from "@tallo/contracts";
+import type { Money, PayInterval, Platform, SourceConfig, WorkMode } from "@tallo/contracts";
 import { id, num, obj, str } from "@tallo/contracts";
-import { describe, htmlText, locations, requireKey, rows, workModeOf } from "../kit.ts";
+import {
+  COMMON_WORK_MODES,
+  describe,
+  htmlText,
+  locations,
+  requireKey,
+  rows,
+  workModeOf,
+} from "../kit.ts";
 
 const INTERVALS: Record<string, PayInterval> = {
   year: "year",
@@ -11,6 +19,11 @@ const INTERVALS: Record<string, PayInterval> = {
   hour: "hour",
 };
 
+/** Pinpoint's `workplace_type` values. */
+export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
+  ...COMMON_WORK_MODES,
+};
+
 /** The ad sections the board states, in page order, each with the header the employer chose. */
 const SECTIONS = ["description", "key_responsibilities", "skills_knowledge_expertise", "benefits"];
 
@@ -18,7 +31,7 @@ export const requestHosts = (source: SourceConfig): string[] => [`${source.key}.
 
 export const pinpoint: Platform = {
   id: "pinpoint",
-  version: 2,
+  version: 3,
   hosts: ["*.pinpointhq.com"],
   validate: (source) => requireKey(source, /^[a-z0-9][a-z0-9-]*$/),
 
@@ -68,7 +81,7 @@ export const pinpoint: Platform = {
           hints: { city: str(loc.city), region: str(loc.province) },
         },
       ]),
-      workMode: workModeOf(j.workplace_type),
+      workMode: workModeOf(j.workplace_type, WORK_MODES),
       department: str(obj(job.department).name),
       team: str(obj(job.division).name),
       employmentType: str(j.employment_type_text) ?? str(j.employment_type),
@@ -80,6 +93,7 @@ export const pinpoint: Platform = {
         ...(str(group.name) ? { customGroup: str(group.name) } : {}),
         ...(str(group.title) ? { customGroupTitle: str(group.title) } : {}),
         ...(str(j.reporting_to) ? { reportingTo: str(j.reporting_to) } : {}),
+        ...(str(j.workplace_type) ? { workplaceType: str(j.workplace_type) } : {}),
       },
     };
   },

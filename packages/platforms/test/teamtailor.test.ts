@@ -129,4 +129,16 @@ describe("teamtailor", () => {
     expect(() => platformFor(source("teamtailor", "a.b/../c"))).toThrow(/Invalid/);
     expect(() => platformFor(source("teamtailor", "career"))).not.toThrow();
   });
+  it("only accepts the stated RFC 822 date format", () => {
+    const job = teamtailor.map(
+      { id: "x", listing: { pubDate: "Thu, 31 Feb 2026 10:00:00 +0100" } },
+      src,
+    );
+    expect(job.postedAt).toBeUndefined();
+    const offset = teamtailor.map(
+      { id: "x", listing: { pubDate: "Mon, 16 Nov 2026 10:25:07 +0199" } },
+      src,
+    );
+    expect(offset.postedAt).toBeUndefined();
+  });
 });

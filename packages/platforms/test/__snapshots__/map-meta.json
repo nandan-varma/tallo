@@ -1,0 +1,123 @@
+{
+  "version": 2,
+  "jobs": [
+    {
+      "postingId": "2486789151677735",
+      "title": "Software Engineer, Infrastructure",
+      "url": "https://www.metacareers.com/profile/job_details/2486789151677735/",
+      "applyUrl": "https://www.metacareers.com/profile/job_details/2486789151677735/",
+      "description": "Meta is seeking talented experienced engineers to join our teams in building cutting-edge products that connect billions of people around the world. As a member of our team, you will have the opportunity to work on complex technical problems, build new features, and improve existing products across various platforms, including mobile devices and web applications. Our teams are constantly pushing the boundaries of user experience, and we're looking for passionate individuals who can help us advance the way people connect globally. If you're interested in joining a world-class team of engineers and researchers to work on exciting projects that have significant impact, we encourage you to apply.\n\nResponsibilities\n\n- Collaborate with cross-functional teams (product, design, operations, infrastructure) to build innovative application experiences\n- Implement custom user interfaces using latest programming techniques and technologies\n- Analyze and optimize code for quality, efficiency, and performance, and provide feedback to peers during code reviews\n- Set direction and goals for teams, lead major initiatives, provide technical guidance and mentorship to peers, and help onboard new team members\n- Architect efficient and scalable systems that drive complex applications\n- Identify and resolve performance and scalability issues, and drive large efforts to reduce technical debt\n- Work on a variety of coding languages and technologies\n- Establish ownership of components, features, or systems with expert end-to-end understanding\n\nMinimum qualifications\n\n- Experience utilizing data and analysis to explain technical problems and provide detailed feedback and solutions\n- Bachelor's degree in Computer Science, Computer Engineering, relevant technical field, or equivalent practical experience\n- Demonstrated experience driving change within an organization and leading complex technical projects\n- 8+ years of programming experience in a relevant language OR 4+ years experience with a PhD\n\nPreferred qualifications\n\n- 6+ years relevant experience building large-scale infrastructure applications or similar experience\n- Experience improving quality through thoughtful code reviews, appropriate testing, proper rollout, monitoring, and proactive changes\n- Experience in programming languages such as C, C++, or Java, and scripting languages such as Python, Javascript, or Hack\n- Demonstrated ability to integrate AI tools to optimize/redesign workflows and drive measurable impact (e.g., efficiency gains, quality improvements)\n- Experience adhering to and implementing responsible, ethical AI practices (e.g., risk assessment, bias mitigation, quality and accuracy reviews)\n- Demonstrated ongoing AI skill development (e.g., prompt/context engineering, agent orchestration) and staying current with emerging AI technologies",
+      "locations": [
+        {
+          "city": "Sunnyvale",
+          "region": "California",
+          "country": "US",
+          "primary": true,
+          "text": "Sunnyvale, CA",
+          "countryCode": "US"
+        },
+        {
+          "city": "Los Angeles",
+          "region": "California",
+          "country": "US",
+          "text": "Los Angeles, CA",
+          "countryCode": "US"
+        },
+        {
+          "city": "Bellevue",
+          "region": "Washington",
+          "country": "US",
+          "text": "Bellevue, WA",
+          "countryCode": "US"
+        },
+        {
+          "city": "Redmond",
+          "region": "Washington",
+          "country": "US",
+          "text": "Redmond, WA",
+          "countryCode": "US"
+        },
+        {
+          "city": "Menlo Park",
+          "region": "California",
+          "country": "US",
+          "text": "Menlo Park, CA",
+          "countryCode": "US"
+        },
+        {
+          "city": "Seattle",
+          "region": "Washington",
+          "country": "US",
+          "text": "Seattle, WA",
+          "countryCode": "US"
+        },
+        {
+          "city": "Burlingame",
+          "region": "California",
+          "country": "US",
+          "text": "Burlingame, CA",
+          "countryCode": "US"
+        },
+        {
+          "city": "Remote",
+          "country": "US",
+          "text": "Remote, US",
+          "countryCode": "US"
+        },
+        {
+          "city": "Washington",
+          "region": "District of Columbia",
+          "country": "US",
+          "text": "Washington, DC",
+          "countryCode": "US"
+        },
+        {
+          "city": "Boston",
+          "region": "Massachusetts",
+          "country": "US",
+          "text": "Boston, MA",
+          "countryCode": "US"
+        },
+        {
+          "city": "New York",
+          "region": "New York",
+          "country": "US",
+          "text": "New York, NY",
+          "countryCode": "US"
+        },
+        {
+          "city": "San Francisco",
+          "region": "California",
+          "country": "US",
+          "text": "San Francisco, CA",
+          "countryCode": "US"
+        }
+      ],
+      "workMode": "remote",
+      "department": "Software Engineering",
+      "team": "Engineering",
+      "employmentType": "FULL_TIME",
+      "requisitionId": "a1KDp00000E2ZEgMAN",
+      "postedAt": "2025-06-10T13:24:53-07:00",
+      "compensation": [
+        {
+          "interval": "unknown",
+          "component": "base",
+          "region": "US",
+          "text": "$183,997/year - $257,000/year"
+        }
+      ],
+      "experience": [],
+      "extras": {
+        "teams": ["Software Engineering"],
+        "subTeams": ["Engineering"],
+        "departments": ["Software Engineering"],
+        "internalDepartments": ["Engineering"],
+        "applicantCountries": ["United States of America"],
+        "jobLocationType": "TELECOMMUTE",
+        "hasBonus": true,
+        "hasEquity": true
+      }
+    }
+  ]
+}

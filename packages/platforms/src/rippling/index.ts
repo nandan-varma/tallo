@@ -1,11 +1,25 @@
-import type { Money, PayInterval, Platform } from "@tallo/contracts";
+import type { Money, PayInterval, Platform, WorkMode } from "@tallo/contracts";
 import { arr, id, num, obj, str } from "@tallo/contracts";
-import { describe, locations, lookup, requireKey, rows, SchemaError, workModeOf } from "../kit.ts";
+import {
+  COMMON_WORK_MODES,
+  describe,
+  locations,
+  lookup,
+  requireKey,
+  rows,
+  SchemaError,
+  workModeOf,
+} from "../kit.ts";
 
 const API = "https://ats.rippling.com/api";
 const PAGE = 500;
 /** A board is far below this; the cap only stops a runaway pagination loop. */
 const MAX_PAGES = 200;
+
+/** Rippling's per-location `workplaceType` values. */
+export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
+  ...COMMON_WORK_MODES,
+};
 
 const INTERVALS: Record<string, PayInterval> = {
   YEAR: "year",
@@ -17,7 +31,7 @@ const INTERVALS: Record<string, PayInterval> = {
 
 export const rippling: Platform = {
   id: "rippling",
-  version: 1,
+  version: 2,
   hosts: ["ats.rippling.com"],
   validate: (source) => requireKey(source),
 
@@ -77,9 +91,15 @@ export const rippling: Platform = {
       };
     });
     const modes = new Set(
-      arr(obj(listing).locations).map((l) => workModeOf(obj(l).workplaceType) ?? "none"),
+      arr(obj(listing).locations).map(
+        (l) => workModeOf(obj(l).workplaceType, WORK_MODES) ?? "none",
+      ),
     );
     const mode = modes.size === 1 ? [...modes][0] : undefined;
+    const workplaceTypes = arr(obj(listing).locations).flatMap((l) => {
+      const value = str(obj(l).workplaceType);
+      return value === undefined ? [] : [value];
+    });
     const compensation: Money[] = arr(j("payRangeDetails")).flatMap((band) => {
       const b = obj(band);
       const min = num(b.rangeStart);
@@ -114,6 +134,7 @@ export const rippling: Platform = {
       extras: {
         ...(tree.length > 1 ? { departmentTree: tree } : {}),
         ...(str(obj(listing).language) ? { language: str(obj(listing).language) } : {}),
+        ...(workplaceTypes.length > 0 ? { workplaceTypes } : {}),
       },
     };
   },

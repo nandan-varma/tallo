@@ -1,0 +1,39 @@
+{
+  "version": 3,
+  "jobs": [
+    {
+      "postingId": "565960",
+      "title": "Construction Safety Coordinator (Central Ohio)",
+      "url": "https://superiorgroup.pinpointhq.com/en/postings/fbb8e1d3-52a6-4de4-8b41-fdce671a1ec1",
+      "description": "Position: Safety Coordinator\nReports to: Safety Manager\nLocation: Central Ohio\nPay Range: $32.00 - $46.00 per hour (Eligible for overtime)\n\nWe consider several factors when preparing a compensation package for successful candidates.\n\nSuperior is looking for a Construction Safety Coordinator to ensure that every team member on our job sites is saf\n\nKey Responsibilities\n\n- Collaborate across the jobsite with Field Operations and Project Operations team members, as well as the general contractor and other trade partners\n- Assist with the collection of safety records following training sessions\n- Document all injuries, incidents, and near misses\n- Sign daily paperwork to verify proper hazard and mitigation assessment\n- Monitor large construction sites and enforce compli\n\nYour Expertise\n\n- Required: You have at least 1 year of safety experience in construction, OR 5 years of field/project experience on a commercial construction site, OR a degree in Occupational Health and Safety (or completed an apprenticeship program)\n- Required: You have a First Aid/CPR certification\n- Required: You have completed the OSHA 10-hour construction training course\n- Bonus Points: You have completed the OSHA 30-hour construction\n\nOur Benefits\n\nWe offer a range of professional and personal perks that you can enjoy as a member of Superior. Here are just a few examples of the benefits you can expect:\n- Health Insurance: We pay 100% of the insurance premium to cover you, your spouse, and eligible children\n- Dental Plan: We pay 100% of the insurance premium to cover you, your spouse, and eligible children\n- Long Term Disabi",
+      "locations": [
+        {
+          "city": "Ohio",
+          "region": "Ohio",
+          "primary": true,
+          "text": "Ohio"
+        }
+      ],
+      "workMode": "onsite",
+      "department": "Safety",
+      "employmentType": "Full Time",
+      "requisitionId": "0208",
+      "compensation": [
+        {
+          "min": 32,
+          "max": 46,
+          "currency": "USD",
+          "interval": "hour",
+          "component": "base",
+          "text": "$32.00 - $46.00 / hour"
+        }
+      ],
+      "experience": [],
+      "extras": {
+        "customGroup": "Columbus",
+        "customGroupTitle": "City",
+        "workplaceType": "onsite"
+      }
+    }
+  ]
+}

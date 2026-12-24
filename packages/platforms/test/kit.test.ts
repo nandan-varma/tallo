@@ -11,20 +11,44 @@ import {
 } from "../src/kit.ts";
 
 describe("workModeOf", () => {
+  const vocabulary = {
+    remote: "remote",
+    hybrid: "hybrid",
+    "hybrid (travel-required)": "hybrid",
+    "on-site": "onsite",
+    onsite: "onsite",
+    "on site": "onsite",
+    "in office": "onsite",
+    "remote - us": "remote",
+    "remote (us)": "remote",
+    "fully remote": "remote",
+    "hybrid (nyc)": "hybrid",
+    "on-site (us)": "onsite",
+    on_site: "onsite",
+    inoffice: "onsite",
+    inperson: "onsite",
+  } as const;
+
   it.each([
     ["Remote", "remote"],
     ["remote", "remote"],
+    ["Remote - US", "remote"],
+    ["Remote (US)", "remote"],
+    ["Fully Remote", "remote"],
     ["Hybrid", "hybrid"],
+    ["Hybrid (NYC)", "hybrid"],
     ["On-Site", "onsite"],
+    ["On-Site (US)", "onsite"],
     ["Onsite", "onsite"],
     ["ON_SITE", "onsite"],
     ["On Site", "onsite"],
     ["In Office", "onsite"],
-    ["In-Person", "onsite"],
-    // One mode stated with other words: the mode is kept (Greenhouse "Hybrid (Travel-Required)").
+    ["InOffice", "onsite"],
+    ["InPerson", "onsite"],
+    // Exact label in the field's closed vocabulary, even when it carries extra words.
     ["Hybrid (Travel-Required)", "hybrid"],
-  ] as const)("reads the mode words in %s as %s", (value, expected) => {
-    expect(workModeOf(value)).toBe(expected);
+  ] as const)("maps only an exact label in the vocabulary (%s -> %s)", (value, expected) => {
+    expect(workModeOf(value, vocabulary)).toBe(expected);
   });
 
   it.each([
@@ -36,20 +60,19 @@ describe("workModeOf", () => {
     ["Office", undefined],
     ["Online", undefined],
     ["Unspecified", undefined],
-    // More than one mode stated: the source does not state one mode, so nothing is read.
+    // More than one mode stated: not a label in the vocabulary.
     ["Remote or On-Site", undefined],
     ["Onsite or remote", undefined],
     ["Hybrid / On-Site", undefined],
-    // "Hybrid Remote" (Jobvite's shape) states two modes; it is not a single stated hybrid token.
     ["Hybrid Remote", undefined],
-    // Negation: the source says the mode does not apply.
+    // Negation is not a label in the vocabulary either.
     ["Non-Remote", undefined],
     ["Not remote", undefined],
     ["Not Hybrid", undefined],
     ["Not on-site", undefined],
     ["No remote", undefined],
-  ])("leaves a value that does not state exactly one mode (%s) undefined", (value, expected) => {
-    expect(workModeOf(value)).toBe(expected);
+  ])("leaves a value outside the vocabulary unknown (%s)", (value, expected) => {
+    expect(workModeOf(value, vocabulary)).toBe(expected);
   });
 });
 
