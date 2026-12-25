@@ -7,12 +7,12 @@ import {
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { Db } from "../db.ts";
-import { batch, changedRows, chunks, jsonIds, nowSeconds } from "../db.ts";
+import { batch, changedRows, jsonIds, nowSeconds } from "../db.ts";
 import { regroup } from "../dedupe.ts";
 import { IngestError } from "../ingest-error.ts";
 import { enqueueBlobGcStatements } from "../maintenance.ts";
+import { referencedHashes } from "../references.ts";
 import { jobs, runs, sources } from "../schema.ts";
-import { RETIRE_HASH_CHUNK } from "./internal.ts";
 
 const RETIRE_PAGE_JOBS = 1000;
 
@@ -45,19 +45,11 @@ async function retireTotals(db: Db, sourceIds: string[]) {
       if (rows.length < RETIRE_PAGE_JOBS) break;
     }
   }
-  const referenced = new Set<string>();
-  for (const part of chunks([...hashes], RETIRE_HASH_CHUNK)) {
-    const rows = await db
-      .selectDistinct({ hash: jobs.jdHash })
-      .from(jobs)
-      .where(
-        and(
-          sql`${jobs.jdHash} IN ${jsonIds(part)}`,
-          sql`${jobs.sourceId} NOT IN ${jsonIds(sourceIds)}`,
-        ),
-      );
-    for (const row of rows) referenced.add(row.hash);
-  }
+  const referenced = await referencedHashes(
+    db,
+    [...hashes],
+    sql`${jobs.sourceId} NOT IN ${jsonIds(sourceIds)}`,
+  );
   return {
     jobs: jobCount,
     orphanJdHashes: [...hashes].filter((h) => !referenced.has(h)),
@@ -88,19 +80,11 @@ async function retirePage(db: Db, sourceIds: string[], now: number): Promise<Ret
     hashes = [...new Set(remaining.map((j) => j.jdHash))];
     keys = [...new Set(remaining.flatMap((j) => (j.key === null ? [] : [j.key])))];
   }
-  const referenced = new Set<string>();
-  for (const part of chunks(hashes, RETIRE_HASH_CHUNK)) {
-    const kept = await db
-      .selectDistinct({ hash: jobs.jdHash })
-      .from(jobs)
-      .where(
-        and(
-          sql`${jobs.jdHash} IN ${jsonIds(part)}`,
-          sql`${jobs.sourceId} NOT IN ${jsonIds(sourceIds)}`,
-        ),
-      );
-    for (const row of kept) referenced.add(row.hash);
-  }
+  const referenced = await referencedHashes(
+    db,
+    hashes,
+    sql`${jobs.sourceId} NOT IN ${jsonIds(sourceIds)}`,
+  );
   const orphanJdHashes = hashes.filter((h) => !referenced.has(h));
   const statements: BatchItem<"sqlite">[] = [];
   let deleteIndex = -1;
@@ -258,19 +242,11 @@ export async function retireSources(
     return retirePage(db, sourceIds, now);
   }
   const hashes = [...new Set(removed.map((j) => j.hash))];
-  const referenced = new Set<string>();
-  for (const part of chunks(hashes, RETIRE_HASH_CHUNK)) {
-    const kept = await db
-      .selectDistinct({ hash: jobs.jdHash })
-      .from(jobs)
-      .where(
-        and(
-          sql`${jobs.jdHash} IN ${jsonIds(part)}`,
-          sql`${jobs.sourceId} NOT IN ${jsonIds(sourceIds)}`,
-        ),
-      );
-    for (const row of kept) referenced.add(row.hash);
-  }
+  const referenced = await referencedHashes(
+    db,
+    hashes,
+    sql`${jobs.sourceId} NOT IN ${jsonIds(sourceIds)}`,
+  );
   const result = resultWith(
     sourceIds,
     removed.length,

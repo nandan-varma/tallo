@@ -149,14 +149,6 @@ export function jdBatcher(
 /** Every 5xx the old AWS client retried, plus ky's 408/413/429. Retry-After is honoured on 413/429/503. */
 const RETRY_STATUS_CODES = [408, 413, 429, 500, 501, 502, 503, 504, 505, 506, 507, 508, 510, 511];
 
-function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  }
-  return btoa(binary);
-}
-
 function errorText(data: unknown): string {
   if (typeof data === "string") return data;
   if (data === undefined) return "";
@@ -230,7 +222,7 @@ export function createHttpIngest(options: HttpIngestOptions): Ingest {
             json: {
               blobs: blobs.map((b) => ({
                 hash: b.hash,
-                gz: toBase64(b.gz),
+                gz: b.gz.toBase64(),
               })),
             },
           })

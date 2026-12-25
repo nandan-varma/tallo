@@ -4,6 +4,7 @@ import type { BlobStore } from "./blobs.ts";
 import { jdKey } from "./blobs.ts";
 import type { Db } from "./db.ts";
 import { batch, changedRows, chunks, jsonIds, nowSeconds } from "./db.ts";
+import { referencedHashes } from "./references.ts";
 import {
   blobGc,
   type HousekeepingStep,
@@ -127,15 +128,7 @@ export async function drainBlobGc(
   };
   if (hashes.length === 0) return result;
 
-  const referencedIn = async (part: string[]): Promise<Set<string>> =>
-    new Set(
-      (
-        await db
-          .selectDistinct({ hash: jobs.jdHash })
-          .from(jobs)
-          .where(sql`${jobs.jdHash} IN ${jsonIds(part)}`)
-      ).map((r) => r.hash),
-    );
+  const referencedIn = (part: string[]) => referencedHashes(db, part);
 
   for (const part of chunks(hashes, HASH_CHUNK)) {
     try {
@@ -271,14 +264,10 @@ export async function sweepJdOrphans(
   const entries = page.objects
     .map((object) => ({ ...object, hash: object.key.slice("jd/".length) }))
     .filter((entry) => entry.hash.length > 0);
-  const referenced = new Set<string>();
-  for (const part of chunks([...new Set(entries.map((entry) => entry.hash))], HASH_CHUNK)) {
-    const rows = await db
-      .selectDistinct({ hash: jobs.jdHash })
-      .from(jobs)
-      .where(sql`${jobs.jdHash} IN ${jsonIds(part)}`);
-    for (const row of rows) referenced.add(row.hash);
-  }
+  const referenced = await referencedHashes(
+    db,
+    entries.map((entry) => entry.hash),
+  );
   const orphans = entries.filter((entry) => !referenced.has(entry.hash));
   if (!dryRun && orphans.length > 0) {
     await enqueueBlobGc(

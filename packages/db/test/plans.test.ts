@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { companiesQuery, variantsQuery } from "../src/index.ts";
+import { companiesQuery, schema, variantsQuery } from "../src/index.ts";
+import { referencedQuery } from "../src/references.ts";
 import { queryPlan, testDb } from "../src/testing.ts";
 
 /** A plan step that reads a whole table. Any of these on a public read is the cost the index work removes. */
@@ -22,6 +23,18 @@ describe("query plans", () => {
       "jobs_source_posting_idx",
       "jobs_updated_idx",
     ]);
+  });
+
+  it("a description reference check probes jobs_jd_hash_idx per hash, never reading every sharing row", async () => {
+    const db = testDb();
+    const plan = await queryPlan(
+      db,
+      referencedQuery(["a".repeat(64), "b".repeat(64)], sql`${schema.jobs.sourceHash} != ''`),
+    );
+
+    expect(plan.filter((step) => /^SCAN jobs\b/.test(step))).toEqual([]);
+    // EXISTS: the seek stops at the first referencing row.
+    expect(plan).toContain("SEARCH jobs EXISTS USING INDEX jobs_jd_hash_idx (jd_hash=?)");
   });
 
   it("listVariants seeks the canonical row and its siblings by index, never a scan", async () => {

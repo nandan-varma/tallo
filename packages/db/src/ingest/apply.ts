@@ -8,7 +8,8 @@ import { jdKey } from "../blobs.ts";
 import type { Db } from "../db.ts";
 import { batch, chunks, jsonIds } from "../db.ts";
 import { IngestError } from "../ingest-error.ts";
-import { companies, jobs, runs, sources, titleTokens } from "../schema.ts";
+import { referencedQuery } from "../references.ts";
+import { blobGc, companies, jobs, runs, sources, titleTokens } from "../schema.ts";
 import { same } from "./internal.ts";
 
 /** Description hashes checked per purge lookup (one statement each). */
@@ -77,11 +78,11 @@ export async function applyJobs(
   // The caller reports what it just uploaded (possibly nothing) and is trusted for those hashes; its other
   // unreferenced hashes are missing without a HEAD (it uploads them and re-sends those jobs).
   const uploaded = new Set(options.uploaded);
-  // Both checks are index seeks on one JSON id list; one statement instead of two round trips.
+  // Both checks in one statement: queued in blob_gc, and referenced by a live row (one EXISTS probe per hash).
   const states = await db.select({ kind: sql<string>`kind`, hash: sql<string>`hash` }).from(
-    sql`(SELECT 'gc' AS kind, hash FROM blob_gc WHERE hash IN ${jsonIds(hashes)}
+    sql`(SELECT 'gc' AS kind, ${blobGc.hash} AS hash FROM ${blobGc} WHERE ${blobGc.hash} IN ${jsonIds(hashes)}
            UNION ALL
-           SELECT 'ref' AS kind, hash FROM (SELECT DISTINCT jd_hash AS hash FROM jobs WHERE jd_hash IN ${jsonIds(hashes)} AND source_hash != '')) AS states`,
+           SELECT 'ref' AS kind, hash FROM (${referencedQuery(hashes, sql`${jobs.sourceHash} != ''`)})) AS states`,
   );
   const queued = new Set<string>();
   const referenced = new Set<string>();

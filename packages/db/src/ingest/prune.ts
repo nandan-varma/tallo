@@ -4,8 +4,8 @@ import { jdKey } from "../blobs.ts";
 import type { Db } from "../db.ts";
 import { batch, CHUNK, changedRows, chunks, jsonIds, nowSeconds } from "../db.ts";
 import { enqueueBlobGcStatements } from "../maintenance.ts";
+import { referencedHashes } from "../references.ts";
 import { jobs, runs } from "../schema.ts";
-import { RETIRE_HASH_CHUNK } from "./internal.ts";
 
 /** Default closed-job purge batch (the hourly caller passes its own tunable limit). */
 export const PURGE_CLOSED_DEFAULT_LIMIT = 5000;
@@ -59,16 +59,7 @@ export async function purgeClosedPage(
     attempted += stale.length;
     const ids = stale.map((j) => j.id);
     const hashes = [...new Set(stale.map((j) => j.jdHash))];
-    const referenced = new Set<string>();
-    for (const part of chunks(hashes, RETIRE_HASH_CHUNK)) {
-      const rows = await db
-        .selectDistinct({ hash: jobs.jdHash })
-        .from(jobs)
-        .where(
-          and(sql`${jobs.jdHash} IN ${jsonIds(part)}`, sql`${jobs.id} NOT IN ${jsonIds(ids)}`),
-        );
-      for (const row of rows) referenced.add(row.hash);
-    }
+    const referenced = await referencedHashes(db, hashes, sql`${jobs.id} NOT IN ${jsonIds(ids)}`);
     const orphanHashes = hashes.filter((h) => !referenced.has(h));
     const statements: BatchItem<"sqlite">[] = [
       // Guard the delete against a concurrent reopen: a row that reopened is kept.
