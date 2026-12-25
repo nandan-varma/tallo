@@ -2,7 +2,28 @@
 
 Short ADR-style log. Newest first. Add an entry when a choice would otherwise be re-litigated.
 
-**D27. Accepted collection limits: Qualcomm throttling and the iCIMS outage (2026-12-24).** **Qualcomm (#366,
+**D28. One collector, one engine path, one call per unchanged board (2026-12-24).** The Mac menu-bar sweep collects
+every board; nothing else is kept on standby. **Removed:** the Cloudflare cloud collector (queue, dead-letter queue,
+`HostGate` Durable Object, five-minute cron, `/v1/admin/collect`), the GitHub Actions sweeps and `tallo sync`'s
+shard/egress flags, the parity script, the sliced engine path and its `work/` scratch GC, and the AWS
+DynamoDB/SQS/compactor/Parquet lake with its dbt project. Each was idle cost or a second way to do one job. **AWS** is
+one Lambda a day that claims at most 20 single-request boards (`POST /v1/sources/claim`) and alarms on any failure:
+a canary from a second network, inside the free tier. **Leases:** a run row lives from the moment it has work, and
+the collector renews all its runs in one `POST /v1/runs/heartbeat` every 5 minutes. A run is live while heard from
+within 30 minutes and started within 8 hours, so a killed collector frees its boards in half an hour instead of 2 hours,
+and a run may last up to 6 hours (`MAX_RUN_MS`) without a per-board budget. **One-call start:** the collector lists
+first (with the validator it already has from `GET /v1/sources` or the claim), then `POST /v1/runs` carries the run,
+its finish and the listing. An unchanged board, a 304 or a failed listing is recorded finished in that call: 1 Worker
+request and 7 rows written instead of 2 and 10. The record is an `INSERT … SELECT` guarded by the run id and by no
+live running run, so concurrent starts stay safe; only a changed board opens a running run. Accepted cost: a 409 for a
+board another collector holds arrives after listing, not before (rare with one collector). **Pacing** is the only limit
+on collection: the details phase stops only at 10 requests per changed posting (a loop guard), a 429 with a
+`Retry-After` over 2 minutes trips the host's breaker instead of waiting inline, and a sweep board past 20 minutes
+frees its lane slot. **No compatibility paths:** `applyJobs` requires `uploaded`, finalize always answers `applied`,
+and the stored `rare` tier became `normal` (migrations 0032, 0033). Supersedes D3, D20 and the second-call sync in D24.
+
+**D27. Accepted collection limits: Qualcomm throttling and the iCIMS outage (2026-12-24).** (The Qualcomm part is
+superseded: Eightfold boards now list from the sitemap plus one search page, see `architecture.md`.) **Qualcomm (#366,
 closed as accepted):** its Eightfold PCSX search host never completes a full ~2,234-posting listing. Probed
 2026-12-24: 429 on page 1 at 5 s spacing, and after a 60 s pause 8 pages (80 rows) then 429 at `start=80` at 10 s
 spacing, with no `Retry-After` or rate-limit headers (body `Please try again later`). Fixed floor stays 2.5 s;
@@ -37,7 +58,7 @@ menu-bar sweep day showed the top app queries by total time were the finalize/sy
 including closed rows (9,543 runs, 42.1s, 1.42M rows read), and finalize's whole-source open scan (10,973 runs, 9.5s,
 2.0M rows read). At 80 boards in flight those bursts tripped D1's 10-second resource guard, which the API maps to 503
 `Database busy` with `Retry-After: 10`; the runner's ky retry already waits that header exactly, and the sweep guard
-pauses starts. **Second-call sync:** `startRun` still creates the running run row before listing (busy 409, lease and
+pauses starts. **Second-call sync** (superseded by D28's one-call start): `startRun` still creates the running run row before listing (busy 409, lease and
 reaper intact) and returns the server's current `listing_validator`, used for the conditional listing request; it also
 records `last_run_at` at start and only updates that column when the source config is unchanged. The new
 `POST /v1/runs/:id/sync` (`{finish, postings?}`) takes the already-started run, diffs the listing and, when nothing
@@ -99,7 +120,7 @@ read, skipped while more pages follow). The note repeats it and llms.txt says to
 `sourceLocation` now also resolves a stated ISO alpha-3 code and a few country-name variants; no platform's `map`
 changed, so no `version` was bumped and existing rows pick the values up when their postings next change.
 
-**D20. Keep two thin collection adapters and one current contract (2026-11-22).** Cloud collection remains a first-class migration target. Mac and cloud share the engine, source policies and structured failure decisions. Current writers must supply dedupe keys and implement diff-or-finish; its large-listing diff path remains necessary. The backfill endpoint is retired after checking the live catalog has no missing keys. `apps/api/wrangler.json` is the canonical deployment/local configuration, mapped by the cf adapter. Manual Mac collection stays active; named cloud collections work with scheduled collection disabled. Normal/rare tiers remain weekly labels on persisted sources; merging them would add schema churn without simplifying the active algorithm.
+**D20 (superseded by D28). Keep two thin collection adapters and one current contract (2026-11-22).** Cloud collection remains a first-class migration target. Mac and cloud share the engine, source policies and structured failure decisions. Current writers must supply dedupe keys and implement diff-or-finish; its large-listing diff path remains necessary. The backfill endpoint is retired after checking the live catalog has no missing keys. `apps/api/wrangler.json` is the canonical deployment/local configuration, mapped by the cf adapter. Manual Mac collection stays active; named cloud collections work with scheduled collection disabled. Normal/rare tiers remain weekly labels on persisted sources; merging them would add schema churn without simplifying the active algorithm.
 
 **D19. Structured search filters and field availability (2026-11-23).** `GET /v1/search` takes `country` (up to 8
 ISO 3166-1 alpha-2 codes, normalized to uppercase) and `postedWithin` (1 to 365 days on `sort_at`, the stated posted
@@ -200,7 +221,7 @@ or a VPS. Schema source of truth is TypeScript; FTS5 is a custom migration.
 **D4. Hono API, Astro web, one Worker each.** Web reaches the API through a service binding. The API uses bearer
 tokens; the web pages are public (the access-key cookie was removed in D15).
 
-**D3. (Superseded: both adapters exist; manual Mac collection is active and automated cloud collection is off.) Mac is the only runner in v1.** Coordination is a `runs` table, an idempotent `runId` and one running run per
+**D3 (superseded by D28). Mac is the only runner in v1.** Coordination is a `runs` table, an idempotent `runId` and one running run per
 source; no leases or queues until a second runner exists.
 
 **D2. Link out, never repost.** Every job carries the employer's apply URL; full description text is stored for
@@ -212,4 +233,5 @@ search, enrichment and (later) resume tailoring.
 
 - Closed-job history: not planned. The public API redesign shipped in D17.
 - Accounts and any per-person data: not planned. The product holds no personal data (CLAUDE.md rule 5).
-- Cloud migration: retain the tested queue runner and distributed HostGate; enable scheduling when requested.
+- A cloud collector: not kept on standby (D28). If the Mac stops being enough, build it on the same engine and ingest
+  protocol, sized to its own free tier.

@@ -8,12 +8,10 @@
 | API      | Worker `tallo-api` at https://tallo-api.nandan.fyi (ingest + admin; public reads refused) |
 | Database | D1 `tallo` (001b036c-2e15-45c8-9284-edb9d374b849)                                         |
 | Blobs    | R2 `tallo-blobs` (private): descriptions `jd/<sha256>`                                    |
-| Queue    | `tallo-collect` (dead letters: `tallo-collect-dlq`), Durable Object `HostGate` (cloud collector, off) |
-| Mac      | default collection, by hand (`tallo sync`) or the menu-bar sweep; no Mac scheduled jobs   |
-| GitHub Actions | manual sharded `sweep.yml` sweeps on hosted runners (no schedule)                 |
-| AWS      | daily sample canary (`infra/aws/README.md`); `schedules_enabled` switches it off          |
+| Mac      | collects every board: the menu-bar app runs `tallo sweep`; `tallo sync` by hand            |
+| AWS      | daily canary Lambda, ≤20 boards (`infra/aws/README.md`); `schedules_enabled` switches it off |
 
-Secrets: API `INGEST_TOKEN` (Wrangler secret). The web has none. The runner reads `apps/runner/.env`
+Secrets: API `INGEST_TOKEN` and `AWS_INGEST_TOKEN` (the canary's; Wrangler secrets). The web has none. The runner reads `apps/runner/.env`
 (`TALLO_API_URL`, `TALLO_INGEST_TOKEN`, optional `TALLO_RUNNER_KEY`). Rotate with `openssl rand -hex 32`,
 `wrangler secret put`, update `.env`.
 
@@ -40,12 +38,11 @@ what this commit generates (the web Worker prerenders it, so a web deploy is wha
 (`engineer`, `manager`, `analyst`, a company, a remote search, a date sort) is not a 200 in 8 seconds, or when the
 API host answers public reads. A short run of 503 "Database busy" right after a deploy is retried; a lasting one fails the release.
 
-**Release order: API → runners/Lambdas.** Migrations apply before the API deploys (`pnpm release`); deploy API then
-web, then update the Mac runner and redeploy the AWS Lambdas in the same window. New runners need
-`POST /v1/runs/:id/sync` (D24) and the `progressed`/`continueWindow` behavior; an old API answers 404 on `/sync`,
-so new clients cannot collect against it. Old runners against the new API keep working: `/v1/runs` start,
-`/diff-or-finish`, `/diff` and `/finalize` remain with the same closure rules, start returns the stored validator,
-and optional `applied`/`progressed` fields are absent-safe.
+**Release order: stop the sweep, release, then restart the collectors on the same commit.** The ingest protocol has
+one version: a collector speaks only the API it was built with. Stop the menu-bar sweep (`tallo sweep stop`), run
+`pnpm release` (migrations, API, web, smoke test), then restart the sweep from the released checkout and rebuild and
+apply the canary (`infra/aws/README.md`) in the same window. A collector left on the other version gets 400 or 404
+from the API before anything is written, so it costs a failed attempt, never a wrong closure.
 
 Schema changes: edit `packages/db/src/schema.ts`, run `pnpm --filter @tallo/db exec drizzle-kit generate`, never edit
 generated SQL (FTS is a custom migration). Migrations are forward-only and applied before the API is deployed, so write
@@ -83,35 +80,32 @@ API over a service binding. Everything else under `/v1` is 404 there. `tallo-api
 Boards are listed in `sources/*.json`. `tallo register` upserts them into D1 (`sources`); removing a board from the files
 does not delete its row (see "Retire a board").
 
-**Scheduled collection is off.** Collection runs on this Mac when asked (or from the menu-bar sweep); there are no
-launchd jobs for scraping. The AWS daily sample canary and the Cloudflare cloud collector are supported paths with
-their own off switches; the Cloudflare cloud collector is off (`COLLECT_ENABLED=0`) and its five-minute trigger is
-not deployed. Every active board is due daily (D24). Postings from a board that has not listed completely for 14
+**The Mac collects; nothing else does.** The menu-bar app runs the sweep; there are no launchd jobs for scraping. The
+AWS canary collects at most 20 boards a day as a check, not as coverage. Every active board is due daily (D24). Postings from a board that has not listed completely for 14
 days stop showing in search: keep the daily sweeps running, or a 14-day stop hides the catalog.
 
 ```sh
 pnpm --filter @tallo/runner tallo register                      # after editing sources/*.json
 pnpm --filter @tallo/runner tallo sync                          # every board not completed in the last 20 h
 pnpm --filter @tallo/runner tallo sync -p greenhouse -n 20      # one platform, at most 20 boards
-pnpm --filter @tallo/runner tallo sync --local-egress           # only the boards the cloud cannot reach
 pnpm --filter @tallo/runner tallo sync --stale-hours 144        # skip boards done within 6 days (catch-up)
 pnpm --filter @tallo/runner tallo verify greenhouse:stripe      # dry run: fields the mapper never reads
-pnpm --filter @tallo/runner tallo abandon walmart:walmart       # release a stopped run's board now (due at once, not in 2 h)
+pnpm --filter @tallo/runner tallo abandon walmart:walmart       # release a stopped run's board now (due at once, not after the 30-min lease)
 ```
 
 `tallo verify` (and `discover`) pace every host at the sweep's fixed lane/platform limits, never faster than the
 host policy (1 request/s for most Eightfold hosts, 2.5 s for Qualcomm), so a dry run cannot exceed production pacing. `sync` skips boards
 completed within `--stale-hours`, so a rerun is cheap and a stopped sweep resumes where it left off.
 Boards tagged `"egress": "local"` (the large single-host sites: Amazon, Apple, Ericsson, FedEx, Google, Meta,
-Microsoft, Morgan Stanley, Netflix, Qualcomm, Starbucks, Walmart, UPS, AT&T, and four Workday tenants) are slow,
-single-host platforms; they are only ever collected from the Mac.
+Microsoft, Morgan Stanley, Netflix, Qualcomm, Starbucks, Walmart, UPS, AT&T, and four Workday tenants) refuse or
+redirect cloud addresses; the canary's claim never hands them out.
 
 **Full sweep: `tallo sweep`.** One process, one lane per platform group (greenhouse, lever, ashby, smartrecruiters,
 workday, oracle-icims, small-ats, walmart, microsoft, starbucks, apple, meta, big-sites, employer-sites), up to 80 boards in flight in total, the Mac
 kept awake (`caffeinate`). A freed slot goes to the least-served lane (fewest boards running for its concurrency). For a
 single-host lane, `concurrency` is not what a source sees — `perHost` is, shared by the whole lane — it is how much
-ingest the lane may overlap: a board costs ~7 API round trips, so a catalog lane is limited by round trips, not by the
-source (Greenhouse 24, Lever and Ashby 16, SmartRecruiters 12, small ATS 20). Microsoft and Starbucks listings complete only if paced to the measured quota (Microsoft's search is a windowed quota, ≈1 request then 60–120 s recovery observed 2026-12-24; pace measurement in flight; see `docs/platforms.md`). Morgan Stanley/Ericsson floors run sequential at a fixed 1 request/s with no probing below; Qualcomm runs at a fixed 2.5 s (its search 429s aggressively even at that spacing on 2026-12-24). A board run has a 90 min wall-time budget (`BOARD_BUDGET_MS`, inside the 2 h run lease). A budget partial that applied at least one posting with a complete listing finalizes `progressed` and continues at once, up to 12 per sweep, with the server accepting `progressed` within 7 days of the last complete run (`SCHEDULE.continueWindow`). The sweep retries a budget stop at once without spending an attempt; large first syncs such as Starbucks resume across runs. An old API that does not return `FinalizeResult.progressed` does not accept progressing budget partials, so every budget partial counts as a failure and backs off; deploy the API before the runners. Workday runs up to 8 boards on distinct
+ingest the lane may overlap: a changed board costs about 4 API round trips (an unchanged one, 1), so a catalog lane is limited by round trips, not by the
+source (Greenhouse 24, Lever and Ashby 16, SmartRecruiters 12, small ATS 20). Eightfold boards (Microsoft, Starbucks, Qualcomm, Morgan Stanley, Ericsson) list in two requests, the sitemap and the newest search page, because the search quota (Microsoft about 3 requests in 2 minutes) cannot page a board to its end; their details run one at a time at 1 request/s (Qualcomm 2.5 s). Pacing is the only limit on a run: it yields after 6 hours (`MAX_RUN_MS`), and its details stop early only at 10 requests per changed posting (a loop guard, `DETAIL_REQUESTS_PER_POSTING`). A run that yielded after applying postings from a complete listing finalizes `progressed` and the sweep continues it at once without spending an attempt; the server accepts `progressed` within 7 days of the last complete run (`SCHEDULE.continueWindow`). A board running past 20 minutes (`LONG_BOARD_MS`) stops holding its lane's slot (beyond the lane's first long board, and never more than twice the lane's concurrency in flight), so one large first sync cannot starve the small boards. Workday runs up to 8 boards on distinct
 pods under a lane-wide cap of 8 requests a second: it throttles the IP across its pods, so more pods at a steady rate
 replace fewer boards on the busiest pods (D22); Oracle runs 8. Workday lane defaults are concurrency 8, perHost 2,
 gap 250 ms and the lane-wide 8 req/s cap: do not raise concurrency or perHost — a 6×16 Workday run drew a Cloudflare
@@ -137,8 +131,8 @@ tallo sweep stop                     # graceful drain: no new boards, in-flight 
 **Stopping for the day.** `tallo sweep stop` (or `sweep set global stop`) drains: no new boards, in-flight boards finish,
 then the process exits. That can take as long as the biggest board already running (Workday giants ran 90 minutes), so
 for an immediate stop terminate the process twice: the second signal releases the boards in flight via `tallo abandon`
-(10 s cap) and exits 130; a hard kill leaves each run `running` for the 2 h lease, and without the abandon the board is
-held that long. Released runs go partial with `stopped`, close nothing, do not count as a failure for the board and make
+(10 s cap) and exits 130; a hard kill leaves each run `running` until its lease lapses (30 minutes without a heartbeat), and
+without the abandon the board is held that long. Released runs go partial with `stopped`, close nothing, do not count as a failure for the board and make
 it due again immediately. Either way nothing closes, and a
 restart costs only the staleness: `tallo sweep start <lanes> --stale-hours 20` picks up everything not completed in the
 last 20 hours. `learned.json` in the sweep dir keeps the per-pod gaps the lane ended on; a new `--dir` starts from the
@@ -199,32 +193,11 @@ event, so a slow sweep can be read rather than guessed.
 
 **Menu-bar app.** `apps/mac` is a macOS app that keeps the catalogue fresh without running for the sake of it: it starts a pass when a batch of boards is due (light lanes every 24 h, heavy lanes such as Workday every 48 h; `--heavy-stale-hours`), planned from the `plan.json` a `sweep start --dry-run` writes, shows how old the catalogue is, its lanes, ETA and budget, lets you pin, skip or collect a board, and holds the sweep when the Mac sleeps, goes offline or runs hot (it writes `control.json` as `tallo sweep pause` does). Unreadable or corrupt sweep files (status, settings, control, boards, plan), failed settings/control writes and launch failures raise the problem banner and log (#383); missing optional files stay normal and bad log lines are skipped and counted. It adopts a sweep that is already running. Tools that need fresh data should rely on it rather than seed by hand. See `apps/mac/README.md`.
 
-**Parallel runners on GitHub Actions.** `.github/workflows/sweep.yml` (started by hand: `gh workflow run sweep.yml -f platform=workday -f shards=12`) runs `tallo sync -p <platform> --shard i/n --skip-local-egress` as n parallel jobs, each on its own GitHub-hosted machine and IP, up to 6 hours each. A hash of the board id picks the shard, so each board is collected by one job, and `--stale-hours` makes a second dispatch resume where the first stopped. It needs the repository secrets `TALLO_API_URL`, `TALLO_INGEST_TOKEN` and `TALLO_RUNNER_KEY` (the key skips the zone's per-IP limit, as for the Mac; set them with `gh secret set`, never commit them). Boards with `egress: local` stay on the Mac. The runs write through the same API, so Cloudflare usage is the same as a Mac sweep.
-
-**Cloud (supported, off).** The API Worker can collect a board itself: a queue consumer collects, maps and ingests it, and a
-`HostGate` Durable Object spaces requests per host. `COLLECT_ENABLED` is `"0"`: the deployment has no five-minute
-`*/5` trigger while the switch is off, and a scheduled tick returns immediately without touching D1, R2, Queue or the
-Durable Object. To try a few boards once, name them (this works with the switch off):
-
-```sh
-curl -X POST -H "authorization: Bearer $TALLO_INGEST_TOKEN" -H 'content-type: application/json' \
-  -d '{"sources":["greenhouse:stripe","lever:spotify"]}' https://tallo-api.nandan.fyi/v1/admin/collect
-curl -H "authorization: Bearer $TALLO_INGEST_TOKEN" https://tallo-api.nandan.fyi/v1/admin/collect/status
-```
-
-To hand scheduled collection to the cloud, set `COLLECT_ENABLED` to `"1"` in `apps/api/wrangler.json`
-and run `pnpm release`: the same switch adds the `*/5` cron trigger on deploy (`cloudflare.config.ts`), and the tick claims `COLLECT_BATCH` (40) due boards, daily per
-board (`hot.json` is a priority label; every tier is daily), backing off 1 h, 3 h, 6 h, 24 h after a failure; consumer `max_concurrency` is 8. Set it back
-to `"0"` and release to stop and remove the trigger. The trigger list is derived from `wrangler.json` at deploy time, so
-changing the var only in the dashboard will not add or remove it. Update the config test that intentionally asserts the
-current off state.
-
-**AWS daily canary (supported).** The AWS stack stays a minimal daily sample canary within the AWS free tier:
-EventBridge dispatches at 08:00 UTC for up to 20 due cloud-eligible Ashby/Greenhouse/Lever boards, and
-`schedules_enabled` switches it off (`infra/aws/README.md`). Measured 2026-12-24 via the AWS Free Tier API (month
-forecast): DynamoDB RCU/WCU ~14% of 18,600 hrs, SQS ~101k of 1M requests, Lambda ~1.4k of 400k GB-s, alarms 1.4 of
-10; expected $0/month. Check usage with `aws freetier get-free-tier-usage`; do not use Cost Explorer, which charges
-per call. The Mac runner and the AWS Lambda share one ingest client (`packages/collect/src/ingest-http.ts`).
+**AWS canary.** One Lambda, invoked at 08:00 UTC, claims up to 20 due Ashby, Greenhouse and Lever boards and
+collects them with the Mac's engine and ingest client (`packages/collect`). Any failed board fails the invocation,
+which emails through the `tallo-canary-errors` alarm: read the Lambda's log in CloudWatch (3-day retention), then
+`GET /v1/runs?source=<id>`. `schedules_enabled = false` switches it off. It stays inside the AWS free tier; check
+with `aws freetier get-free-tier-usage`, not Cost Explorer (which charges per call).
 
 **Change a mapper.** Bump that platform's `version`; the next sync of each board re-fetches and re-maps its postings.
 Map snapshots fail `pnpm check` when a map output changes without a version bump, and `field-coverage.test.ts` fails
@@ -237,10 +210,12 @@ Three first-request 404s in a row mark a board dead (checked every 30 days; a co
 
 ### Hosts that refuse us
 
-After 8 answers of 403 or 429 in a row with no success between (per host, or per pod for Workday and Oracle Cloud),
+After 3 rate refusals (429 or a Cloudflare challenge) or 8 plain 403s in a row with no success between (per host, or
+per pod for Workday and Oracle Cloud),
 the HTTP layer stops asking that host for 5 minutes and fails its requests at once (`blocked`, with the wait in
 `retryAfterMs`). Then one probe decides: a normal answer closes the breaker, another refusal reopens it for twice as
-long, up to an hour. A blocked run is partial and closes nothing. This exists because an edge firewall (Starbucks'
+long, up to an hour. A single 429 whose `Retry-After` is over 2 minutes opens the breaker for that wait at once
+(capped at an hour), so no board sleeps it out inline. A blocked run is partial and closes nothing. This exists because an edge firewall (Starbucks'
 CloudFront) keeps counting the requests made while it blocks an IP, so retrying through a block extends it. Long
 runs log a `progress` line every 30 seconds (`done`, `total`, `perMinute`), so a stalled board is visible.
 
@@ -259,9 +234,7 @@ Hourly (`:17`, one invocation; no extra crons): reap stuck runs, repair boards s
 queues each distinct `jd_hash` still unreferenced into `blob_gc`; no R2 work), drain up to `BLOB_GC_PER_RUN` (3,000)
 queued hashes older than 1 h (reference check via `jobs_jd_hash_idx`, read/delete/re-check, restore on the rare ingest
 race, and repair a referenced-missing hash by clearing `source_hash`), prune run history (runs older than 30 days,
-at most 1,000 per hourly pass), sweep up to `SCRATCH_PAGES_PER_RUN` R2 pages of
-`work/` scratch older than 24 h whose run is not `running` (cursor kept in `scratch_state`), regroup duplicates (up to 4
-pages), and upsert one `housekeeping_runs` row with a JSON summary of every step (outcome, error, counts, timing).
+at most 1,000 per hourly pass), regroup duplicates (up to 4 pages), and upsert one `housekeeping_runs` row with a JSON summary of every step (outcome, error, counts, timing).
 Duplicates are one canonical row (`dup_of`); the hidden-source rule is 14 days. The three knobs sit in
 `apps/api/src/housekeeping.ts`. `writeCost` measures ~4.04 changed rows + 8 opened index entries per purged job (job row,
 5 real job indexes, FTS trigger shadow rows, one `blob_gc` row + its primary-key index; partial indexes overcount), and GC
@@ -278,14 +251,12 @@ tallo maintenance orphans --dry-run --pages 1        # jd/ unreferenced (queued 
 tallo maintenance orphans --pages 100                # jd/ orphans -> blob_gc
 tallo maintenance gc --dry-run --pages 1             # blob_gc hashes queued >1 h
 tallo maintenance gc --pages 100                     # delete unreferenced descriptions
-tallo maintenance scratch --dry-run --pages 1        # work/ older than 24 h, run not running
-tallo maintenance scratch --pages 10
 ```
 
 `orphans` lists `jd/` (1000-key pages) and queues unreferenced hashes to `blob_gc` (they wait the 1 h delay, then
 `gc` or the hourly step deletes them). `--pages` defaults to 1, so pass enough pages for the backlog and re-run until
 a dry run reports `seen: 0` / `nextCursor: null`. `tallo maintenance status` shows the persisted last hourly steps,
-`blob_gc` backlog (ready/total), closed >30d backlog, scratch cursor, and regroup `checked_at` age/cursor.
+`blob_gc` backlog (ready/total), closed >30d backlog and regroup `checked_at` age/cursor.
 
 ## Status page
 
@@ -315,24 +286,16 @@ public API.
 ## Weekly check (five minutes)
 
 1. Has a sweep run recently? Boards are due daily (D24); `tallo sources` lists boards by last listing; run `tallo sync` if many are old.
-2. `tallo maintenance status`: every hourly step should show `ok`; check the `blob_gc` backlog, closed >30d backlog,
-   scratch cursor and regroup age. If the purge backlog is large, pace `tallo maintenance purge` to the write budget.
-   Run `tallo maintenance orphans --dry-run --pages 1` and `tallo maintenance scratch --dry-run --pages 1` to see
-   R2 leftovers; real runs are operator-only after the preview.
+2. `tallo maintenance status`: every hourly step should show `ok`; check the `blob_gc` backlog, closed >30d backlog
+   and regroup age. If the purge backlog is large, pace `tallo maintenance purge` to the write budget. Run
+   `tallo maintenance orphans --dry-run --pages 1` to see R2 leftovers; real runs are operator-only after the preview.
 3. `wrangler d1 info tallo --json`: `rows_written_24h` and `database_size`. The Workers Paid plan includes 50M writes
-   a month (about 1.6M a day) and 25B reads. With **every board collected daily** (D24), a no-change board costs 2
-   Worker requests and 10 D1 rows written including index entries (start: source update 1 + running run insert 5;
-   finish: source update 3 + run update 1); changed runs add changed-postings writes (~7 rows per changed posting,
-   ~9 per new posting). Against `origin/main` today that is the same 2 requests and 10 rows written, with 9 instead of
-   13 D1 statements for a full unchanged listing (7 instead of 10 for a 304). At paid overage rates (D1 rows written
-   $1/M, reads $0.001/M, storage $0.75/GB-mo; Workers requests $0.30/M, CPU $0.02/M ms; R2 Class A $4.50/M, Class B
-   $0.36/M) the modelled daily-schedule collection is about **$14.9/month before and $14.7/month after these cuts**
-   (11.5k boards/day, 3 changed/new postings per board/day, 2.7GB D1; D1 writes $11.11 unchanged, requests $0.26
-   unchanged, reads $0.45 → $0.21, storage $2.02 unchanged), far inside the included allowances. A sustained day above
-   1.6M writes means a bulk re-fetch (a platform `version` bump, as #354 caused), a large purge/gc catch-up, or a
-   stuck retry loop: look at `runs` for repeated partials and `tallo maintenance status` for the step counts. If 503s
-   return, ingest now makes fewer, smaller reads per board (D24); check
-   `wrangler d1 insights tallo --timePeriod 1d --sort-by time` and `wrangler tail tallo-api` first.
+   a month (about 1.6M a day), 25B reads and 5 GB of storage. With every board collected daily (D24), an unchanged or
+   304 board is 1 Worker request and 7 D1 rows written including index entries; a changed board adds about 7 rows per
+   changed posting and 9 per new one. A sustained day above 1.6M writes means a bulk re-fetch (a platform `version`
+   bump or a fingerprint change), a large purge/gc catch-up, or a stuck retry loop: look at `runs` for repeated
+   partials and `tallo maintenance status` for the step counts. For reads and 503s, check
+   `wrangler d1 insights tallo --time-period 1d --sort-by reads` and `wrangler tail tallo-api` first.
 4. `tallo sources --dead`: boards confirmed gone (a 404 on the board's own API) are removed from `sources/*.json` and
    retired with `tallo retire <platform:key>`; retired sources' run history is pruned 30 days later.
 
@@ -350,13 +313,14 @@ The catalog can also be rebuilt by a full collection pass.
 ## Troubleshooting
 
 - **Search returns 503 "Database busy".** D1 shed load. Retry after the `Retry-After` header; if it persists check
-  `wrangler tail`, `GET /v1/admin/collect/status` and whether a bulk run is writing.
-- **Nothing new is showing.** Run `tallo sync` (nothing is scheduled), then `tallo sources`.
+  `wrangler tail tallo-api`, `wrangler d1 insights tallo` and whether a bulk run is writing.
+- **Nothing new is showing.** Check the menu-bar app (is the sweep running or paused?), then `tallo sources`.
 - **A board keeps failing.** `GET /v1/runs?source=<platform:key>` (ingest token) for its issues; `tallo verify` reproduces it.
 - **llms.txt is stale.** Deploy the web (`pnpm release`); it is prerendered at build time.
 
-## Collection cleanup and bounded verification
+## Bounded verification
 
-The Mac and cloud use the same engine and current ingest contract. Cloud scheduling stays off; a named admin collection still works. `tallo sync` uses platform host policy unless explicitly overridden. Sweep lanes retain measured adaptive overrides; cloud HostGate coordinates request gaps across invocations. HTTP retries are short request retries; sweep deferral and cloud queue delivery handle board attempts; durable due times choose when to revisit boards.
-
-For a bounded check, choose one reviewed small board, run `tallo sync --source <id> --threads 0 --concurrency 1`, then enqueue only that source using the named cloud command above. `pnpm parity [source-id [count]]` does both and the comparison (default `lever:15five`, 4 postings). Compare `GET /v1/runs?source=<id>` and the board's stored postings after both complete. Keep automated collection off. Never use partial runs to test closure against a real board; replay those cases with fixtures.
+`tallo verify <source>` dry-runs a board at production pacing and writes nothing; `--full-list` reports listing
+completeness. To exercise ingest, run `tallo sync --source <id> --concurrency 1` on one reviewed small board and read
+`GET /v1/runs?source=<id>`. Never use partial runs to test closure against a real board; replay those cases with
+fixtures.

@@ -1,27 +1,24 @@
-# Tallo AWS sample pipeline
+# Tallo AWS canary
 
-Status: supported canary path. It runs a small daily sample (EventBridge 08:00 UTC dispatch,
-~13 runs/day measured in D1 as runner `aws-lambda`), sized within AWS free usage so we know it
-keeps working. The Mac runner and menu-bar app collect everything else; this is not the primary
-path and may become it later. To switch it off, set the Terraform variable `schedules_enabled = false`
-(or apply with `-var=schedules_enabled=false`); nothing then dispatches or compacts.
+A daily check, from a second network, that collection still works end to end. The Mac menu-bar sweep collects
+every board; this collects a small sample and alarms when it cannot. Tallo's API, catalog and ingest stay on
+Cloudflare. To switch it off, apply with `-var=schedules_enabled=false`.
 
-Tallo's public API, catalog and ingest stay on Cloudflare Workers, D1 and R2. Run full sweeps and
-local-egress boards on the Mac using the existing runner. The AWS stack collects a small daily
-sample of up to 20 due, cloud-eligible Ashby, Greenhouse and Lever boards. These boards include
-posting details in their listings. The sample cannot keep the whole catalog fresh.
+```mermaid
+flowchart LR
+  EB["EventBridge Scheduler<br/>cron(0 8 * * ? *)"] --> L["Lambda tallo-canary<br/>arm64, 512 MB, 10 min"]
+  SSM[("SSM /tallo/ingest-token")] -.->|GetParameter| L
+  L -->|"POST /v1/sources/claim (≤20)"| API["Tallo API Worker"]
+  L -->|"list + ingest protocol"| API
+  L -->|GET| Boards["Ashby, Greenhouse,<br/>Lever boards"]
+  L -->|"Errors ≥ 1"| CW["CloudWatch alarm"] --> SNS["SNS tallo-alerts<br/>(email)"]
+```
 
-EventBridge Scheduler invokes the dispatcher Lambda at 08:00 UTC. It reads the due schedule from
-D1 through the Tallo API and sends one SQS message per selected board. Two concurrent worker Lambda
-invocations at most use the existing collector and ingest protocol. Each board gets two slices at
-most; hitting the slice limit marks the run partial so it cannot close jobs. The provisioned
-DynamoDB table holds source claims, run metadata, deduplication keys and host rate-limit state.
-
-At 12:05 UTC, EventBridge Scheduler invokes the compactor Lambda. It converts gzip newline JSON
-under `landing/` to partitioned Parquet under `raw/` in Cloudflare R2 (`tallo-data-lake`). The
-Mac runs dbt and DuckDB by hand, reads that Parquet and publishes `marts/` to the same bucket.
-GitHub Actions builds and validates Terraform and runs dbt against fixtures. See
-[the lake contracts and discovery notes](../../docs/aws-data-platform.md).
+`apps/aws/src/canary.ts` claims up to `boards_per_run` (20) due Ashby, Greenhouse and Lever boards that are not
+`egress: local` (`POST /v1/sources/claim`; these platforms list a whole board, descriptions included, in one
+request). It collects four at a time with the same engine and ingest client as the Mac, giving each board at least
+60 s and keeping 30 s of the invocation in reserve. A board another run holds (409) counts as busy, not failed. If
+any board fails, the invocation throws and the alarm emails. Retries are off: the next day's run is the retry.
 
 ## Deploy or update from the Mac
 
@@ -33,65 +30,30 @@ bash infra/aws/terraform.sh plan -out=.terraform/tallo.tfplan
 bash infra/aws/terraform.sh apply .terraform/tallo.tfplan
 ```
 
-`terraform.sh` uses the `nandan` SSO profile unless you set `AWS_PROFILE`. It reads the state
-credential from Standard SSM and writes it only to a temporary credentials file. Terraform's S3
-backend points to R2 (`tallo-terraform-state`) and uses a lockfile. The AWS provider uses SSO.
+`terraform.sh` uses the `nandan` SSO profile unless `AWS_PROFILE` is set. It reads the state credential from
+Standard SSM and writes it only to a temporary credentials file. Terraform's S3 backend is R2
+(`tallo-terraform-state`) with a lockfile. CI (`terraform-plan.yml`) builds the Lambda and validates the plan.
 
-When bootstrapping a new deployment, apply with `-var=schedules_enabled=false` and enable the
-schedules after testing. The operator provisions these credentials separately from Terraform so
-their values are absent from state:
+The operator provisions these parameters outside Terraform, so their values never reach state (Standard
+SecureStrings with `alias/aws/ssm`; enter them from a private file with `aws ssm put-parameter --value file://…`,
+then delete the file):
 
-| SSM paths | Purpose |
+| SSM path | Purpose |
 | --- | --- |
-| `/tallo/r2/account-id` | Cloudflare account ID (String) |
-| `/tallo/r2/access-key-id`, `/tallo/r2/secret-access-key` | R2 Object Read & Write token, scoped to `tallo-data-lake` |
-| `/tallo/r2/state/access-key-id`, `/tallo/r2/state/secret-access-key` | Separate R2 token scoped to `tallo-terraform-state`; Lambda roles cannot read these |
-| `/tallo/ingest-token` | Random token also deployed as Cloudflare Worker secret `AWS_INGEST_TOKEN`; the Mac runner keeps its own `INGEST_TOKEN` |
+| `/tallo/ingest-token` | Also the API Worker secret `AWS_INGEST_TOKEN`; the Mac keeps its own `INGEST_TOKEN` |
+| `/tallo/r2/state/access-key-id`, `/tallo/r2/state/secret-access-key` | R2 token scoped to `tallo-terraform-state`, for `terraform.sh` only; the Lambda cannot read it |
 
-Use Standard SecureStrings and the AWS-managed `alias/aws/ssm`. Enter secrets with a private
-file (`aws ssm put-parameter --value file://…`), then remove it. On `tallo-data-lake`, R2 expires
-`landing/` and `raw/` after 35 days, and `work/` after 1 day. The SNS topic `tallo-alerts` emails
-the subscription address after the recipient confirms. The four alarms cover the DLQ and each Lambda.
+The SNS subscription emails only after the recipient confirms it.
 
-## Run dbt on the Mac
+## AWS cost: $0/month, inside the Always Free allowances
 
-Once, create a Python 3.12 virtualenv and install the transform requirements:
+| Service | Monthly use | Free allowance |
+| --- | ---: | ---: |
+| Lambda | 31 invocations, at most ~9,300 GB-s (every run to its 10-minute timeout) | 1M requests, 400,000 GB-s |
+| EventBridge Scheduler | 31 deliveries | 14M invocations |
+| CloudWatch and SNS | 1 alarm, 3-day log retention, email only on alarm transitions | 10 alarms, 5 GB logs, 1,000 emails |
+| SSM and KMS | 1 SecureString read per cold start | standard throughput, 20,000 KMS requests |
 
-```sh
-uv venv --python 3.12 "$HOME/.venvs/tallo-dbt"
-. "$HOME/.venvs/tallo-dbt/bin/activate"
-uv pip install -r transform/requirements.txt
-```
-
-After at least one compaction writes data to all three `raw/` datasets, run from the repo root
-with the virtualenv active and the `nandan` SSO session valid:
-
-```sh
-pnpm dbt:build
-```
-
-The script runs `dbt build`, including the seed and tests, and publishes the three marts and a
-manifest only after the build succeeds. It reads credentials from SSM and passes them to dbt as
-secret environment variables. It doesn't install a background job. For fixture-only testing,
-run `bash transform/scripts/test_local.sh` in the same virtualenv.
-
-## AWS cost: expected $0/month for this stack
-
-This estimate assumes the account's shared Always Free allowances are available. It is a
-workload estimate, not a billing cap. R2 and the Cloudflare app have separate Cloudflare billing.
-
-| Service | 31-day operating envelope | AWS monthly allowance | Expected AWS charge |
-| --- | ---: | ---: | ---: |
-| Lambda | 3,782 invocations, up to 341,310 GB-s assuming every work message uses both 180-second slices and three receives and every scheduled invocation runs to timeout | 1M requests, 400,000 GB-s | $0 |
-| SQS | 2 standard queues; roughly 670K empty receives assuming five idle pollers and 20-second waits, plus work and retries | 1M requests | $0 |
-| EventBridge Scheduler | 62 daily dispatch and compaction deliveries combined | 14M invocations | $0 |
-| DynamoDB | One Standard table, 10 provisioned RCUs and 10 WCUs by default, with short-lived run and dedupe state | 25 provisioned RCUs, 25 WCUs and 25 GB | $0 |
-| CloudWatch and SNS | 4 standard alarms, no custom metrics, 3-day Lambda log retention; email only on alarm transitions | 10 standard alarms, 5 GB logs, 1,000 SNS email deliveries | $0 |
-| SSM and KMS | 6 Standard parameters, 5 SecureStrings; even a cold start on every planned invocation stays below 20,000 KMS operations | Standard throughput and 20,000 eligible KMS requests | $0 |
-| AWS internet transfer | Only a small sample sends evidence and ingest data to Cloudflare; monitor actual transfer | 100 GB aggregate outbound | $0 expected |
-
-The Lambda account quota is 10, so AWS does not allow reserved concurrency here. The SQS
-event source mapping caps the collector at 2 concurrent invocations; scheduled Lambdas run
-daily, with retries disabled. Keep the existing first-cent budget email as an independent
-signal. There are no AWS S3 buckets, customer KMS keys, Secrets Manager secrets or VPC resources
-in this stack.
+No S3 buckets, DynamoDB tables, queues, customer KMS keys, Secrets Manager secrets or VPC resources. Check usage
+with `aws freetier get-free-tier-usage`; Cost Explorer charges per API call. Keep the first-cent budget email as an
+independent signal.

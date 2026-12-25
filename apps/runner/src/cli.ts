@@ -348,7 +348,7 @@ program
 program
   .command("abandon <source...>")
   .description(
-    "Release boards whose collector process was stopped: their running runs become partial at once (closing nothing) instead of holding the board for 2 hours, and the board is due again at once without counting a failure. Only for runs you know are dead.",
+    "Release boards whose collector process was stopped: their running runs become partial at once (closing nothing) instead of holding the board until the lease lapses (30 minutes), and the board is due again at once without counting a failure. Only for runs you know are dead.",
   )
   .action(async (ids: string[]) => {
     const api = createApi(need("TALLO_API_URL"), need("TALLO_INGEST_TOKEN"));

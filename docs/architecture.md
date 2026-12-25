@@ -68,9 +68,10 @@ stored. Only descriptions are kept, gzip in R2 (`jd/<sha256>`). `tallo verify <s
 fields `map` never reads; every platform lists its ignored fields in `IGNORED_FIELDS` with a reason.
 
 `packages/http` is the only network code: https only, a host allowlist per platform, a private-address block,
-redirect re-checks, response size caps, retries with `Retry-After`, and per-host concurrency and start gaps. A 429
-whose `Retry-After` is longer than two minutes trips that host's breaker for that long (capped at an hour), so no
-request waits it out inline.
+redirect re-checks, response size caps, retries with `Retry-After`, and per-host concurrency and start gaps. A host
+that keeps refusing (3 rate refusals or 8 plain 403s in a row) is held in a breaker for 5 minutes, doubling to an
+hour; a 429 whose `Retry-After` is longer than two minutes trips it at once for that long, so no request waits it
+out inline.
 
 ### Platform notes
 
