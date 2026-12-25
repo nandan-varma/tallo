@@ -69,6 +69,10 @@ Work and decisions live in GitHub issues; this is only the map. Open issues afte
 - **#378** promote recurring `extras` to typed contract fields (needs version bumps on ~15 platforms, a full re-map
   of about 10M D1 row writes).
 - **#365** iCIMS: re-check after 2026-12-29 when the provider outage is expected to end.
+- **Hourly regroup lags:** the incremental pass hits its 4-page cap every hour (about 11k keys, 9.5 s, ~1,150
+  `dup_of` changes) and had not finished a pass in 187 hours (measured 2026-12-24, `regroup_state`). Finalize
+  regroups its own keys, so search stays right for boards that ran; find why the safety net still changes ~10% of
+  the keys it reads before raising its page cap.
 - **#389** Siemens: partitioned Avature collector (country/state partitions needed; deferred after v1).
 - **#269** apps/web to TypeScript 7 when Astro's checker supports it.
 - **#367** Mac app tests in CI when macOS 27 runners are available.
