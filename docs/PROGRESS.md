@@ -113,9 +113,10 @@ Work and decisions live in GitHub issues; this is only the map. Open issues afte
   and unknown-404 boards were dropped.
 - **Walmart / Microsoft / Starbucks first syncs:** large boards take multiple 90-minute budget partials
   (Walmart about 15,300 requests for its first sync, ~7% sitemap ids expired and reported `gone`; Microsoft and
-  Starbucks fetch one detail per posting). Microsoft and Starbucks listings complete only if paced to the measured
-  quota (Microsoft's search is a windowed quota: ≈1 request then 60–120 s recovery observed 2026-12-24; pace
-  measurement in flight; see `docs/platforms.md`). Partial runs resume and never close postings.
+  Starbucks fetch one detail per posting). Microsoft's search allows about 3 requests
+  per 2 minutes (measured 2026-12-24): its 122-page listing needs ~102 min at that pace, over the 90 min board
+  budget, so it stays incomplete (accepted limit, #392; Qualcomm likewise). Partial runs resume and never
+  close postings.
 - **Other accepted non-collectors:** Uber's careers API path is disallowed by robots.txt (`*/api/`), HirePro
   needs a captcha, Tesla needs a managed browser for Akamai Bot Manager, TSMC answers 403 to a plain client
   (Cloudflare TLS-fingerprint gate), VMware has no board after Broadcom, and HiringCafe is an aggregator, not
