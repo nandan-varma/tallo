@@ -116,9 +116,10 @@ Work and decisions live in GitHub issues; this is only the map. Open issues afte
   unsupported ATS, and the ServiceNow sitemap answers 403. The `bestbuy` platform and its board are removed;
   Best Buy Canada may be added as a Workday board if a valid tenant is found.
 - **Oracle:** many tenants' `TotalJobsCount` is 1 to 5 rows above what the finder lists in any order. A short
-  board is read once more oldest first at 199 a page and counts as complete only when both passes list the same
-  set under one count, at most 1% short (#399; `docs/platforms.md`). Dollar General is split into 16
-  date/location/category sources under 10,000 (`docs/platforms.md`); a partition that reports over the cap returns incomplete.
+  board is read once more oldest first at 199 a page and counts as complete when the passes cover the count
+  under one count, or list the same set at most 1% short (#399; `docs/platforms.md`). Lifepoint duplicates two
+  rows and is now complete; Marriott is split into two organization-facet groups and AutoZone into three date
+  windows, each under 10,000 (`docs/platforms.md`). A partition that reports over the cap returns incomplete.
 - **Rippling:** `ats.rippling.com` answers a Cloudflare challenge; the collector uses the public
   `api.rippling.com/platform/api/ats/v1` board JSON (robots.txt 404). The API states no work mode, so
   `workMode` is null and place labels stay location text. 231 boards are configured after screening; empty

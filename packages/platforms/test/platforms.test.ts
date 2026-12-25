@@ -1433,13 +1433,62 @@ describe("oraclecloud", () => {
     expect(issues).toEqual([]);
   });
 
-  it("is incomplete when a row lost at a page edge shows up in the other order", async () => {
+  it("is complete when the passes together list every counted posting though newest-first repeated rows", async () => {
+    // Like ibnjjb: the finder serves two postings twice, and the 200-row newest-first pass spends its page
+    // budget on those repeats, leaving two distinct postings unlisted; the 199-row oldest-first pass covers them.
+    const all = Array.from({ length: 450 }, (_, i) => String(i));
+    const { ctx, issues } = fakeCtx((url) => {
+      if (siteOfUrl(url) !== "CX_2001") return emptyBoard;
+      const offset = Number(/offset=(\d+)/.exec(url)?.[1]);
+      const limit = Number(/limit=(\d+)/.exec(url)?.[1]);
+      const asc = url.includes("sortBy=POSTING_DATES_ASC");
+      const order = asc ? [...all].reverse() : all;
+      const page = order.slice(offset, offset + limit).map((postingId) => ({ Id: postingId }));
+      if (!asc && limit === 200 && offset === 0) page[40] = { Id: "0" };
+      if (!asc && limit === 200 && offset === 200) page[33] = { Id: "200" };
+      return { items: [{ TotalJobsCount: 450, requisitionList: page }] };
+    });
+    const { items, result } = await drain(oraclecloud.list(src, ctx));
+    expect(items).toHaveLength(450);
+    expect(result).toEqual({ complete: true, emptyIsAuthoritative: false });
+    expect(issues).toEqual([]);
+  });
+
+  it("is complete when a row lost at a page edge shows up in the other order", async () => {
     const { ctx, issues } = finder(450, 450, { edge: 399 });
     const { items, result } = await drain(oraclecloud.list(src, ctx));
-    // The union holds every posting, but the two orders disagree, so nothing proves the listing whole.
+    // The union holds every counted posting, so nothing is missing.
     expect(new Set(items.map((i) => i.id)).size).toBe(450);
+    expect(result).toEqual({ complete: true, emptyIsAuthoritative: false });
+    expect(issues).toEqual([]);
+  });
+
+  it("is incomplete when the union is short of an unchanged count", async () => {
+    // 250 is counted but never served; each order also drops a different row at a page edge, so the union
+    // holds 449 of 450 and the passes disagree.
+    const { ctx, issues } = fakeCtx((url) => {
+      if (siteOfUrl(url) !== "CX_2001") return emptyBoard;
+      const offset = Number(/offset=(\d+)/.exec(url)?.[1]);
+      const limit = Number(/limit=(\d+)/.exec(url)?.[1]);
+      const asc = url.includes("sortBy=POSTING_DATES_ASC");
+      const ids = Array.from({ length: 450 }, (_, i) => i).filter(
+        (n) => ![250, asc ? 101 : 100].includes(n),
+      );
+      const order = asc ? ids.reverse() : ids;
+      return {
+        items: [
+          {
+            TotalJobsCount: 450,
+            requisitionList: order
+              .slice(offset, offset + limit)
+              .map((n) => ({ Id: String(n), Title: `Job ${n}` })),
+          },
+        ],
+      };
+    });
+    const { result } = await drain(oraclecloud.list(src, ctx));
     expect(result).toEqual({ complete: false, emptyIsAuthoritative: false });
-    expect(issues.at(-1)?.message).toMatch(/449 newest first, 450 oldest first/);
+    expect(issues.at(-1)?.message).toMatch(/448 newest first, 448 oldest first, 449 in all/);
   });
 
   it("is incomplete when the unlisted share is over 1% of the count", async () => {
@@ -1693,6 +1742,7 @@ describe("oraclecloud", () => {
       postingEndDate: "2021-12-31",
       selectedLocationsFacet: "100000008868300;100000008867806",
       selectedCategoriesFacet: "300000009146085",
+      selectedOrganizationsFacet: "300000016409066;300000016409732",
     });
     expect(() => oraclecloud.validate(partition)).not.toThrow();
     expect(requestHosts(partition)).toEqual(["fa.us2.oraclecloud.com"]);
@@ -1747,6 +1797,14 @@ describe("oraclecloud", () => {
         }),
       ),
     ).toThrow(/selectedCategoriesFacet/);
+    expect(() =>
+      oraclecloud.validate(
+        source("oraclecloud", "eluq.fa.us2.oraclecloud.com/a", {
+          siteNumber: "CX_2001",
+          selectedOrganizationsFacet: "orgs",
+        }),
+      ),
+    ).toThrow(/selectedOrganizationsFacet/);
   });
 
   it("sends partition filters in the finder query and keeps the host in detail and apply URLs", async () => {
@@ -1757,6 +1815,7 @@ describe("oraclecloud", () => {
       postingEndDate: "2021-12-31",
       selectedLocationsFacet: "100000008868300;100000008867806",
       selectedCategoriesFacet: "300000009146085",
+      selectedOrganizationsFacet: "300000016409066;300000016409732",
     });
     const { ctx, urls } = pages(250);
     const { items, result } = await drain(oraclecloud.list(partition, ctx));
@@ -1767,7 +1826,7 @@ describe("oraclecloud", () => {
       "https://eluq.fa.us2.oraclecloud.com/hcmRestApi/resources/latest/recruitingCEJobRequisitions?",
     );
     expect(realCalls(urls)[0]).toContain(
-      "postingStartDate=2020-01-01,postingEndDate=2021-12-31,selectedLocationsFacet=100000008868300;100000008867806,selectedCategoriesFacet=300000009146085",
+      "postingStartDate=2020-01-01,postingEndDate=2021-12-31,selectedLocationsFacet=100000008868300;100000008867806,selectedCategoriesFacet=300000009146085,selectedOrganizationsFacet=300000016409066;300000016409732",
     );
     const envelope = fixture("oraclecloud-detail");
     const detailCtx = fakeCtx(() => envelope);

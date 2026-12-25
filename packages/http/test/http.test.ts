@@ -213,6 +213,22 @@ describe("createHttp", () => {
     expect(failureOf(error).retryable).toBe(true);
   });
 
+  it("names Oracle's unplanned outage when its header marks a locationless redirect", async () => {
+    const f = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { "x-oracle-rats-data": "unplanned-outage" } }),
+      );
+    const error = await make(f)
+      .getJson("https://api.example.com/x")
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      status: 302,
+      message: "Oracle Cloud is in an unplanned outage (302 without Location)",
+    });
+    expect(failureOf(error).retryable).toBe(true);
+  });
+
   it("reports a redirect off the allowlist as its own kind, without fetching the target", async () => {
     const f = vi.fn<typeof fetch>().mockResolvedValueOnce(
       new Response(null, {

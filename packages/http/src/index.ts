@@ -623,11 +623,15 @@ export function createHttp(options: HttpOptions): Http {
         }
         if (response.status >= 300 && response.status < 400) {
           const location = response.headers.get("location");
+          // Oracle Cloud's unplanned-outage page is a 302 with no Location and this header.
+          const outage = response.headers.get("x-oracle-rats-data") === "unplanned-outage";
           await response.body?.cancel();
           if (!location)
             throw new HttpError(
               "http",
-              "Redirect without location",
+              outage
+                ? "Oracle Cloud is in an unplanned outage (302 without Location)"
+                : "Redirect without location",
               url.href,
               response.status,
               undefined,

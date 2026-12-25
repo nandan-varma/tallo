@@ -150,8 +150,8 @@ requisitions), not our paging. Those boards stay `complete: false` and never clo
 Large Oracle boards are partitioned into separate source configs instead of one source that hits the finder's
 10,000 cap. A partition key is `<host>/<label>` (the host stays the Oracle site; the label keeps the source id
 unique); its params narrow the finder with any of `postingStartDate` and `postingEndDate` (inclusive
-`YYYY-MM-DD`), `selectedLocationsFacet` and `selectedCategoriesFacet` (semicolon-separated numeric facet ids, as
-the finder's facet arrays expose them). `validate` rejects malformed labels, dates and facet lists. A partitioned
+`YYYY-MM-DD`), `selectedLocationsFacet`, `selectedCategoriesFacet` and `selectedOrganizationsFacet`
+(semicolon-separated numeric facet ids, as the finder's facet arrays expose them). `validate` rejects malformed labels, dates and facet lists. A partitioned
 source whose first page reports more than 10,000 results records a pagination issue and returns `complete: false`
 immediately, so a mis-sized partition can never close jobs. Partitions should be disjoint (date windows, or
 location/category facet groups that sum to the date's total); a posting listed by both an old unpartitioned
@@ -166,14 +166,28 @@ groups whose counts sum exactly to 38,041, and the 2026-09-20 burst of 10,204 sp
 2026-12-25 and has about 6 months of headroom before new postings push it past 10,000; split it again before
 then (the guard reports it incomplete, never closes).
 
+Marriott (`ejwl.fa.us2.oraclecloud.com`, CX, 11,565 postings on 2026-12-25) is split into two organization-facet
+groups, 8 organizations (largest Marriott Hotels, total 8,025) and the other 28 (total 3,540), whose counts sum
+to 11,565. Its posting-date windows do not work: the pre-2026-12-01 window reports 4,505 but serves 4,431 ids
+(74 older rows the finder counts but never lists, 1.64%), over the 1% shortfall accepted on short boards; the
+organization groups keep that shortfall at 44/8,025 (0.55%) and 30/3,540 (0.85%) as newer postings dilute it.
+AutoZone (`egud.fa.us2.oraclecloud.com`, CX_1, 9,843 on 2026-12-25, measured 10,014 earlier) is split into three
+posting-date windows: 1970-01-01 to 2026-11-30 (2,839), 2026-12-01 to 2026-12-24 (6,999) and since 2026-12-25
+(5), summing to 9,843. It posts about 300 postings a day, so its open-ended source has roughly a month of
+headroom before the guard reports it incomplete; split it again before then.
+
 Many Oracle tenants count a few requisitions the finder never lists: one page comes back short, at the
 same offset on every try. When the newest-first pass holds fewer rows than `TotalJobsCount`, the
 collector reads the board once more oldest first at 199 rows a page, so page edges rarely fall on the
 same rows. A row lost at a page edge shows up in that pass; a counted but unlisted row is missing again.
-The listing is complete only when both passes list exactly the same set under one unchanged count, at
-most 1% below it; anything else reports incomplete. The 1% is the accepted risk: a listed row that both
-passes miss would be taken for an unlisted one. Measured 2026-12-25 on ejis, ebxr, edel, hcml, elfw and
-eofe: both orders agree, 1 to 5 rows (0.06% to 0.64%) below the count.
+The listing is complete when the passes together hold every counted posting under one unchanged count
+(the 199-row pass also covers rows Oracle duplicates in its answer), or when both passes list the same set
+at most 1% below it; anything else reports incomplete. The 1% is the accepted risk: a listed row that both
+passes miss would be taken for an unlisted one. Measured 2026-12-25 on ejis, ebxr, edel, hcml, elfw, eofe
+and fa-etvc: both orders agree, 1 to 5 rows (0.06% to 0.64%) below the count. Lifepoint
+(`ibnjjb.fa.ocs.oraclecloud.com`, CX_1, 3,851 postings) serves two postings twice in every query shape
+(362396 and 362684); the newest-first 200-row pass spends two slots on the repeats and lists 3,849, while
+the 199-row pass lists all 3,851, so the union covers the count and is complete.
 
 Teamtailor (`key` = the `<key>.teamtailor.com` or verified North American `<key>.na.teamtailor.com` subdomain):
 `GET /jobs.rss` returns every open job with its description in one request, so there is no detail call and no
