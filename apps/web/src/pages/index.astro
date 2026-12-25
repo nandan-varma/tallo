@@ -36,10 +36,15 @@ if (spec) {
     limited = true;
   }
 }
+// A failed or refused search is not an answer to keep: the next try should reach the API.
 Astro.response.headers.set(
   "cache-control",
-  "public, max-age=60, s-maxage=300, stale-while-revalidate=3600",
+  failed || limited
+    ? "no-store"
+    : "public, max-age=60, s-maxage=300, stale-while-revalidate=3600",
 );
+if (failed) Astro.response.status = 503;
+else if (limited) Astro.response.status = 429;
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 ---

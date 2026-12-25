@@ -28,6 +28,8 @@ export interface SourceBefore {
 interface FinishArgs {
   runId: string;
   sourceId: string;
+  /** When the run started: every row it wrote since then is regrouped, however long it ran. */
+  startedAt: number;
   added: number;
   changed: number;
   before: SourceBefore | undefined;
@@ -48,6 +50,8 @@ interface FinishArgs {
  */
 export async function finishCore(db: Db, args: FinishArgs): Promise<FinalizeResult> {
   const { runId, sourceId, added, changed, before, claimed, seenIds, now, record } = args;
+  // A run may apply postings for hours before it finalizes; reach back to its start (at least DEDUPE_WINDOW).
+  const writtenSince = Math.min(args.startedAt, now - DEDUPE_WINDOW);
   let fin: Finalize = { boardNotFound: false, notModified: false, ...claimed, seenIds };
   // A 304 vouches for the stored listing only. Without a matching stored validator it proves nothing:
   // the run becomes a failed one (never complete, never closing).
@@ -145,7 +149,7 @@ export async function finishCore(db: Db, args: FinishArgs): Promise<FinalizeResu
         open.flatMap((j) => {
           if (j.dedupeKey === null) return [];
           if (recovered) return j.closedAt === null || reopenedIds.has(j.id) ? [j.dedupeKey] : [];
-          return j.updatedAt >= now - DEDUPE_WINDOW || regrouped.has(j.id) ? [j.dedupeKey] : [];
+          return j.updatedAt >= writtenSince || regrouped.has(j.id) ? [j.dedupeKey] : [];
         }),
       ),
     ];
@@ -309,7 +313,7 @@ export async function finishCore(db: Db, args: FinishArgs): Promise<FinalizeResu
   const grouped = added + changed + closed + reopened > 0;
   if (recovered || grouped) {
     if (regroupKeys !== undefined) await regroup(db, regroupKeys, now - STALE_HIDE_DAYS * 86400);
-    else await regroupSource(db, sourceId, now, recovered);
+    else await regroupSource(db, sourceId, now, recovered ? null : writtenSince);
   }
   return {
     status,
@@ -324,6 +328,7 @@ export async function finishCore(db: Db, args: FinishArgs): Promise<FinalizeResu
 interface RunFinishState {
   status: "running" | "complete" | "partial";
   sourceId: string;
+  startedAt: number;
   added: number;
   changed: number;
   closed: number | null;
@@ -338,6 +343,7 @@ export async function readRunForFinish(db: Db, runId: string): Promise<RunFinish
     .select({
       status: runs.status,
       sourceId: runs.sourceId,
+      startedAt: runs.startedAt,
       added: runs.added,
       changed: runs.changed,
       closed: runs.closed,
@@ -358,6 +364,7 @@ export async function readRunForFinish(db: Db, runId: string): Promise<RunFinish
   return {
     status: current.status,
     sourceId: current.sourceId,
+    startedAt: current.startedAt,
     added: current.added,
     changed: current.changed,
     closed: current.closed,
@@ -406,6 +413,7 @@ export async function finalize(
   return finishCore(db, {
     runId,
     sourceId: state.sourceId,
+    startedAt: state.startedAt,
     added: state.added,
     changed: state.changed,
     before: state.before,

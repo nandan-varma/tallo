@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { Db } from "../db.ts";
 import { batch, chunks, jsonIds, nowSeconds } from "../db.ts";
+import { regroupSource } from "../dedupe.ts";
 import { runs, sources } from "../schema.ts";
 import { live, runOutcome } from "./internal.ts";
 
@@ -54,7 +55,12 @@ export function staleRunsQuery(
   { sources: boards, leaseSeconds }: { sources?: string[]; leaseSeconds?: number } = {},
 ) {
   return db
-    .select({ id: runs.id, sourceId: runs.sourceId, startedAt: runs.startedAt })
+    .select({
+      id: runs.id,
+      sourceId: runs.sourceId,
+      startedAt: runs.startedAt,
+      wrote: sql<number>`${runs.added} + ${runs.changed}`,
+    })
     .from(runs)
     .where(
       and(
@@ -75,7 +81,8 @@ export function staleRunsQuery(
  * board is due again at once. Only the board's latest run updates its health (an older run reaped after a
  * newer one finished must not undo it). A board already dead keeps its dead interval and status. The 404
  * streak and status are left alone (a dead collector says nothing about whether the board exists). A late
- * finalize from the dead collector is then a no-op, because the run is no longer running.
+ * finalize from the dead collector is then a no-op, because the run is no longer running. Rows a reaped run wrote
+ * are regrouped here, since its finalize never will.
  */
 export async function reapStaleRuns(
   db: Db,
@@ -84,11 +91,16 @@ export async function reapStaleRuns(
 ): Promise<number> {
   const released = options.released === true;
   const stale = await staleRunsQuery(db, now, options);
-  const byBoard = new Map<string, { ids: string[]; newest: number }>();
+  const byBoard = new Map<
+    string,
+    { ids: string[]; newest: number; wroteSince: number | undefined }
+  >();
   for (const r of stale) {
-    const group = byBoard.get(r.sourceId) ?? { ids: [], newest: 0 };
+    const group = byBoard.get(r.sourceId) ?? { ids: [], newest: 0, wroteSince: undefined };
     group.ids.push(r.id);
     group.newest = Math.max(group.newest, r.startedAt);
+    if (Number(r.wrote) > 0)
+      group.wroteSince = Math.min(group.wroteSince ?? r.startedAt, r.startedAt);
     byBoard.set(r.sourceId, group);
   }
   let reaped = 0;
@@ -166,7 +178,13 @@ export async function reapStaleRuns(
       flips.push(statements.length - 1);
     }
     const results = (await batch(db, statements)) as { id: string }[][];
-    for (const i of flips) reaped += results[i]?.length ?? 0;
+    for (const [n, i] of flips.entries()) {
+      const flipped = results[i]?.length ?? 0;
+      reaped += flipped;
+      const sourceId = boards[n]!;
+      const since = byBoard.get(sourceId)!.wroteSince;
+      if (flipped > 0 && since !== undefined) await regroupSource(db, sourceId, now, since);
+    }
   }
   return reaped;
 }
