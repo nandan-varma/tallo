@@ -93,6 +93,18 @@ Work and decisions live in GitHub issues; this is only the map. Open issues afte
 - `countryCode`, `postedAt`, pay and work mode are null where the source states nothing; they are never
   inferred. A country filter reports `excludedNoCountry` for matches it left out because the source stated
   only free-text places.
+- **Gem provider outage since 2026-12-24 09:22 PT:** `api.gem.com` and `jobs.gem.com` answer a Heroku 503
+  "Application Error" and status.gem.com reports a major outage, so 165 of 169 Gem boards fail. Nothing closes on a
+  failed run; the boards recover by themselves when Gem returns.
+- **Workday pace (2026-12-25):** after ~29,000 requests in 9 hours at 8 requests a second, Workday answered every wd
+  pod from the collector's IP with a 429 "Security Check"; it lifted minutes after the lane paused. The lane now runs
+  3 boards, one request per pod every 750 ms, under 3 a second. Plain curl from that IP still draws Cloudflare
+  challenges; do not probe Workday with curl.
+- **Netflix and Microsoft stay incomplete:** both list from the sitemap plus the first search page, but neither
+  search is ordered by creation (Netflix ignores `sort_by`; Microsoft's `timestamp` is the posted date, and reposted
+  roles lead it), so the first page cannot prove the sitemap misses nothing. Nothing of theirs closes, and
+  their postings hide from search 14 days after the board last listed (Netflix last listed 2026-11-22 and is
+  hidden; Microsoft last listed 2026-12-24), unless a creation-ordered source is found.
 - **iCIMS provider outage since 2026-12-17 (#365):** iCIMS took its products offline (security incident; DNS
   wildcard withdrawn), so all 36 iCIMS boards fail. Boards are kept, not retired; restoration is expected no
   earlier than 2026-12-29. Re-probe after that and retire or move any board that does not return.

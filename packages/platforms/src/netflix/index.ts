@@ -1,8 +1,20 @@
 import type { Json, JsonObject, Platform, SourceConfig, WorkMode } from "@tallo/contracts";
 import { arr, id, num, obj, str } from "@tallo/contracts";
-import { describe, locations, lookup, PostingGone, requireKey, rows, SchemaError } from "../kit.ts";
+import {
+  describe,
+  failureMeta,
+  locations,
+  lookup,
+  PostingGone,
+  requireKey,
+  rows,
+  SchemaError,
+  sitemapEntries,
+} from "../kit.ts";
 
-const API = "https://explore.jobs.netflix.net/api/apply/v2/jobs";
+const HOST = "explore.jobs.netflix.net";
+const API = `https://${HOST}/api/apply/v2/jobs`;
+const SITEMAP = `https://${HOST}/careers/sitemap.xml`;
 /** The public board answers at most 10 rows per request, whatever `num` asks for. */
 const PAGE = 10;
 /** Netflix's Eightfold domain. The API answers 404 for a domain it does not know. */
@@ -26,6 +38,7 @@ function workModeOf(value: unknown): WorkMode | undefined {
 
 const pageUrl = (source: SourceConfig, start: number) =>
   `${API}?domain=${encodeURIComponent(source.key)}&start=${start}&num=${PAGE}`;
+const sitemapUrl = (source: SourceConfig) => `${SITEMAP}?domain=${encodeURIComponent(source.key)}`;
 
 /** Netflix states t_create/t_update in epoch seconds. */
 const isoFromSeconds = (value: unknown): string | undefined => {
@@ -64,6 +77,8 @@ const firstString = (value: unknown): string | undefined =>
  */
 export const IGNORED_FIELDS = [
   "id",
+  "url",
+  "lastmod",
   "hot",
   "stars",
   "id_locale",
@@ -85,87 +100,101 @@ export const netflix: Platform = {
       throw new Error(`Netflix source key must be ${DOMAIN}: ${source.key}`);
   },
 
+  /**
+   * The site's sitemap names every open posting with its last change, then the first apply search page carries the
+   * reported count and ten rows. Two requests a board, like the Eightfold sites: paging the apply API by ten rows
+   * reordered under the run (repeating ids) and hit 429 after about 25 pages. The apply API has no working
+   * newest-by-creation sort: on 2026-12-25 `sort_by=timestamp` and `sort_by=relevance` returned the same rows and
+   * order as no sort at all, with a 2024-07-23-created row ahead of 2026-12-22 rows. So the page cannot bound how far
+   * the sitemap lags; it is complete only when the page holds the whole board (its rows equal the count exactly),
+   * and a board larger than ten postings stays incomplete until a reliable newest sort exists. A zero count with
+   * sitemap entries stays incomplete. A failed sitemap read throws; a failed search page still lists the sitemap,
+   * incomplete.
+   */
   async *list(source, ctx) {
-    // Postings are yielded as they arrive, so a restarted pass must not yield the same id twice.
-    const emitted = new Set<string>();
-    const MAX_PASSES = 3;
-    for (let pass = 1; pass <= MAX_PASSES; pass++) {
-      const seen = new Set<string>();
-      let total: number | undefined;
-      let restart = false;
-      for (let start = 0; ; start += PAGE) {
-        const { data } = await ctx.http.getJson(pageUrl(source, start));
-        const page = rows(obj(data).positions, "positions");
-        const count = num(obj(data).count);
-        if (count === undefined || !Number.isInteger(count) || count < 0)
-          throw new SchemaError("Netflix listing has no valid count");
-        // A count that moves while paging means the result order was not stable. Reading on could
-        // silently skip a posting, so start over from the first page; a full stable pass is required
-        // before claiming the listing is whole.
-        if (total === undefined) total = count;
-        else if (count !== total) {
-          ctx.record({
-            code: "pagination",
-            message: `Netflix listing count changed from ${total} to ${count}`,
-          });
-          restart = true;
-          break;
-        }
-        if (page.length > PAGE)
-          throw new SchemaError(
-            `Netflix page ${start} returned ${page.length} rows, more than ${PAGE}`,
-          );
-
-        if (page.length === 0) {
-          if (seen.size !== total) {
-            ctx.record({
-              code: "pagination",
-              message: `Netflix listing ended at ${seen.size} of ${total} postings (start ${start})`,
-            });
-            return { complete: false, emptyIsAuthoritative: false };
-          }
-          // The API 404s an unknown domain, so a 200 with count 0 really is an empty board.
-          return { complete: true, emptyIsAuthoritative: true };
-        }
-
-        for (const job of page) {
-          const postingId = id(job.id);
-          if (!postingId || !/^\d+$/.test(postingId))
-            throw new SchemaError(`Netflix posting at start ${start} has no numeric id`);
-          if (seen.has(postingId)) {
-            ctx.record({
-              code: "pagination",
-              message: `Netflix listing repeated posting ${postingId} at start ${start}`,
-            });
-            restart = true;
-            break;
-          }
-          seen.add(postingId);
-          if (!emitted.has(postingId)) {
-            emitted.add(postingId);
-            yield { id: postingId, listing: job };
-          }
-        }
-        if (restart) break;
-
-        if (seen.size > total) {
-          ctx.record({
-            code: "pagination",
-            message: `Netflix listing returned ${seen.size} postings but reported ${total}`,
-          });
-          return { complete: false, emptyIsAuthoritative: false };
-        }
-        if (seen.size === total) return { complete: true, emptyIsAuthoritative: true };
-        if (page.length < PAGE) {
-          ctx.record({
-            code: "pagination",
-            message: `Netflix short page at start ${start}: ${seen.size} of ${total} postings`,
-          });
-          return { complete: false, emptyIsAuthoritative: false };
-        }
+    const xml = (await ctx.http.getText(sitemapUrl(source))).data;
+    if (!xml.includes("<urlset")) throw new SchemaError("Netflix sitemap is not a urlset");
+    const entries = sitemapEntries(xml, HOST);
+    let total: number | undefined;
+    const searchRows = new Map<string, JsonObject>();
+    try {
+      const data = obj((await ctx.http.getJson(pageUrl(source, 0))).data);
+      const count = num(data.count);
+      const positions = rows(data.positions, "positions");
+      if (count === undefined || !Number.isSafeInteger(count) || count < 0)
+        throw new SchemaError("Netflix listing has no valid count");
+      if (positions.length > PAGE)
+        throw new SchemaError(
+          `Netflix page 0 returned ${positions.length} rows, more than ${PAGE}`,
+        );
+      for (const row of positions) {
+        const postingId = id(row.id);
+        if (!postingId || !/^\d+$/.test(postingId))
+          throw new SchemaError("Netflix search row has no numeric id");
+        searchRows.set(postingId, row);
+      }
+      total = count;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const meta = failureMeta(error);
+      ctx.record({
+        code: meta.breaker === true ? "blocked" : "pagination",
+        message: `Netflix newest search page failed: ${message}`,
+        ...meta,
+      });
+      searchRows.clear();
+    }
+    const ids = [...new Set([...searchRows.keys(), ...entries.keys()])];
+    let listed = 0;
+    for (const postingId of ids) {
+      const entry = entries.get(postingId);
+      yield {
+        id: postingId,
+        listing: {
+          ...searchRows.get(postingId),
+          id: postingId,
+          ...(entry?.url ? { url: entry.url } : {}),
+          ...(entry?.lastmod ? { lastmod: entry.lastmod } : {}),
+        },
+      };
+      if (++listed >= ctx.maxPostings && listed < ids.length) {
+        ctx.record({ code: "budget", message: `Stopped at ${ctx.maxPostings} postings` });
+        return { complete: false, emptyIsAuthoritative: false };
       }
     }
-    return { complete: false, emptyIsAuthoritative: false };
+    if (total === undefined) return { complete: false, emptyIsAuthoritative: false };
+    if (searchRows.size > total) {
+      ctx.record({
+        code: "pagination",
+        message: `Netflix search page returned ${searchRows.size} postings but reported ${total}`,
+      });
+      return { complete: false, emptyIsAuthoritative: false };
+    }
+    if (searchRows.size !== total) {
+      ctx.record({
+        code: "pagination",
+        message: `Netflix newest search page holds ${searchRows.size} of ${total} postings; its order is not by creation, so the sitemap lag cannot be bounded`,
+      });
+      return { complete: false, emptyIsAuthoritative: false };
+    }
+    if (total === 0 && ids.length !== 0) {
+      ctx.record({
+        code: "pagination",
+        message: `Netflix sitemap still lists ${ids.length} postings of a board whose search reports 0`,
+      });
+      return { complete: false, emptyIsAuthoritative: false };
+    }
+    // The API 404s an unknown domain, so a 200 with count 0 really is an empty board.
+    return { complete: true, emptyIsAuthoritative: true };
+  },
+
+  /**
+   * The sitemap's `lastmod` is the posting's last change, so it alone decides whether the detail is fetched again.
+   * A posting too new for the sitemap has none yet: it is fetched once more the day the sitemap names it.
+   */
+  fingerprint: (listing) => {
+    const row = obj(listing);
+    return { id: str(row.id) ?? null, lastmod: str(row.lastmod) ?? null };
   },
 
   /** The listing carries no description; the job endpoint adds it plus the structured custom fields. */

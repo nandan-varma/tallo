@@ -254,10 +254,32 @@ describe("createHttp", () => {
     });
     const f = vi.fn<typeof fetch>().mockResolvedValue(new Response(stalled, { status: 200 }));
     await expect(
-      make(f, { timeoutMs: 5_000, bodyTimeoutMs: 20 }).getText("https://api.example.com/"),
+      make(f, { timeoutMs: 5_000, bodyTimeoutMs: 20, maxRetries: 0 }).getText(
+        "https://api.example.com/",
+      ),
     ).rejects.toMatchObject({ kind: "network" });
     expect(cancelled).toBe(true);
     expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries a body that stalls after the headers, then succeeds", async () => {
+    let cancelled = false;
+    const stalled = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("[1,"));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const f = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(stalled, { status: 200 }))
+      .mockResolvedValueOnce(json({ ok: 1 }));
+    const res = await make(f, { bodyTimeoutMs: 20 }).getJson("https://api.example.com/x");
+    expect(res.data).toEqual({ ok: 1 });
+    expect(cancelled).toBe(true);
+    expect(f).toHaveBeenCalledTimes(2);
   });
 
   it("a body that arrives in time is read whole, with no body timeout in the way", async () => {

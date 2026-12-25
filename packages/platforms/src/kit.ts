@@ -2,6 +2,7 @@ import { htmlToText, sourceLocation } from "@tallo/catalog";
 import type {
   CollectContext,
   HttpResponse,
+  Issue,
   JobLocation,
   Json,
   JsonObject,
@@ -13,6 +14,7 @@ import type {
   WorkMode,
 } from "@tallo/contracts";
 import { arr, isObject, num, obj, str } from "@tallo/contracts";
+import { XMLParser } from "fast-xml-parser";
 import type { HTMLElement } from "node-html-parser";
 
 /**
@@ -21,6 +23,61 @@ import type { HTMLElement } from "node-html-parser";
  * for an entity bomb, and the response size cap bounds real feeds long before it.
  */
 export const XML_ENTITIES = { maxTotalExpansions: 1_000_000 };
+
+/** Sitemap `<url>` entries, parsed in linear time (no regex scan over untrusted XML). */
+const sitemapParser = new XMLParser({
+  processEntities: XML_ENTITIES,
+  parseTagValue: false,
+  parseAttributeValue: false,
+  trimValues: true,
+  isArray: (name) => name === "url",
+});
+
+/** A job page: `/careers/job/<id>` or `/careers/job/<id>-<slug>`. */
+const JOB_PATH = /^\/careers\/job\/(\d{1,20})(?:-[^/]*)?$/;
+
+/** The postings an Eightfold sitemap names on `host`, with their page link and last change, in sitemap order. */
+export function sitemapEntries(
+  xml: string,
+  host: string,
+): Map<string, { url: string; lastmod?: string }> {
+  const entries = new Map<string, { url: string; lastmod?: string }>();
+  for (const entry of arr(obj(obj(sitemapParser.parse(xml)).urlset).url)) {
+    const url = str(obj(entry).loc);
+    if (!url || !URL.canParse(url)) continue;
+    const parsed = new URL(url);
+    const postingId = parsed.hostname === host ? JOB_PATH.exec(parsed.pathname)?.[1] : undefined;
+    if (!postingId || entries.has(postingId)) continue;
+    const lastmod = str(obj(entry).lastmod);
+    entries.set(postingId, lastmod ? { url, lastmod } : { url });
+  }
+  return entries;
+}
+
+/** HTTP retry metadata carried by a failed listing request, copied onto a recorded pagination issue. */
+export function failureMeta(error: unknown): Partial<Issue> & { breaker?: boolean } {
+  const raw = error as {
+    kind?: unknown;
+    status?: unknown;
+    retryable?: unknown;
+    retryAfterMs?: unknown;
+    host?: unknown;
+    breaker?: unknown;
+  } | null;
+  const rawStatus = typeof raw?.status === "number" ? raw.status : undefined;
+  const status =
+    rawStatus !== undefined && rawStatus >= 100 && rawStatus <= 599 ? rawStatus : undefined;
+  const retryable =
+    raw?.kind === "network" ||
+    (status !== undefined && (status === 408 || status === 409 || status === 429 || status >= 500));
+  return {
+    ...(status === undefined ? {} : { status }),
+    retryable,
+    ...(typeof raw?.retryAfterMs === "number" ? { retryAfterMs: raw.retryAfterMs } : {}),
+    ...(typeof raw?.host === "string" ? { host: raw.host } : {}),
+    ...(raw?.breaker === true ? { breaker: true } : {}),
+  };
+}
 
 /** A source label embedded inside generated HTML is text, never markup. */
 export const htmlText = (value: string): string =>

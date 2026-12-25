@@ -391,6 +391,9 @@ interface HttpOptions {
  * Backoff before retry `attempt` (1-based): exponential from 1s, capped at 30s, with equal jitter so
  * a retry never lands sooner than half its slot. Full jitter could retry almost at once after a 429.
  */
+/** The start of the error a body read raises when it stalls past `bodyTimeoutMs`; `request` retries it. */
+const STALLED = "Response body not read within";
+
 export function backoffMs(attempt: number, random = Math.random): number {
   const slot = Math.min(30_000, 1000 * 2 ** (attempt - 1));
   return slot / 2 + random() * (slot / 2);
@@ -433,14 +436,7 @@ async function readCapped(
   const expired = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       // Reject before cancelling: cancelling settles the pending read as done, which must not win the race.
-      reject(
-        new HttpError(
-          "network",
-          `Response body not read within ${timeoutMs} ms`,
-          url,
-          response.status,
-        ),
-      );
+      reject(new HttpError("network", `${STALLED} ${timeoutMs} ms`, url, response.status));
       reader.cancel().catch(() => {});
     }, timeoutMs);
   });
@@ -524,7 +520,7 @@ export function createHttp(options: HttpOptions): Http {
     return url;
   }
 
-  async function request(
+  async function requestOnce(
     method: "GET" | "POST",
     raw: string,
     body: Json | undefined,
@@ -684,6 +680,44 @@ export function createHttp(options: HttpOptions): Http {
       }
     }
     throw new HttpError("blocked", "Too many redirects", raw);
+  }
+
+  /**
+   * `requestOnce`, and once more after a body that stalled past `bodyTimeoutMs`. ky retries a header timeout like a
+   * 5xx, but the body is read after ky returns, so a stall (a 200 whose body trickles) is retried here. One extra
+   * attempt only: each attempt carries ky's own retries. Callers' POSTs are read-only searches, safe to resend.
+   */
+  async function request(
+    method: "GET" | "POST",
+    raw: string,
+    body: Json | undefined,
+    init?: HttpInit,
+  ): Promise<HttpResponse<string>> {
+    try {
+      return await requestOnce(method, raw, body, init);
+    } catch (error) {
+      const stalled =
+        error instanceof HttpError && error.kind === "network" && error.message.startsWith(STALLED);
+      if (!stalled || (options.maxRetries ?? 3) === 0) throw error;
+      options.signal?.throwIfAborted();
+      const started = Date.now();
+      await new Promise<void>((resolve, reject) => {
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(options.signal?.reason);
+        };
+        const timer = setTimeout(
+          () => {
+            options.signal?.removeEventListener("abort", onAbort);
+            resolve();
+          },
+          (options.retryDelay ?? backoffMs)(1),
+        );
+        options.signal?.addEventListener("abort", onAbort, { once: true });
+      });
+      options.onWait?.("retry", Date.now() - started);
+      return requestOnce(method, raw, body, init);
+    }
   }
 
   function parse(res: HttpResponse<string>): HttpResponse<Json> {

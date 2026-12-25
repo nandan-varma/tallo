@@ -137,9 +137,14 @@ describe("lane coverage", () => {
       platforms: ["workday"],
       heavy: true,
       multiHost: true,
-      maxRequestsPerSecond: 8,
+      maxRequestsPerSecond: 3,
     });
-    expect(workday?.settings.perHost).toBeLessThanOrEqual(2);
+    expect(workday?.settings).toMatchObject({
+      perHost: 1,
+      perHostCeiling: 1,
+      gapMs: 750,
+      floorMs: 750,
+    });
   });
 
   it("pins the Eightfold search hosts to a fixed 1 request a second", () => {

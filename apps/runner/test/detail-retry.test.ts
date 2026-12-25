@@ -46,6 +46,7 @@ const json = (name: string, edit?: (value: Record<string, unknown>) => void) => 
   return JSON.stringify(value);
 };
 
+const NETFLIX_POSTINGS = ["790298014263", "790319610169"];
 const netflix: Board = {
   name: "Netflix",
   source: {
@@ -55,9 +56,23 @@ const netflix: Board = {
     company: "Netflix",
     params: {},
   },
-  postings: ["790298014263", "790319610169"],
+  postings: NETFLIX_POSTINGS,
   answer(url, renamed) {
     const path = url.pathname;
+    if (path === "/careers/sitemap.xml") {
+      const urls = NETFLIX_POSTINGS.map((id, i) => {
+        const lastmod = renamed && i === 0 ? "2026-12-02T10:00:00Z" : "2026-12-01T10:00:00Z";
+        const loc = `https://explore.jobs.netflix.net/careers/job/${id}-role?domain=netflix.com&amp;microsite=netflix.com`;
+        return `  <url><loc>${loc}</loc><lastmod>${lastmod}</lastmod></url>`;
+      });
+      return {
+        kind: "list",
+        body: `<?xml version='1.0' encoding='UTF-8'?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.join("\n")}
+</urlset>`,
+      };
+    }
     if (path === "/api/apply/v2/jobs")
       return {
         kind: "list",

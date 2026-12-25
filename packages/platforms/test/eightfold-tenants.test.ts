@@ -148,15 +148,36 @@ ${extra}</urlset>`;
     });
   });
 
-  it("is incomplete when the sitemap and the newest page do not match the count, and still lists them", async () => {
-    const stale = siteCtx(
+  it("is incomplete when the sitemap names extra closed postings, even when the page overlaps", async () => {
+    const superset = siteCtx(
       () => answer(2, [searchRow(1)]),
       () => sitemap([1, 2, 3]),
     );
-    const r = await drain(site.platform.list(src, stale.ctx));
+    const r = await drain(site.platform.list(src, superset.ctx));
     expect(r.items).toHaveLength(3);
     expect(r.result.complete).toBe(false);
-    expect(stale.issues[0]?.message).toMatch(/list 3 distinct postings of 2/);
+    expect(superset.issues[0]?.message).toMatch(/list 3 distinct postings of 2/);
+  });
+
+  it("is incomplete when the distinct ids fall short of the count, and still lists them", async () => {
+    const short = siteCtx(
+      () => answer(5, [searchRow(3)]),
+      () => sitemap([1, 2]),
+    );
+    const r = await drain(site.platform.list(src, short.ctx));
+    expect(r.items).toHaveLength(3);
+    expect(r.result.complete).toBe(false);
+    expect(short.issues[0]?.message).toMatch(/list 3 distinct postings of 5/);
+  });
+
+  it("is incomplete when the search reports zero postings but the sitemap still names some", async () => {
+    const cleared = siteCtx(
+      () => answer(0, []),
+      () => sitemap([1]),
+    );
+    const r = await drain(site.platform.list(src, cleared.ctx));
+    expect(r.result.complete).toBe(false);
+    expect(cleared.issues[0]?.message).toMatch(/list 1 distinct postings of 0/);
   });
 
   it("is incomplete when the count matches but the page shares no posting with the sitemap", async () => {
