@@ -1,15 +1,16 @@
 import { isoAlpha2 } from "@tallo/catalog";
 import type { Issue, Json, JsonObject, Platform, RawPosting, WorkMode } from "@tallo/contracts";
 import { arr, id, isObject, num, obj, str } from "@tallo/contracts";
+import { XMLParser } from "fast-xml-parser";
 import {
   COMMON_WORK_MODES,
-  captureGroups,
   describe,
   locations,
   lookup,
   PostingGone,
   SchemaError,
   workModeOf,
+  XML_ENTITIES,
 } from "../kit.ts";
 
 /**
@@ -43,23 +44,27 @@ export interface EightfoldSite {
   domain: string;
 }
 
-/** Each sitemap `<url>` entry's body. */
-const URL_ENTRY = /<url>([\s\S]*?)<\/url>/g;
-const LOC = /<loc>([^<]*)<\/loc>/;
-const LASTMOD = /<lastmod>([^<]*)<\/lastmod>/;
+/** The sitemap's `<url>` entries, parsed in linear time (no regex scan over untrusted XML). */
+const sitemapParser = new XMLParser({
+  processEntities: XML_ENTITIES,
+  parseTagValue: false,
+  parseAttributeValue: false,
+  trimValues: true,
+  isArray: (name) => name === "url",
+});
 /** A posting page: `/careers/job/<id>` or `/careers/job/<id>-<slug>`. */
 const JOB_PATH = /^\/careers\/job\/(\d{1,20})(?:-[^/]*)?$/;
 
 /** The postings a sitemap names on `host`, with their page link and last change, in sitemap order. */
 function sitemapEntries(xml: string, host: string): Map<string, { url: string; lastmod?: string }> {
   const entries = new Map<string, { url: string; lastmod?: string }>();
-  for (const [body = ""] of captureGroups(URL_ENTRY, xml)) {
-    const url = LOC.exec(body)?.[1]?.trim().replaceAll("&amp;", "&");
+  for (const entry of arr(obj(obj(sitemapParser.parse(xml)).urlset).url)) {
+    const url = str(obj(entry).loc);
     if (!url || !URL.canParse(url)) continue;
     const parsed = new URL(url);
     const postingId = parsed.hostname === host ? JOB_PATH.exec(parsed.pathname)?.[1] : undefined;
     if (!postingId || entries.has(postingId)) continue;
-    const lastmod = LASTMOD.exec(body)?.[1]?.trim();
+    const lastmod = str(obj(entry).lastmod);
     entries.set(postingId, lastmod ? { url, lastmod } : { url });
   }
   return entries;
