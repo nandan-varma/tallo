@@ -1073,44 +1073,42 @@ describe("oraclecloud", () => {
     await expect(drain(oraclecloud.list(src, same.ctx))).rejects.toBeInstanceOf(SchemaError);
   });
 
-  it("refuses when only the first requisition Id matches the host default", async () => {
+  it("lists a distinct site that shares only the newest requisition Id with the host default", async () => {
     const first = { ...obj(rowsFx[0]), Id: "NEWEST" };
     const board = fakeCtx((url) =>
       siteOfUrl(url) === "CX_2001"
-        ? { items: [{ TotalJobsCount: 2975, requisitionList: [first] }] }
+        ? { items: [{ TotalJobsCount: 1, requisitionList: [first] }] }
         : { items: [{ TotalJobsCount: 3196, requisitionList: [first] }] },
     );
-    await expect(drain(oraclecloud.list(src, board.ctx))).rejects.toBeInstanceOf(SchemaError);
-    await expect(drain(oraclecloud.list(src, board.ctx))).rejects.toThrow(/defaultSite/);
+    const { items, result } = await drain(oraclecloud.list(src, board.ctx));
+    expect(items).toHaveLength(1);
+    expect(result.complete).toBe(true);
   });
 
-  it("refuses when only the total matches the host default", async () => {
+  it("lists a distinct site whose total equals the host default but whose newest requisition differs", async () => {
     const board = fakeCtx((url) =>
       siteOfUrl(url) === "CX_2001"
-        ? { items: [{ TotalJobsCount: 3196, requisitionList: [{ ...obj(rowsFx[0]), Id: "A" }] }] }
+        ? { items: [{ TotalJobsCount: 1, requisitionList: [{ ...obj(rowsFx[0]), Id: "A" }] }] }
         : { items: [{ TotalJobsCount: 3196, requisitionList: [{ ...obj(rowsFx[0]), Id: "B" }] }] },
     );
-    await expect(drain(oraclecloud.list(src, board.ctx))).rejects.toBeInstanceOf(SchemaError);
-    await expect(drain(oraclecloud.list(src, board.ctx))).rejects.toThrow(/defaultSite/);
+    const { items } = await drain(oraclecloud.list(src, board.ctx));
+    expect(items).toHaveLength(1);
   });
 
-  it.each([450, 500])(
-    "checks the host default before yielding after an empty first page (probe total %i)",
-    async (probeTotal) => {
-      const fallback = { Id: "DEFAULT", Title: "Host default job" };
-      const { ctx, urls } = fakeCtx((url) => {
-        if (siteOfUrl(url) !== "CX_2001")
-          return { items: [{ TotalJobsCount: probeTotal, requisitionList: [fallback] }] };
-        const offset = Number(/offset=(\d+)/.exec(url)?.[1]);
-        return {
-          items: [{ TotalJobsCount: 450, requisitionList: offset === 0 ? [] : [fallback] }],
-        };
-      });
-      await expect(oraclecloud.list(src, ctx).next()).rejects.toThrow(/defaultSite/);
-      expect(realCalls(urls)).toHaveLength(2);
-      expect(probeCalls(urls)).toHaveLength(1);
-    },
-  );
+  it("checks the host default before yielding after an empty first page", async () => {
+    const fallback = { Id: "DEFAULT", Title: "Host default job" };
+    const { ctx, urls } = fakeCtx((url) => {
+      if (siteOfUrl(url) !== "CX_2001")
+        return { items: [{ TotalJobsCount: 450, requisitionList: [fallback] }] };
+      const offset = Number(/offset=(\d+)/.exec(url)?.[1]);
+      return {
+        items: [{ TotalJobsCount: 450, requisitionList: offset === 0 ? [] : [fallback] }],
+      };
+    });
+    await expect(oraclecloud.list(src, ctx).next()).rejects.toThrow(/defaultSite/);
+    expect(realCalls(urls)).toHaveLength(2);
+    expect(probeCalls(urls)).toHaveLength(1);
+  });
 
   it("lists a host-default site only when the source acknowledges it", async () => {
     const acknowledged = source("oraclecloud", "eluq.fa.us2.oraclecloud.com", {

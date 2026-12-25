@@ -1,6 +1,6 @@
 import type { Json, JsonObject, Platform, RawPosting, SourceConfig } from "@tallo/contracts";
 import { arr, obj, str } from "@tallo/contracts";
-import { parse } from "node-html-parser";
+import { type HTMLElement, parse } from "node-html-parser";
 import {
   applicantRegions,
   definedOnly,
@@ -11,6 +11,7 @@ import {
   locations,
   lookup,
   PostingGone,
+  parseJsonLoosely,
   SchemaError,
   stated,
   strings,
@@ -25,7 +26,9 @@ import {
  *
  * The job page also embeds the whole requisition record (`phApp.ddo.jobDetail`). It holds internal HR fields that
  * name people (the employee being replaced, the requisition justification, the supervisory org), and nothing
- * personal is stored, so the collector reads only the public JSON-LD of the page and never that record.
+ * personal is stored, so the collector reads the public JSON-LD of the page and never that record as a whole. When
+ * the JobPosting JSON-LD script is empty (United's newer Workday-backed postings), only its public `description`
+ * field is picked for the ad text; no other embedded field is returned or mapped.
  *
  * The listing carries the structured facts (pay text, category, apply link, locations, posted date); the
  * description is the only reason to fetch a page. `params.path` (default `us/en`) is the site's locale path and
@@ -76,18 +79,61 @@ const searchBody = (source: SourceConfig, from: number): Json => ({
   size: PAGE,
 });
 
-/** The page's JobPosting JSON-LD (the only part of the page the collector keeps). */
+/** The balanced JSON object starting at the first `{` after `start`, ignoring braces inside strings. */
+function jsonObjectAt(text: string, start: number): string | undefined {
+  const open = text.indexOf("{", start);
+  if (open === -1) return undefined;
+  let depth = 0;
+  let inString = false;
+  for (let i = open; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (ch === "\\") i++;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") depth++;
+    else if (ch === "}" && --depth === 0) return text.slice(open, i + 1);
+  }
+  return undefined;
+}
+
+/**
+ * The public ad text from `phApp.ddo.jobDetail.data.job.description`, used only when the JSON-LD script is
+ * present but empty. Only `description` is picked; the rest of the embedded requisition record is never kept.
+ */
+function embeddedDescription(root: HTMLElement): string | undefined {
+  for (const script of root.querySelectorAll("script")) {
+    const text = script.rawText;
+    const at = text.indexOf("phApp.ddo");
+    if (at === -1) continue;
+    const eq = text.indexOf("=", at);
+    if (eq === -1) continue;
+    const raw = jsonObjectAt(text, eq + 1);
+    if (!raw) continue;
+    const ddo = obj(parseJsonLoosely(raw));
+    const description = str(obj(obj(obj(ddo.jobDetail).data).job).description);
+    if (description) return description;
+  }
+  return undefined;
+}
+
+/** The page's JobPosting JSON-LD, or a page with an empty script falls back to the public ad description. */
 function parseJobPage(html: string): JsonObject {
-  const ld = jobPostingLd(parse(html));
-  if (!ld) throw new SchemaError("Phenom job page without JobPosting JSON-LD");
-  return { jsonLd: ld };
+  const root = parse(html);
+  const ld = jobPostingLd(root);
+  if (ld) return { jsonLd: ld };
+  const description = embeddedDescription(root);
+  if (description) return { description };
+  throw new SchemaError("Phenom job page without JobPosting JSON-LD or embedded job description");
 }
 
 export const requestHosts = (source: SourceConfig): string[] => [source.key];
 
 export const phenom: Platform = {
   id: "phenom",
-  version: 2,
+  version: 3,
   hosts: HOSTS,
   validate(source) {
     if (!HOSTS.includes(source.key))
@@ -218,6 +264,7 @@ export const phenom: Platform = {
       });
     }
     const ldDescription = str(ld("description")) ?? "";
+    const embedded = str(lookup(detail)("description"));
     // The JSON-LD description is HTML escaped once more (`&lt;p&gt;`); parsing it yields the real markup.
     const html = parse(ldDescription).text;
     const extraFragments = [
@@ -253,7 +300,7 @@ export const phenom: Platform = {
       title: rowTitle ?? ldTitle ?? "",
       url: `https://${source.key}/${pathOf(source)}/job/${encodeURIComponent(postingId)}`,
       applyUrl: stated(row("applyUrl")),
-      description: describe(html, ...extraFragments),
+      description: describe(html, ...extraFragments, embedded ?? ""),
       locations: locations(
         places.map((text) => ({
           text,

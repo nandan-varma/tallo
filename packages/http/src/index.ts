@@ -10,6 +10,8 @@ export class HttpError extends Error {
   readonly host: string | undefined;
   /** True only for errors thrown by a host breaker (distinct from the egress guard's `blocked`). */
   readonly breaker: boolean;
+  /** Explicit retry override for a non-status answer that is expected to be transient. */
+  readonly retryable: boolean | undefined;
   /** `redirect`: a redirect pointed off the host allowlist (the board moved or was retired). */
   readonly kind: "http" | "schema" | "network" | "blocked" | "redirect";
   constructor(
@@ -20,6 +22,7 @@ export class HttpError extends Error {
     retryAfterMs?: number,
     host?: string,
     breaker = false,
+    retryable?: boolean,
   ) {
     super(message);
     this.name = "HttpError";
@@ -29,6 +32,7 @@ export class HttpError extends Error {
     this.retryAfterMs = retryAfterMs;
     this.host = host;
     this.breaker = breaker;
+    this.retryable = retryable;
   }
 }
 
@@ -642,7 +646,16 @@ export function createHttp(options: HttpOptions): Http {
           const location = response.headers.get("location");
           await response.body?.cancel();
           if (!location)
-            throw new HttpError("http", "Redirect without location", url.href, response.status);
+            throw new HttpError(
+              "http",
+              "Redirect without location",
+              url.href,
+              response.status,
+              undefined,
+              undefined,
+              false,
+              true,
+            );
           const target = new URL(location, url);
           if (!hostAllowed(target.hostname, options.allowedHosts)) {
             throw new HttpError(
@@ -742,13 +755,15 @@ export function failureOf(error: unknown): {
         (error instanceof TypeError && error.message === "fetch failed");
   const host = error instanceof HttpError ? error.host : undefined;
   const breaker = error instanceof HttpError && error.breaker ? true : undefined;
+  const explicit = error instanceof HttpError ? error.retryable : undefined;
   return {
     retryable:
-      network ||
-      status === 408 ||
-      status === 409 ||
-      status === 429 ||
-      (status !== undefined && status >= 500),
+      explicit ??
+      (network ||
+        status === 408 ||
+        status === 409 ||
+        status === 429 ||
+        (status !== undefined && status >= 500)),
     ...(status !== undefined ? { status } : {}),
     ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
     ...(host ? { host } : {}),
