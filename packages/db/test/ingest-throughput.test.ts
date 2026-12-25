@@ -4,7 +4,6 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   applyJobs,
-  diffOrFinish,
   finalize,
   jdKey,
   measure,
@@ -430,40 +429,5 @@ describe("ingest throughput", () => {
     expect(result).toEqual({ changed: ["p1"] });
     const [runRow] = await db.select().from(schema.runs).where(eq(schema.runs.id, run2));
     expect(runRow?.status).toBe("running");
-  });
-
-  it("an unchanged board on the legacy two-call path costs 4 statements to start and 5 to diff-or-finish", async () => {
-    const jobs = [mapped("1"), mapped("2")];
-    const list = await prepared(jobs);
-    for (const job of list) await blobs.put(jdKey(job.facts.jdHash), job.jd);
-    const run1 = await start(T);
-    await applyJobs(
-      db,
-      blobs,
-      run1,
-      list.map((p) => p.facts),
-      T,
-      { uploaded: list.map((p) => p.facts.jdHash) },
-    );
-    await finalize(db, run1, finish(["p1", "p2"]), T);
-    const postings = list.map((p) => ({ id: p.facts.postingId, hash: p.facts.sourceHash }));
-    const { seenIds: _s, ...rest } = finish([]);
-    const run2 = `run-throughput-${String(++n).padStart(4, "0")}`;
-    const startCost = await measure(async () => {
-      await startRun(
-        db,
-        { runId: run2, source, runnerId: "mac", collectorVersion: "t", startedAt: T + DAY },
-        T + DAY,
-      );
-    });
-    expect(startCost.statements).toBeLessThanOrEqual(4);
-    if (realD1) expect(startCost.statements).toBe(4);
-    const diffCost = await measure(async () => {
-      const result = await diffOrFinish(db, run2, postings, rest, T + DAY);
-      expect(result.changed).toEqual([]);
-      expect(result.finalized?.status).toBe("complete");
-    });
-    expect(diffCost.statements).toBeLessThanOrEqual(5);
-    if (realD1) expect(diffCost.statements).toBe(5);
   });
 });

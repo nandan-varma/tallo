@@ -1,22 +1,16 @@
 import { SCHEDULE, type SourceConfig } from "@tallo/contracts";
 import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Db } from "../src/db.ts";
 import {
   claimDue,
-  claimSources,
-  collectStatus,
-  deferBusy,
   finalize,
   registerSources,
   repairSchedule,
   reviveSources,
   schema,
-  sourceConfig,
   startRun,
 } from "../src/index.ts";
-import { d1Like, testDb } from "../src/testing.ts";
+import { testDb } from "../src/testing.ts";
 
 const T = 1_800_000_000;
 const DAY = 86400;
@@ -85,36 +79,57 @@ describe("claimDue", () => {
       .update(schema.sources)
       .set({ nextDueAt: T + DAY })
       .where(eq(schema.sources.id, "greenhouse:c"));
-    const claimed = await claimDue(db, T, 10);
+    const claimed = await claimDue(db, T, 10, ["greenhouse"]);
     expect(claimed.map((s) => s.id).sort()).toEqual([
       "greenhouse:a",
       "greenhouse:b",
       "greenhouse:d",
     ]);
     // The claimed boards are leased, so the next claim finds nothing.
-    expect(await claimDue(db, T, 10)).toEqual([]);
+    expect(await claimDue(db, T, 10, ["greenhouse"])).toEqual([]);
   });
 
   it("never hands the same board to two claimers, even with the limit split across calls", async () => {
-    const first = await claimDue(db, T, 2);
-    const second = await claimDue(db, T, 2);
+    const first = await claimDue(db, T, 2, ["greenhouse"]);
+    const second = await claimDue(db, T, 2, ["greenhouse"]);
     const ids = [...first, ...second].map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toHaveLength(4);
   });
 
   it("a lease expires: a board not finalized is due again after the lease window", async () => {
-    await claimDue(db, T, 10);
-    expect(await claimDue(db, T + 1799, 10)).toEqual([]);
-    expect((await claimDue(db, T + 1800, 10)).length).toBe(4);
+    await claimDue(db, T, 10, ["greenhouse"]);
+    expect(await claimDue(db, T + 1799, 10, ["greenhouse"])).toEqual([]);
+    expect((await claimDue(db, T + 1800, 10, ["greenhouse"])).length).toBe(4);
+  });
+
+  it("claims only the named platforms, and never a dead board", async () => {
+    await registerSources(
+      db,
+      [{ id: "lever:x", platform: "lever", key: "x", company: "X", params: {} }],
+      new Set(),
+    );
+    await db
+      .update(schema.sources)
+      .set({ status: "dead" })
+      .where(eq(schema.sources.id, "greenhouse:a"));
+    expect((await claimDue(db, T, 10, ["lever"])).map((s) => s.id)).toEqual(["lever:x"]);
+    expect((await claimDue(db, T, 10, ["greenhouse"])).map((s) => s.id).sort()).toEqual([
+      "greenhouse:b",
+      "greenhouse:c",
+      "greenhouse:d",
+    ]);
+    expect(await claimDue(db, T, 10, [])).toEqual([]);
   });
 
   it("a limit below one claims nothing", async () => {
-    expect(await claimDue(db, T, 0)).toEqual([]);
+    expect(await claimDue(db, T, 0, ["greenhouse"])).toEqual([]);
   });
 
   it("returns the config a collector needs", async () => {
-    const [hot] = (await claimDue(db, T, 10)).filter((s) => s.id === "greenhouse:d");
+    const [hot] = (await claimDue(db, T, 10, ["greenhouse"])).filter(
+      (s) => s.id === "greenhouse:d",
+    );
     expect(hot).toMatchObject({ platform: "greenhouse", key: "d", company: "Hot Co", params: {} });
   });
 
@@ -358,57 +373,6 @@ describe("claimDue", () => {
   });
 });
 
-/**
- * The same SQLite as `db`, reached through a D1-shaped binding that refuses any statement with more
- * than 100 bound parameters, as D1 does. node:sqlite has no such limit, so a test cannot see it otherwise.
- */
-function d1Limited(inner: Db): Db {
-  const d1 = d1Like(inner) as {
-    prepare(sql: string): Record<string, unknown> & { bind(...values: unknown[]): unknown };
-    batch(statements: unknown[]): unknown;
-  };
-  const binding = {
-    prepare: (sql: string) => {
-      const stmt = d1.prepare(sql);
-      return {
-        ...stmt,
-        bind: (...values: unknown[]) => {
-          if (values.length > 100)
-            throw new Error(`D1: ${values.length} bound parameters (max 100)`);
-          return stmt.bind(...values);
-        },
-      };
-    },
-    batch: d1.batch,
-  };
-  return drizzle(binding as never, { schema }) as unknown as Db;
-}
-
-describe("claimSources", () => {
-  it("claims more than 100 named boards in one statement, within D1's bound-parameter limit", async () => {
-    const configs = Array.from({ length: 150 }, (_, i) => config(`bulk${i}`));
-    await registerSources(db, configs, new Set());
-    const ids = configs.map((c) => c.id);
-    const claimed = await claimSources(d1Limited(db), ids, T);
-    expect(claimed.map((s) => s.id).sort()).toEqual([...ids].sort());
-    expect(await claimDue(db, T, 1000)).not.toContainEqual(
-      expect.objectContaining({ id: "greenhouse:bulk0" }),
-    );
-  });
-
-  it("claims named boards regardless of due time, and leases them", async () => {
-    await db
-      .update(schema.sources)
-      .set({ nextDueAt: T + DAY })
-      .where(eq(schema.sources.id, "greenhouse:a"));
-    const claimed = await claimSources(db, ["greenhouse:a"], T);
-    expect(claimed.map((s) => s.id)).toEqual(["greenhouse:a"]);
-    expect(await claimDue(db, T, 10)).not.toContainEqual(
-      expect.objectContaining({ id: "greenhouse:a" }),
-    );
-  });
-});
-
 describe("local egress", () => {
   // A board the Mac must collect: the cloud's egress is refused (`params.egress: "local"`).
   const local = { ...config("e"), params: { egress: "local" } };
@@ -417,7 +381,7 @@ describe("local egress", () => {
   });
 
   it("the cloud claim never takes such a board, and its due time is left alone", async () => {
-    const claimed = (await claimDue(db, T, 10)).map((s) => s.id);
+    const claimed = (await claimDue(db, T, 10, ["greenhouse"])).map((s) => s.id);
     expect(claimed.sort()).toEqual([
       "greenhouse:a",
       "greenhouse:b",
@@ -425,16 +389,6 @@ describe("local egress", () => {
       "greenhouse:d",
     ]);
     expect(await dueOf(local.id)).toEqual({ nextDueAt: 0, tier: "normal" });
-  });
-
-  it("a named collect does not claim it either", async () => {
-    expect(await claimSources(db, [local.id], T)).toEqual([]);
-    expect((await dueOf(local.id)).nextDueAt).toBe(0);
-  });
-
-  it("is left out of the due count the status reports", async () => {
-    const status = await collectStatus(db, T);
-    expect(status.dueNow).toContainEqual({ tier: "normal", platform: "greenhouse", count: 3 });
   });
 });
 
@@ -468,7 +422,7 @@ describe("registerSources", () => {
     const many = Array.from({ length: 250 }, (_, i) => config(`bulk${i}`));
     const { registered } = await registerSources(db, many, new Set());
     expect(registered).toBe(250);
-    expect(await sourceConfig(db, "greenhouse:bulk249")).toMatchObject({ key: "bulk249" });
+    expect(await rowOf("greenhouse:bulk249")).toMatchObject({ key: "bulk249" });
   });
 });
 
@@ -550,27 +504,6 @@ describe("finalize sets the next due time", () => {
   });
 });
 
-describe("deferBusy", () => {
-  it("a busy board that is due now moves to fifteen minutes from now", async () => {
-    await deferBusy(db, "greenhouse:a", T);
-    expect((await dueOf("greenhouse:a")).nextDueAt).toBe(T + 15 * 60);
-  });
-
-  it("keeps a later schedule: a lease or a finalize's due time is never moved earlier", async () => {
-    await db
-      .update(schema.sources)
-      .set({ nextDueAt: T + 7 * DAY })
-      .where(eq(schema.sources.id, "greenhouse:a"));
-    await deferBusy(db, "greenhouse:a", T);
-    expect((await dueOf("greenhouse:a")).nextDueAt).toBe(T + 7 * DAY);
-  });
-
-  it("is not a failure: the failure count does not move", async () => {
-    await deferBusy(db, "greenhouse:a", T);
-    expect((await rowOf("greenhouse:a")).failureCount).toBe(0);
-  });
-});
-
 describe("repairSchedule", () => {
   it("brings an active board scheduled beyond the longest interval back to due now", async () => {
     await db
@@ -609,32 +542,5 @@ describe("reviveSources", () => {
       .where(eq(schema.sources.id, "greenhouse:a"));
     await reviveSources(db, ["greenhouse:a"]);
     expect(await rowOf("greenhouse:a")).toMatchObject({ failureCount: 0, status: "active" });
-  });
-});
-
-describe("collectStatus", () => {
-  it("counts what is due by tier and platform, and the runs in flight", async () => {
-    await startRun(
-      db,
-      {
-        runId: "run-status-0001",
-        source: config("c"),
-        runnerId: "t",
-        collectorVersion: "t",
-        startedAt: T,
-      },
-      T,
-    );
-    const status = await collectStatus(db, T);
-    expect(status.dueNow).toEqual(
-      expect.arrayContaining([
-        { tier: "normal", platform: "greenhouse", count: 3 },
-        { tier: "hot", platform: "greenhouse", count: 1 },
-      ]),
-    );
-    expect(status.inFlight).toEqual([
-      expect.objectContaining({ runId: "run-status-0001", ageSeconds: 0 }),
-    ]);
-    expect(status.last24h).toEqual({ running: 1 });
   });
 });

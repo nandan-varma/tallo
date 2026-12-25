@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   applyJobs,
   diff,
-  diffOrFinish,
   drainBlobGc,
   finalize,
+  heartbeatRun,
   jdKey,
   listSources,
   memoryBlobs,
@@ -16,6 +16,7 @@ import {
   reviveSources,
   schema,
   startRun,
+  syncRun,
 } from "../src/index.ts";
 import { getJob, inspectJobs, testDb } from "../src/testing.ts";
 
@@ -158,14 +159,20 @@ describe("ingest", () => {
   });
 });
 
-describe("diffOrFinish", () => {
+describe("syncRun", () => {
   const { seenIds: _s, ...finish } = fin([]);
   const row = async (id: string) =>
     (await db.select().from(schema.runs).where(eq(schema.runs.id, id)))[0]!;
+  const sync = (
+    run: string,
+    postings: { id: string; hash: string }[],
+    body: typeof finish,
+    now?: number,
+  ) => syncRun(db, run, { postings, finish: body }, now);
 
   it("returns the diff alone while postings changed: the run stays open", async () => {
     const run = await start();
-    const result = await diffOrFinish(db, run, [{ id: "1", hash: "a".repeat(64) }], finish);
+    const result = await sync(run, [{ id: "1", hash: "a".repeat(64) }], finish);
     expect(result).toEqual({ changed: ["1"] });
     expect((await row(run)).status).toBe("running");
   });
@@ -176,11 +183,11 @@ describe("diffOrFinish", () => {
     await finalize(db, first, fin(["1"]));
     const run = await start(T + 2000);
     const posting = [{ id: "1", hash: "a".repeat(64) }];
-    const result = await diffOrFinish(db, run, posting, finish, T + 2000);
+    const result = await sync(run, posting, finish, T + 2000);
     expect(result.changed).toEqual([]);
     expect(result.finalized).toMatchObject({ status: "complete", closed: 0 });
     expect((await row(run)).status).toBe("complete");
-    expect(await diffOrFinish(db, run, posting, finish, T + 2000)).toEqual({
+    expect(await sync(run, posting, finish, T + 2000)).toEqual({
       ...result,
       finalized: { ...result.finalized!, applied: false },
     });
@@ -192,8 +199,7 @@ describe("diffOrFinish", () => {
     await finalize(db, first, fin(["1", "2"]));
     for (const now of [T + 2000, T + 3000, T + 4000]) {
       const run = await start(now);
-      const result = await diffOrFinish(
-        db,
+      const result = await sync(
         run,
         [{ id: "1", hash: "a".repeat(64) }],
         { ...finish, listingComplete: false },
@@ -209,8 +215,8 @@ describe("diffOrFinish", () => {
     await ingest(first, [mapped("1"), mapped("2")], "a".repeat(64));
     await finalize(db, first, fin(["1", "2"]));
     const posting = [{ id: "1", hash: "a".repeat(64) }];
-    const a = await diffOrFinish(db, await start(T + 2000), posting, finish, T + 2000);
-    const b = await diffOrFinish(db, await start(T + 3000), posting, finish, T + 3000);
+    const a = await sync(await start(T + 2000), posting, finish, T + 2000);
+    const b = await sync(await start(T + 3000), posting, finish, T + 3000);
     expect([a.finalized?.closed, b.finalized?.closed]).toEqual([0, 1]);
   });
 });
@@ -516,6 +522,35 @@ describe("stuck runs", () => {
       [null, 0],
       [null, 0],
     ]);
+  });
+
+  it("a beating run keeps its lease and the board; a silent one is reaped after the lease", async () => {
+    const run = await start(T);
+    // Beats every 25 minutes keep a three-hour run alive and its board busy.
+    let last = T;
+    for (let at = T + 1500; at <= T + 3 * 3600; at += 1500) {
+      await heartbeatRun(db, run, at);
+      expect(await reapStaleRuns(db, at + 60)).toBe(0);
+      last = at;
+    }
+    await expect(
+      startRun(
+        db,
+        { runId: "rival", source, runnerId: "t", collectorVersion: "t", startedAt: last },
+        last,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    // Silent for the lease (30 minutes): reaped, and the board is free again.
+    expect(await reapStaleRuns(db, last + 1799)).toBe(0);
+    expect(await reapStaleRuns(db, last + 1801)).toBe(1);
+    await expect(heartbeatRun(db, run, last + 1900)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("a run is reaped after the absolute maximum even while it keeps beating", async () => {
+    const run = await start(T);
+    for (let at = T + 1500; at < T + 8 * 3600; at += 1500) await heartbeatRun(db, run, at);
+    expect(await reapStaleRuns(db, T + 8 * 3600 - 1)).toBe(0);
+    expect(await reapStaleRuns(db, T + 8 * 3600)).toBe(1);
   });
 
   it("a reaped run counts as a failed run: failure_count grows and the board backs off", async () => {

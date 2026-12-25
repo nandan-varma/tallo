@@ -1,9 +1,7 @@
 import { zValidator } from "@hono/zod-validator";
 import { GunzipLimitError, gunzip, sha256 } from "@tallo/catalog";
 import {
-  blobCheckSchema,
   createRunSchema,
-  diffOrFinishSchema,
   diffSchema,
   finalizeSchema,
   jdBatchSchema,
@@ -13,10 +11,11 @@ import {
 import {
   applyJobs,
   type BlobStore,
+  claimDue,
   type Db,
   diff,
-  diffOrFinish,
   finalize,
+  heartbeatRun,
   jdKey,
   listRuns,
   listSources,
@@ -36,6 +35,11 @@ const MAX_BLOB_BYTES = 25 * 1024 * 1024;
 const MAX_BATCH_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_BATCH_INFLATED_BYTES = MAX_BLOB_BYTES;
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
+/** The AWS canary's daily claim: a few due boards on the platforms whose listing carries every posting. */
+const claimSchema = z.object({
+  platforms: z.array(z.string().min(1).max(50)).min(1).max(10),
+  limit: z.number().int().min(1).max(50),
+});
 
 function fromBase64(text: string): Uint8Array {
   return Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0));
@@ -107,6 +111,12 @@ export function ingestRoutes({
 
   routes.get("/v1/sources", write, async (c) => c.json(await listSources(db)));
 
+  /** Lease due boards to the AWS canary; each claimed board is then collected through the run routes. */
+  routes.post("/v1/sources/claim", write, zValidator("json", claimSchema), async (c) => {
+    const { platforms, limit } = c.req.valid("json");
+    return c.json(await claimDue(db, Math.floor(Date.now() / 1000), limit, platforms));
+  });
+
   routes.get("/v1/runs", write, zValidator("query", runsSearchSchema), async (c) => {
     c.header("cache-control", "private, max-age=30");
     return c.json(await listRuns(db, c.req.valid("query")));
@@ -126,24 +136,10 @@ export function ingestRoutes({
     c.json({ changed: await diff(db, c.req.param("id"), c.req.valid("json").postings) }),
   );
 
-  /** `diff`, plus the finalize when nothing changed: one call for an unchanged board. */
-  routes.post(
-    "/v1/runs/:id/diff-or-finish",
-    write,
-    zValidator("json", diffOrFinishSchema),
-    async (c) => {
-      const { postings, finish } = c.req.valid("json");
-      return c.json(await diffOrFinish(db, c.req.param("id"), postings, finish));
-    },
-  );
-
-  routes.post("/v1/blobs/check", write, zValidator("json", blobCheckSchema), async (c) => {
-    const missing = (
-      await Promise.all(
-        c.req.valid("json").hashes.map(async (h) => ((await blobs.has(jdKey(h))) ? null : h)),
-      )
-    ).filter(Boolean);
-    return c.json({ missing });
+  /** Renew a running run's lease (one row write every few minutes of a long run). 409 once it is reaped. */
+  routes.post("/v1/runs/:id/heartbeat", write, async (c) => {
+    await heartbeatRun(db, c.req.param("id"));
+    return c.body(null, 204);
   });
 
   /** Description blobs are addressed by the sha256 of their text; the address is verified. */

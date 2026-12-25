@@ -7,7 +7,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
 const outRoot = resolve(repoRoot, "infra/aws/dist");
 
-const entries = ["dispatcher", "worker", "compactor"];
+const entries = ["canary"];
 
 await mkdir(outRoot, { recursive: true });
 for (const name of entries) {
@@ -20,6 +20,8 @@ for (const name of entries) {
     format: "esm",
     platform: "node",
     target: "node22",
+    // The Node.js Lambda runtime ships AWS SDK v3; bundling it would only grow the zip and the cold start.
+    external: ["@aws-sdk/*"],
     minify: false,
     sourcemap: false,
     legalComments: "none",

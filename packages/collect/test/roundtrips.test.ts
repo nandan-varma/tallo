@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { SourceConfig } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
-import { collectSource, type EngineOptions, type Ingest, memoryScratch } from "../src/index.ts";
+import { collectSource, type EngineOptions, type Ingest } from "../src/index.ts";
 
 const fx = (name: string) =>
   readFileSync(new URL(`../../platforms/test/fixtures/${name}.json`, import.meta.url), "utf8");
@@ -53,7 +53,7 @@ function server(opts: { conditional: boolean }) {
   const ingest: Ingest = {
     startRun: note("start", async () => ({ validator })),
     diff: note("diff", async (_id, postings) => diffNow(postings)),
-    missingBlobs: note("blobs", async (h) => h.filter((x) => !blobs.has(x))),
+    heartbeat: note("heartbeat", async () => {}),
     putJd: note("putJd", async (hash) => void blobs.add(hash)),
     applyJobs: note("jobs", async (_id, jobs, uploaded) => {
       uploadedCalls.push(uploaded);
@@ -65,17 +65,6 @@ function server(opts: { conditional: boolean }) {
       return { applied: ready.length, missingBlobs, invalid: [], bounded: [] };
     }),
     finalize: note("finalize", finalize),
-    diffOrFinish: note("diff+finalize", async (id, postings, finish) => {
-      const changed = diffNow(postings);
-      if (changed.length) return { changed };
-      return {
-        changed,
-        finalized: await finalize(id, {
-          ...finish,
-          seenIds: postings.map((p) => p.id),
-        }),
-      };
-    }),
     syncRun: note("sync", async (runId, input) => {
       if (input.postings) {
         const changed = diffNow(input.postings);
@@ -96,7 +85,6 @@ function server(opts: { conditional: boolean }) {
   };
   const options: EngineOptions = {
     ingest,
-    scratch: memoryScratch(),
     log,
     fetch: board(opts.conditional),
     detailConcurrency: 1,

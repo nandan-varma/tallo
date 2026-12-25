@@ -62,8 +62,6 @@ export const jobsBatchSchema = z.object({
   uploaded: z.array(hex64).max(200).optional(),
 });
 
-export const blobCheckSchema = z.object({ hashes: z.array(hex64).max(1000) });
-
 /** Most descriptions in one batch upload: one request instead of one each, under the zone's per-IP request limit. */
 export const JD_BATCH_MAX = 50;
 
@@ -126,14 +124,6 @@ export const finalizeSchema = z.object({
 export type Finalize = z.infer<typeof finalizeSchema>;
 /** What a caller may pass: the fields with a default can be left out. */
 export type FinalizeInput = z.input<typeof finalizeSchema>;
-
-/**
- * Diff and, when nothing changed, finalize, in one call. `finish` is the finalize body the run would send
- * if the diff comes back empty; the ids it would carry as `seenIds` are the diffed postings.
- */
-export const diffOrFinishSchema = diffSchema.extend({
-  finish: finalizeSchema.omit({ seenIds: true }),
-});
 
 /**
  * Second call for a started run: diff its listing and, when nothing changed (or when there is no listing

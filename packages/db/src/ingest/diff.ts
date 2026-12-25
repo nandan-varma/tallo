@@ -4,7 +4,7 @@ import type { Db } from "../db.ts";
 import { batch, CHUNK, chunks, jsonIds, nowSeconds } from "../db.ts";
 import { IngestError } from "../ingest-error.ts";
 import { jobs, runs } from "../schema.ts";
-import { finalize, finishCore, finishedResult, readRunForFinish } from "./finish.ts";
+import { finishCore, finishedResult, readRunForFinish } from "./finish.ts";
 
 /**
  * Which listed postings are new or changed. Pure read: nothing is written. The hash lookup is scoped to the
@@ -39,28 +39,6 @@ export async function diff(
     for (const row of rows ?? [])
       if (row.postingId !== null && row.hash !== null) known.set(row.postingId, row.hash);
   return postings.filter((p) => known.get(p.id) !== p.hash).map((p) => p.id);
-}
-
-/**
- * `diff` and, when no posting changed, `finalize` in the same call (one round trip for an unchanged
- * board). The finalize is the ordinary one, idempotent on runId; a changed board only gets its diff.
- */
-export async function diffOrFinish(
-  db: Db,
-  runId: string,
-  postings: { id: string; hash: string }[],
-  finish: Omit<FinalizeInput, "seenIds">,
-  now = nowSeconds(),
-): Promise<{ changed: string[]; finalized?: FinalizeResult }> {
-  const changed = await diff(db, runId, postings);
-  if (changed.length > 0) return { changed };
-  const finalized = await finalize(
-    db,
-    runId,
-    { ...finish, seenIds: postings.map((p) => p.id) },
-    now,
-  );
-  return { changed, finalized };
 }
 
 /** Diff against a source's stored rows for the second-call sync path. */

@@ -260,7 +260,7 @@ describe("source retirement", () => {
     const [marked] = await db.select().from(schema.sources).where(eq(schema.sources.id, OLD));
     expect(marked?.status).toBe("retiring");
     // The retiring source cannot be handed to the cloud scheduler while pages remain.
-    const claimed = (await claimDue(db, NOW + 365 * 86400, 10)).map((s) => s.id);
+    const claimed = (await claimDue(db, NOW + 365 * 86400, 10, ["greenhouse"])).map((s) => s.id);
     expect(claimed).not.toContain(OLD);
     // Run history stays until the final page.
     expect(await db.select().from(schema.runs).where(eq(schema.runs.sourceId, OLD))).toHaveLength(

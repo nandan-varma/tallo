@@ -62,7 +62,6 @@ const pageBodies = {
   purge: { dryRun: true, limit: 1 },
   "blob-gc": { dryRun: true, limit: 10 },
   "jd-orphans": { dryRun: true, limit: 100 },
-  scratch: { dryRun: true, limit: 100 },
 };
 
 describe("admin maintenance routes", () => {
@@ -161,65 +160,22 @@ describe("admin maintenance routes", () => {
     expect(await blobs.has(jdKey(orphan))).toBe(true);
   });
 
-  it("scratch dryRun reports without deleting; real run deletes eligible work objects", async () => {
-    const { db, blobs, call, now, setClock } = setup();
-    await db.insert(schema.runs).values([
-      {
-        id: "run-done",
-        sourceId: "greenhouse:acme",
-        runnerId: "mac",
-        collectorVersion: "t",
-        startedAt: now - 3 * DAY,
-        status: "complete",
-      },
-      {
-        id: "run-live",
-        sourceId: "greenhouse:acme",
-        runnerId: "mac",
-        collectorVersion: "t",
-        startedAt: now - 100,
-        status: "running",
-      },
-    ]);
-    setClock(now - 2 * DAY);
-    await blobs.put("work/run-done/plan.json", new Uint8Array(3));
-    await blobs.put("work/run-live/plan.json", new Uint8Array(4));
-    setClock(now);
-
-    const dry = (await (
-      await call("/v1/admin/maintenance/scratch", INGEST, { dryRun: true, limit: 100 })
-    ).json()) as { counts: Record<string, number>; bytes: number; nextCursor: string | null };
-    expect(dry.counts).toMatchObject({ seen: 2, eligible: 1, deleted: 0 });
-    expect(dry.bytes).toBe(3);
-    expect(dry.nextCursor).toBeNull();
-    expect(await blobs.has("work/run-done/plan.json")).toBe(true);
-
-    const real = (await (
-      await call("/v1/admin/maintenance/scratch", INGEST, { dryRun: false, limit: 100 })
-    ).json()) as { counts: Record<string, number> };
-    expect(real.counts).toMatchObject({ eligible: 1, deleted: 1 });
-    expect(await blobs.has("work/run-done/plan.json")).toBe(false);
-    expect(await blobs.has("work/run-live/plan.json")).toBe(true);
-    expect(await db.select().from(schema.scratchState)).toHaveLength(0);
-  });
-
-  it("status shows backlogs, scratch, regroup age and the persisted housekeeping summary", async () => {
+  it("status shows backlogs, regroup age and the persisted housekeeping summary", async () => {
     const { db, call, now } = setup();
     await job(db, "old", { closedAt: now - 60 * DAY });
     await db.insert(schema.blobGc).values({ hash: hash("8"), queuedAt: now - 2 * HOUR });
     await db.insert(schema.regroupState).values({ id: 1, checkedAt: now - 7 * DAY });
     await db.insert(schema.regroupProgress).values({ id: 1, cursor: "i1:cursor" });
-    await db.insert(schema.scratchState).values({ id: 1, cursor: "work-run/" });
     await saveHousekeepingRun(db, {
       startedAt: now - 30,
       finishedAt: now - 20,
       ms: 10_000,
       steps: [
         {
-          step: "scratchGc",
+          step: "blobGc",
           ok: true,
           error: null,
-          counts: { seen: 12, deleted: 3 },
+          counts: { selected: 12, deleted: 3 },
           startedAt: now - 21,
           ms: 5,
         },
@@ -229,15 +185,13 @@ describe("admin maintenance routes", () => {
     const status = (await (await call("/v1/admin/maintenance/status", INGEST)).json()) as {
       blobGc: { backlog: number; ready: number };
       closedOver30d: number;
-      scratch: { cursor: string | null; seen: number; deleted: number };
       regroup: { ageSeconds: number; cursor: string | null };
       housekeeping: { steps: { step: string }[] };
     };
     expect(status.blobGc).toMatchObject({ backlog: 1, ready: 1 });
     expect(status.closedOver30d).toBe(1);
-    expect(status.scratch).toMatchObject({ cursor: "work-run/", seen: 12, deleted: 3 });
     expect(status.regroup.ageSeconds).toBeGreaterThanOrEqual(7 * DAY);
     expect(status.regroup.cursor).toBe("i1:cursor");
-    expect(status.housekeeping.steps[0]?.step).toBe("scratchGc");
+    expect(status.housekeeping.steps[0]?.step).toBe("blobGc");
   });
 });

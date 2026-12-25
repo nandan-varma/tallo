@@ -4,7 +4,6 @@ import {
   collectSource,
   type EngineOptions,
   type Log,
-  memoryScratch,
   type Outcome,
 } from "@tallo/collect";
 import type { SourceConfig } from "@tallo/contracts";
@@ -19,8 +18,10 @@ interface SyncOptions {
   log: Logger;
   /** Parallel detail fetches within one source. */
   detailConcurrency?: number;
-  /** One board run's wall-clock budget; defaults to the engine's `BOARD_BUDGET_MS` (90 min). */
-  boardBudgetMs?: number;
+  /** Wall-clock span after which the run yields; defaults to the engine's `MAX_RUN_MS` (6 h). */
+  maxRunMs?: number;
+  /** Source requests the run may make before it stops; unset: no cap. */
+  maxRequests?: number;
   /** One limiter for the whole process, so per-host limits hold across parallel sources. */
   limiter?: HostLimiter;
   maxPostings?: number;
@@ -35,7 +36,6 @@ interface SyncOptions {
 export async function syncSource(source: SourceConfig, options: SyncOptions): Promise<Outcome> {
   const engine: EngineOptions = {
     ingest: options.api,
-    scratch: memoryScratch(),
     log: options.log as Log,
     ...(options.limiter ? { limiter: options.limiter } : {}),
     ...(options.fetch ? { fetch: options.fetch } : {}),
@@ -43,7 +43,8 @@ export async function syncSource(source: SourceConfig, options: SyncOptions): Pr
     ...(options.cpu ? { cpu: options.cpu } : {}),
     ...(options.maxPostings ? { maxPostings: options.maxPostings } : {}),
     ...(options.detailConcurrency ? { detailConcurrency: options.detailConcurrency } : {}),
-    ...(options.boardBudgetMs !== undefined ? { boardBudgetMs: options.boardBudgetMs } : {}),
+    ...(options.maxRunMs !== undefined ? { maxRunMs: options.maxRunMs } : {}),
+    ...(options.maxRequests !== undefined ? { maxRequests: options.maxRequests } : {}),
   };
   return collectSource(
     source,

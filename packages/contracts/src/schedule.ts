@@ -37,8 +37,13 @@ export const SCHEDULE = {
    * completed, its first run) is within this window; after that it is an ordinary failed partial.
    */
   continueWindow: 7 * DAY,
-  /** Claim window for a board handed to a collector. A dead collector frees the board after this. */
+  /**
+   * Lease of a claim and of a running run. A run renews it with heartbeats; one not heard from for this long is
+   * reaped, so a dead collector frees the board within the lease.
+   */
   leaseSeconds: 30 * 60,
+  /** A running run is reaped after this long even if it keeps beating: collectors yield after six hours. */
+  runMaxSeconds: 8 * HOUR,
 } as const;
 
 /** How a finished run ended, as far as scheduling is concerned. */

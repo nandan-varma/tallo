@@ -1,5 +1,5 @@
 import { gzip, prepareJob, sha256 } from "@tallo/catalog";
-import { memoryBlobs, schema } from "@tallo/db";
+import { jdKey, memoryBlobs, schema } from "@tallo/db";
 import { testDb } from "@tallo/db/testing";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
@@ -28,7 +28,7 @@ function setup() {
       },
       ...(init.json ? { body: JSON.stringify(init.json) } : {}),
     });
-  return { call, db };
+  return { call, db, blobs };
 }
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -189,7 +189,16 @@ describe("api", () => {
     });
     const headers = { authorization: `Bearer ${awsToken}` };
     expect((await app.request("/v1/sources", { headers })).status).toBe(200);
-    expect((await app.request("/v1/admin/collect/status", { headers })).status).toBe(401);
+    expect(
+      (
+        await app.request("/v1/sources/claim", {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({ platforms: ["greenhouse"], limit: 5 }),
+        })
+      ).status,
+    ).toBe(200);
+    expect((await app.request("/v1/admin/maintenance/status", { headers })).status).toBe(401);
     expect((await app.request("/v1/admin/dedupe", { method: "POST", headers })).status).toBe(401);
   });
 
@@ -245,33 +254,53 @@ describe("api", () => {
     ).toBe(404);
   });
 
-  it("diff-or-finish: finalizes in the same call when nothing changed, and needs the token", async () => {
-    const { call } = setup();
+  it("heartbeat renews a running run, answers 409 once it is finished, and needs the token", async () => {
+    const { call, db } = setup();
     const runId = "run-00000009";
     await call("/v1/runs", INGEST, {
       method: "POST",
       json: { runId, source, runnerId: "mac", collectorVersion: "t", startedAt: now() },
     });
+    const beat = (token: string | null) =>
+      call(`/v1/runs/${runId}/heartbeat`, token, { method: "POST" });
+    expect((await beat(null)).status).toBe(401);
+    expect((await beat(INGEST)).status).toBe(204);
+    const [run] = await db.select().from(schema.runs).where(eq(schema.runs.id, runId));
+    expect(run?.heartbeatAt).toBeGreaterThan(0);
     const finish = {
-      listingComplete: true,
-      detailsComplete: true,
-      emptyIsAuthoritative: true,
+      listingComplete: false,
+      detailsComplete: false,
+      emptyIsAuthoritative: false,
       requests: 1,
       finishedAt: now(),
       issues: [],
     };
-    const route = `/v1/runs/${runId}/diff-or-finish`;
-    expect(
-      (await call(route, null, { method: "POST", json: { postings: [], finish } })).status,
-    ).toBe(401);
-    const body = await (
-      await call(route, INGEST, { method: "POST", json: { postings: [], finish } })
-    ).json();
-    expect(body).toMatchObject({ changed: [], finalized: { status: "complete" } });
+    await call(`/v1/runs/${runId}/sync`, INGEST, { method: "POST", json: { finish } });
+    expect((await beat(INGEST)).status).toBe(409);
+  });
+
+  it("claim leases due boards on the named platforms only, and validates its body", async () => {
+    const { call } = setup();
+    await call("/v1/admin/sources", INGEST, {
+      method: "POST",
+      json: {
+        sources: [source, { id: "lever:x", platform: "lever", key: "x", company: "X", params: {} }],
+        hot: [],
+      },
+    });
+    const claim = (json: unknown) => call("/v1/sources/claim", INGEST, { method: "POST", json });
+    expect((await claim({ platforms: [], limit: 5 })).status).toBe(400);
+    expect((await claim({ platforms: ["lever"], limit: 500 })).status).toBe(400);
+    const first = (await (await claim({ platforms: ["greenhouse"], limit: 5 })).json()) as {
+      id: string;
+    }[];
+    expect(first.map((s) => s.id)).toEqual([source.id]);
+    // Leased: a second claim does not get it again.
+    expect(await (await claim({ platforms: ["greenhouse"], limit: 5 })).json()).toEqual([]);
   });
 
   it("runs a full ingest round trip and serves the job with its description", async () => {
-    const { call } = setup();
+    const { call, blobs } = setup();
     const runId = "run-00000001";
     expect(
       (
@@ -323,14 +352,8 @@ describe("api", () => {
       (await call(`/v1/blobs/jd/${job.facts.jdHash}`, INGEST, { method: "PUT", body: job.jd }))
         .status,
     ).toBe(204);
-    expect(
-      await (
-        await call("/v1/blobs/check", INGEST, {
-          method: "POST",
-          json: { hashes: [job.facts.jdHash, "c".repeat(64)] },
-        })
-      ).json(),
-    ).toEqual({ missing: ["c".repeat(64)] });
+    expect(await blobs.has(jdKey(job.facts.jdHash))).toBe(true);
+    expect(await blobs.has(jdKey("c".repeat(64)))).toBe(false);
 
     expect(
       await (
@@ -570,7 +593,7 @@ describe("ingest body limits", () => {
   const MB = 1024 * 1024;
 
   it("stores a batch of descriptions only when every address checks out", async () => {
-    const { call } = setup();
+    const { call, blobs: store } = setup();
     const texts = ["first description", "second description"].map((t) =>
       new TextEncoder().encode(t),
     );
@@ -580,13 +603,10 @@ describe("ingest body limits", () => {
         gz: Buffer.from(await gzip(t)).toString("base64"),
       })),
     );
-    const check = async () =>
-      (
-        await call("/v1/blobs/check", INGEST, {
-          method: "POST",
-          json: { hashes: blobs.map((b) => b.hash) },
-        })
-      ).json();
+    const missing = async () => {
+      const held = await Promise.all(blobs.map((b) => store.has(jdKey(b.hash))));
+      return blobs.filter((_, i) => !held[i]).map((b) => b.hash);
+    };
     const post = (json: unknown, token: string | null = INGEST) =>
       call("/v1/blobs/jd", token, { method: "POST", json });
 
@@ -598,13 +618,13 @@ describe("ingest body limits", () => {
       stored: 1,
       rejected: [{ hash: "b".repeat(64), error: "Hash mismatch" }],
     });
-    expect(await check()).toEqual({ missing: [blobs[1]!.hash] });
+    expect(await missing()).toEqual([blobs[1]!.hash]);
     expect(await (await post({ blobs })).json()).toEqual({ stored: 2, rejected: [] });
-    expect(await check()).toEqual({ missing: [] });
+    expect(await missing()).toEqual([]);
   });
 
   it("refuses a batch that inflates past its budget, and stores none of it", async () => {
-    const { call } = setup();
+    const { call, blobs } = setup();
     // Each is small gzipped and 13 MB inflated: one alone is within a blob's cap, two together are not.
     const zeros = new Uint8Array(13 * MB);
     const one = {
@@ -613,11 +633,7 @@ describe("ingest body limits", () => {
     };
     const res = await call("/v1/blobs/jd", INGEST, { method: "POST", json: { blobs: [one, one] } });
     expect(res.status).toBe(413);
-    const missing = await call("/v1/blobs/check", INGEST, {
-      method: "POST",
-      json: { hashes: [one.hash] },
-    });
-    expect(await missing.json()).toEqual({ missing: [one.hash] });
+    expect(await blobs.has(jdKey(one.hash))).toBe(false);
     // A blob whose address does not match still spent its inflate: two such cannot pass the budget either.
     const wrong = { ...one, hash: "c".repeat(64) };
     const bombs = await call("/v1/blobs/jd", INGEST, {

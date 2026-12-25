@@ -328,19 +328,6 @@ maintenancePageOptions(
 
 maintenancePageOptions(
   maintenance
-    .command("scratch")
-    .description("List work/ scratch and delete objects older than 24 h whose run is not running"),
-).action(async (opts) => {
-  const api = maintenanceApi();
-  const dryRun = Boolean(opts.dryRun);
-  const limit = (opts.limit as number | undefined) ?? 1000;
-  await maintenancePages("scratch", opts.pages as number, (cursor) =>
-    api.maintenanceScratch({ dryRun, limit, cursor }),
-  );
-});
-
-maintenancePageOptions(
-  maintenance
     .command("orphans")
     .description("Sweep unreferenced jd/ descriptions (queued to blob GC)"),
 ).action(async (opts) => {

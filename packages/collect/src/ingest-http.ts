@@ -14,7 +14,7 @@ import type { Ingest } from "./engine.ts";
 
 /**
  * HTTP error from the Tallo ingest API. Keeps the status, response (for Retry-After) and parsed body
- * (`data`, e.g. `{ error }`) so the runner and the Worker can classify it like a fetch/ky error.
+ * (`data`, e.g. `{ error }`) so callers can classify it like a fetch/ky error.
  */
 export class IngestHttpError extends Error {
   readonly status: number;
@@ -121,7 +121,7 @@ function errorText(data: unknown): string {
   }
 }
 
-/** The Tallo ingest protocol over HTTP, shared by the Mac runner and the AWS Worker. */
+/** The Tallo ingest protocol over HTTP, shared by the Mac runner and the AWS canary. */
 export function createHttpIngest(options: HttpIngestOptions): Ingest {
   const base = options.baseUrl.replace(/\/$/, "");
   const retryDelay = options.retryDelay;
@@ -175,16 +175,6 @@ export function createHttpIngest(options: HttpIngestOptions): Ingest {
     diff: (runId: string, postings: { id: string; hash: string }[]) =>
       postJson<{ changed: string[] }>(`v1/runs/${runId}/diff`, { postings }).then((r) => r.changed),
 
-    diffOrFinish: (
-      runId: string,
-      postings: { id: string; hash: string }[],
-      finish: Omit<Finalize, "seenIds">,
-    ) =>
-      postJson<{ changed: string[]; finalized?: FinalizeResult }>(
-        `v1/runs/${runId}/diff-or-finish`,
-        { postings, finish },
-      ),
-
     syncRun: (
       runId: string,
       input: { finish: Omit<Finalize, "seenIds">; postings?: { id: string; hash: string }[] },
@@ -194,15 +184,8 @@ export function createHttpIngest(options: HttpIngestOptions): Ingest {
         ...(input.postings === undefined ? {} : { postings: input.postings }),
       }),
 
-    missingBlobs: async (hashes: string[]) => {
-      const missing: string[] = [];
-      for (let i = 0; i < hashes.length; i += 500) {
-        const result = await postJson<{ missing: string[] }>("v1/blobs/check", {
-          hashes: hashes.slice(i, i + 500),
-        });
-        missing.push(...result.missing);
-      }
-      return missing;
+    heartbeat: async (runId: string) => {
+      await client.post(`v1/runs/${runId}/heartbeat`);
     },
 
     putJd: jdBatcher(

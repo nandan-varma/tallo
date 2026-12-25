@@ -17,7 +17,6 @@ import {
   schema,
   startRun,
   sweepJdOrphans,
-  sweepScratch,
 } from "@tallo/db";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -65,7 +64,6 @@ beforeEach(async () => {
       "blob_gc",
       "runs",
       "sources",
-      "scratch_state",
       "housekeeping_runs",
       "regroup_state",
       "regroup_progress",
@@ -478,62 +476,6 @@ it("sweeps jd orphans through real D1 and the R2 wrapper", async () => {
   expect(jd.counts).toMatchObject({ seen: 2, referenced: 1, orphans: 1, queued: 1 });
   expect(await blobs.has(jdKey(orphanJd))).toBe(true);
   expect((await db.select().from(schema.blobGc)).map((row) => row.hash)).toEqual([orphanJd]);
-});
-
-it("sweeps scratch pages with a persisted cursor on real D1", async () => {
-  const { db, blobs } = metered();
-  const now = Math.floor(Date.now() / 1000);
-  await db.insert(schema.runs).values([
-    {
-      id: "run-a",
-      sourceId: "greenhouse:acme",
-      runnerId: "mac",
-      collectorVersion: "t",
-      startedAt: now - 3 * DAY,
-      status: "complete",
-    },
-    {
-      id: "run-b",
-      sourceId: "greenhouse:acme",
-      runnerId: "mac",
-      collectorVersion: "t",
-      startedAt: now - 3 * DAY,
-      status: "complete",
-    },
-    {
-      id: "run-live",
-      sourceId: "greenhouse:acme",
-      runnerId: "mac",
-      collectorVersion: "t",
-      startedAt: now - 100,
-      status: "running",
-    },
-  ]);
-  await blobs.put("work/run-a/plan.json", new Uint8Array(3));
-  await blobs.put("work/run-b/plan.json", new Uint8Array(4));
-  await blobs.put("work/run-live/plan.json", new Uint8Array(5));
-  const later = now + 2 * DAY;
-
-  const first = await sweepScratch(db, blobs, later, { pages: 1, pageSize: 1 });
-  expect(first).toMatchObject({ seen: 1, eligible: 1, deleted: 1, pages: 1 });
-  expect(first.nextCursor).not.toBeNull();
-  expect(await blobs.has("work/run-a/plan.json")).toBe(false);
-  expect(await db.select().from(schema.scratchState)).toEqual([
-    { id: 1, cursor: first.nextCursor },
-  ]);
-
-  const second = await sweepScratch(db, blobs, later, { pages: 1, pageSize: 1 });
-  expect(second).toMatchObject({ seen: 1, eligible: 1, deleted: 1 });
-  expect(second.nextCursor).not.toBeNull();
-  expect(await blobs.has("work/run-b/plan.json")).toBe(false);
-  expect(await db.select().from(schema.scratchState)).toEqual([
-    { id: 1, cursor: second.nextCursor },
-  ]);
-
-  const third = await sweepScratch(db, blobs, later, { pages: 1, pageSize: 1 });
-  expect(third).toMatchObject({ seen: 1, eligible: 0, deleted: 0, nextCursor: null });
-  expect(await blobs.has("work/run-live/plan.json")).toBe(true);
-  expect(await db.select().from(schema.scratchState)).toHaveLength(0);
 });
 
 it("applyJobs looks up blob_gc and valid references with json_each on real D1", async () => {

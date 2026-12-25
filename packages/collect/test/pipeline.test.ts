@@ -8,7 +8,6 @@ import {
   type EngineOptions,
   type Ingest,
   inThreadCpu,
-  memoryScratch,
 } from "../src/index.ts";
 
 const fx = (name: string) =>
@@ -48,18 +47,6 @@ function ingestFor(events: string[], over: Partial<Ingest> = {}) {
   const finalized: { listingComplete: boolean; seenIds: string[] }[] = [];
   const ingest: Ingest = {
     startRun: async () => ({ validator: null }),
-    async diffOrFinish(runId, postings, finish) {
-      const changed = await this.diff(runId, postings);
-      return changed.length
-        ? { changed }
-        : {
-            changed,
-            finalized: await this.finalize(runId, {
-              ...finish,
-              seenIds: postings.map((p) => p.id),
-            }),
-          };
-    },
     async syncRun(runId, input) {
       if (input.postings) {
         const changed = await this.diff(runId, input.postings);
@@ -78,7 +65,7 @@ function ingestFor(events: string[], over: Partial<Ingest> = {}) {
       };
     },
     diff: async (_r, postings) => postings.map((p) => p.id),
-    missingBlobs: async (hashes) => hashes,
+    heartbeat: async () => {},
     putJd: async () => undefined,
     applyJobs: async (_r, jobs: JobFacts[]) => {
       events.push("apply");
@@ -96,7 +83,6 @@ function ingestFor(events: string[], over: Partial<Ingest> = {}) {
 
 const engine = (ingest: Ingest, fetchFake: typeof fetch, cpu?: Cpu): EngineOptions => ({
   ingest,
-  scratch: memoryScratch(),
   log,
   fetch: fetchFake,
   limiter: createHostLimiter({ perHostConcurrency: 4 }),

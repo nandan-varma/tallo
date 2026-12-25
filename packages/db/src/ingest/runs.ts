@@ -1,7 +1,7 @@
 import { slug } from "@tallo/catalog";
 import type { CreateRun, StartedRun } from "@tallo/contracts";
-import { nextDueAt } from "@tallo/contracts";
-import { and, eq, lt, sql } from "drizzle-orm";
+import { nextDueAt, SCHEDULE } from "@tallo/contracts";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { Db } from "../db.ts";
 import { batch, chunks, jsonIds, nowSeconds } from "../db.ts";
@@ -9,7 +9,25 @@ import { IngestError } from "../ingest-error.ts";
 import { runs, sources } from "../schema.ts";
 import { runOutcome, same } from "./internal.ts";
 
-const RUN_LEASE_SECONDS = 2 * 60 * 60;
+/**
+ * A running run is live while its collector was heard from (start or heartbeat) within the lease and it started
+ * less than `runMaxSeconds` ago. The busy check, the start race and the reaper all use this one rule.
+ */
+const live = (now: number, leaseSeconds: number = SCHEDULE.leaseSeconds): SQL =>
+  sql`coalesce(${runs.heartbeatAt}, ${runs.startedAt}) > ${now - leaseSeconds} AND ${runs.startedAt} > ${now - SCHEDULE.runMaxSeconds}`;
+
+/**
+ * Renew a running run's lease. Throws 409 when the run is no longer running (reaped or finished): its collector
+ * has lost the board and its finalize will be a no-op.
+ */
+export async function heartbeatRun(db: Db, runId: string, now = nowSeconds()): Promise<void> {
+  const rows = await db
+    .update(runs)
+    .set({ heartbeatAt: now })
+    .where(and(eq(runs.id, runId), sql`${runs.status} = 'running'`))
+    .returning({ id: runs.id });
+  if (rows.length === 0) throw new IngestError(409, `Run ${runId} is not running`);
+}
 
 /**
  * Admin: put boards back in the schedule after a wrong verdict (a board marked dead that answers now,
@@ -58,7 +76,6 @@ function configOf(source: CreateRun["source"]) {
 /** One point read: idempotent replay, retiring source, live holder, and the source state finalize needs. */
 async function probeStart(db: Db, input: CreateRun, now: number): Promise<StartProbe | undefined> {
   const { source } = input;
-  const leaseCutoff = now - RUN_LEASE_SECONDS;
   return (
     await db
       .select({
@@ -77,7 +94,7 @@ async function probeStart(db: Db, input: CreateRun, now: number): Promise<StartP
         existingId: sql<string | null>`(SELECT id FROM ${runs} WHERE id = ${input.runId} LIMIT 1)`,
         busyId: sql<
           string | null
-        >`(SELECT id FROM ${runs} WHERE source_id = ${source.id} AND status = 'running' AND started_at > ${leaseCutoff} LIMIT 1)`,
+        >`(SELECT id FROM ${runs} WHERE source_id = ${source.id} AND status = 'running' AND ${live(now)} LIMIT 1)`,
       })
       .from(sources)
       .where(eq(sources.id, source.id))
@@ -123,13 +140,7 @@ async function createRunningRun(
     await db
       .select({ id: runs.id })
       .from(runs)
-      .where(
-        and(
-          eq(runs.sourceId, source.id),
-          eq(runs.status, "running"),
-          sql`${runs.startedAt} > ${now - RUN_LEASE_SECONDS}`,
-        ),
-      )
+      .where(and(eq(runs.sourceId, source.id), eq(runs.status, "running"), live(now)))
       .orderBy(sql`rowid`)
       .limit(1)
   )[0];
@@ -170,17 +181,14 @@ export async function startRun(db: Db, input: CreateRun, now = nowSeconds()): Pr
 }
 
 /**
- * Runs still `running` past the lease. A literal status, not a bound one, so SQLite can use `runs_running_idx`.
- * `sources` limits it to those boards, and `leaseSeconds` replaces the lease: the operator's way to release a board
- * whose collector process was stopped, instead of waiting out the lease.
+ * Runs still `running` that are no longer live. A literal status, not a bound one, so SQLite can use
+ * `runs_running_idx`. `sources` limits it to those boards, and `leaseSeconds` replaces the lease: `0` is the
+ * operator's way to release a board whose collector process was stopped, instead of waiting out the lease.
  */
 export function staleRunsQuery(
   db: Db,
   now: number,
-  {
-    sources: boards,
-    leaseSeconds = RUN_LEASE_SECONDS,
-  }: { sources?: string[]; leaseSeconds?: number } = {},
+  { sources: boards, leaseSeconds }: { sources?: string[]; leaseSeconds?: number } = {},
 ) {
   return db
     .select({ id: runs.id, sourceId: runs.sourceId, startedAt: runs.startedAt })
@@ -188,7 +196,7 @@ export function staleRunsQuery(
     .where(
       and(
         sql`${runs.status} = 'running'`,
-        lt(runs.startedAt, now - leaseSeconds),
+        sql`NOT (${live(now, leaseSeconds)})`,
         boards ? sql`${runs.sourceId} IN ${jsonIds(boards)}` : undefined,
       ),
     )

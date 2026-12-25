@@ -25,7 +25,6 @@ export interface BlobStore {
 }
 
 export const jdKey = (hash: string): string => `jd/${hash}`;
-export const SCRATCH_PREFIX = "work/";
 
 /**
  * Memory stand-in. `clock` (seconds) stamps uploads so tests can age objects; x-default is the wall clock.

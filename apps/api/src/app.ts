@@ -4,7 +4,6 @@ import { Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { HTTPException } from "hono/http-exception";
 import { adminRoutes } from "./admin.ts";
-import type { CollectEnv } from "./collect.ts";
 import { ingestRoutes } from "./ingest.ts";
 import { publicRoutes } from "./public.ts";
 
@@ -29,22 +28,13 @@ export interface Deps {
   awsIngestToken?: string;
   /** Host the public reads are refused on (see `publicRoutes`). Unset: allowed everywhere. */
   readsBlockedHost?: string;
-  /** Collection environment for the staged-collect admin routes. Absent: those routes answer 503. */
-  collect?: CollectEnv;
 }
 
 /**
  * The API. Public reads (`/v1/search`, `/v1/jobs/:id`, `/v1/jobs/:id/description`) need no token. Everything else,
  * including the sources and runs reads, needs INGEST_TOKEN.
  */
-export function createApp({
-  db,
-  blobs,
-  ingestToken,
-  awsIngestToken,
-  readsBlockedHost,
-  collect,
-}: Deps) {
+export function createApp({ db, blobs, ingestToken, awsIngestToken, readsBlockedHost }: Deps) {
   const app = new Hono();
   const write = bearerAuth({ token: ingestToken });
   const ingest = awsIngestToken ? bearerAuth({ token: [ingestToken, awsIngestToken] }) : write;
@@ -66,7 +56,7 @@ export function createApp({
 
   app.route("/", publicRoutes({ db, blobs, blockedHost: readsBlockedHost }));
   app.route("/", ingestRoutes({ db, blobs, write: ingest, adminWrite: write }));
-  app.route("/", adminRoutes({ db, blobs, write, ...(collect ? { collect } : {}) }));
+  app.route("/", adminRoutes({ db, blobs, write }));
 
   return app;
 }

@@ -6,7 +6,6 @@ import {
   applyJobs,
   BlobGcError,
   claimDue,
-  claimSources,
   drainBlobGc,
   enqueueBlobGc,
   finalize,
@@ -15,14 +14,12 @@ import {
   memoryBlobs,
   purgeClosed,
   purgeClosedPage,
-  reapStaleRuns,
   registerSources,
   retireSources,
   reviveSources,
   schema,
   startRun,
   sweepJdOrphans,
-  sweepScratch,
 } from "../src/index.ts";
 import { inspectJobs, queryPlan, testDb } from "../src/testing.ts";
 
@@ -62,17 +59,6 @@ async function job(over: Partial<typeof schema.jobs.$inferInsert> = {}): Promise
     })
     .returning({ id: schema.jobs.id });
   return inserted!.id;
-}
-
-async function run(id: string, status: "running" | "complete" | "partial" = "complete") {
-  await db.insert(schema.runs).values({
-    id,
-    sourceId: "greenhouse:acme",
-    runnerId: "mac",
-    collectorVersion: "t",
-    startedAt: NOW - 100,
-    status,
-  });
 }
 
 describe("maintenance query plans", () => {
@@ -422,10 +408,9 @@ describe("retiring source state", () => {
   const sourceRow = async () =>
     (await db.select().from(schema.sources).where(eq(schema.sources.id, source.id)))[0];
 
-  it("claimDue and claimSources skip retiring boards", async () => {
+  it("claimDue skips retiring boards", async () => {
     await seedRetiring({ nextDueAt: 0 });
-    expect(await claimDue(db, NOW, 10)).toEqual([]);
-    expect(await claimSources(db, [source.id], NOW)).toEqual([]);
+    expect(await claimDue(db, NOW, 10, ["greenhouse"])).toEqual([]);
   });
 
   it("hides a retiring source's remaining jobs from search immediately", async () => {
@@ -578,76 +563,6 @@ describe("source retirement queues orphan descriptions", () => {
     expect(result.orphanJdHashes).toEqual([hash("a")]);
     const queued = await db.select().from(schema.blobGc);
     expect(queued).toEqual([{ hash: hash("a"), queuedAt: NOW }]);
-  });
-});
-
-describe("scratch GC", () => {
-  it("deletes old objects of non-running or missing runs, skipping fresh and running", async () => {
-    clock = NOW - 48 * HOUR;
-    await run("run-done", "complete");
-    await run("run-live", "running");
-    await blobs.put("work/run-done/plan.json", new Uint8Array(1));
-    await blobs.put("work/run-done/raw-0.ndjson.gz", new Uint8Array(2));
-    await blobs.put("work/run-missing/plan.json", new Uint8Array(3));
-    await blobs.put("work/run-live/plan.json", new Uint8Array(4));
-    clock = NOW;
-    await blobs.put("work/run-fresh/plan.json", new Uint8Array(5));
-
-    const result = await sweepScratch(db, blobs, NOW);
-    expect(result).toMatchObject({ seen: 5, eligible: 3, deleted: 3, nextCursor: null });
-    expect(blobs.keys().sort()).toEqual(["work/run-fresh/plan.json", "work/run-live/plan.json"]);
-    expect(await db.select().from(schema.scratchState)).toHaveLength(0);
-  });
-
-  it("keeps a cursor across bounded pages and clears it when the listing ends", async () => {
-    clock = NOW - 48 * HOUR;
-    for (const id of ["run-a", "run-b", "run-c"]) {
-      await run(id, "complete");
-      await blobs.put(`work/${id}/plan.json`, new Uint8Array(1));
-    }
-    let result = await sweepScratch(db, blobs, NOW, { pages: 1, pageSize: 1 });
-    expect(result.seen).toBe(1);
-    expect(result.nextCursor).not.toBeNull();
-    expect(await db.select().from(schema.scratchState)).toHaveLength(1);
-    for (let i = 0; i < 2 && result.nextCursor !== null; i++)
-      result = await sweepScratch(db, blobs, NOW, { pages: 1, pageSize: 1 });
-    expect(result.nextCursor).toBeNull();
-    expect(await db.select().from(schema.scratchState)).toHaveLength(0);
-    expect(blobs.keys()).toEqual([]);
-  });
-
-  it("reaping a stale run leaves its scratch for the scratch GC", async () => {
-    await db.insert(schema.sources).values({
-      id: "greenhouse:acme",
-      platform: "greenhouse",
-      key: "acme",
-      company: "Acme",
-      companySlug: "acme",
-      params: {},
-    });
-    await db.insert(schema.runs).values({
-      id: "run-stuck",
-      sourceId: "greenhouse:acme",
-      runnerId: "mac",
-      collectorVersion: "t",
-      startedAt: NOW - 3 * HOUR,
-      status: "running",
-    });
-    await blobs.put("work/run-stuck/plan.json", new Uint8Array(1));
-    expect(await reapStaleRuns(db, NOW)).toBe(1);
-    expect(await blobs.has("work/run-stuck/plan.json")).toBe(true);
-  });
-
-  it("dryRun deletes nothing and leaves the stored cursor alone", async () => {
-    clock = NOW - 48 * HOUR;
-    await run("run-a", "complete");
-    await run("run-b", "complete");
-    await blobs.put("work/run-a/plan.json", new Uint8Array(1));
-    await blobs.put("work/run-b/plan.json", new Uint8Array(1));
-    const result = await sweepScratch(db, blobs, NOW, { dryRun: true, pages: 1, pageSize: 1 });
-    expect(result).toMatchObject({ dryRun: true, eligible: 1, deleted: 0 });
-    expect(blobs.keys()).toHaveLength(2);
-    expect(await db.select().from(schema.scratchState)).toHaveLength(0);
   });
 });
 

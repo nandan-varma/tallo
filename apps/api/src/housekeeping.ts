@@ -19,12 +19,10 @@ export const PURGE_JOBS_PER_RUN = 2000;
  * subrequests per invocation (wrangler.json sets no lower `limits.subrequests`; `apps/api/wrangler.json`
  * sets only `limits.cpu_ms`). Worst case for 3,000 hashes is 3,000 reads + 3,000 rare Puts + ~150
  * batch D1/R2 calls ≈ 6,200; purge (2 batches of ≤1,000 jobs) adds ~12 D1 calls, prune one batched
- * delete, regroup a few hundred, scratch 8 pages (~24 calls) and site stats ~100 → still >3,000
+ * delete, regroup a few hundred and site stats ~100 → still >3,000
  * headroom under 10,000.
  */
 export const BLOB_GC_PER_RUN = 3000;
-/** R2 list pages of `work/` inspected per hourly invocation (1 page = up to 1,000 keys). */
-export const SCRATCH_PAGES_PER_RUN = 8;
 /**
  * Regroup pages per hourly invocation (each page is up to 3000 keys, and costs roughly 20-80 subrequests). The
  * unfinished pass is recorded after each page, so the next hour resumes it.
@@ -41,14 +39,6 @@ interface HousekeepingBlobGc {
   bytes: number;
 }
 
-interface HousekeepingScratch {
-  seen: number;
-  eligible: number;
-  deleted: number;
-  bytes: number;
-  nextCursor: string | null;
-}
-
 /** The hourly housekeeping steps, each already bound to its database and blob store. */
 export interface Housekeeping {
   reapStaleRuns(): Promise<number>;
@@ -57,8 +47,6 @@ export interface Housekeeping {
   purgeClosed(limit: number): Promise<number>;
   blobGc(limit: number): Promise<HousekeepingBlobGc>;
   pruneRuns(): Promise<{ runs: number }>;
-  /** Lists up to `pages` R2 pages of `work/` scratch. */
-  scratchGc(pages: number): Promise<HousekeepingScratch>;
   /**
    * One regroup page. `after` is the cursor the previous page returned; undefined resumes the unfinished pass
    * recorded by an earlier invocation, or starts a new one. `next` is null when the pass is complete.
@@ -138,21 +126,6 @@ export async function housekeeping(
       async () => {
         const result = await ops.pruneRuns();
         return { counts: { runs: result.runs }, budget: false };
-      },
-    ],
-    [
-      "scratchGc",
-      async () => {
-        const result = await ops.scratchGc(SCRATCH_PAGES_PER_RUN);
-        return {
-          counts: {
-            seen: result.seen,
-            eligible: result.eligible,
-            deleted: result.deleted,
-            bytes: result.bytes,
-          },
-          budget: result.nextCursor !== null,
-        };
       },
     ],
     [
