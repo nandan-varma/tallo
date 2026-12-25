@@ -48,7 +48,7 @@ export interface Verification {
   issues: Issue[];
   warnings: string[];
   presence: Record<string, string>;
-  /** Source fields no part of `map` ever read (they remain in raw evidence). */
+  /** Source fields no part of `map` ever read (they are not stored anywhere). */
   unmapped: string[];
   sample: MappedJob | undefined;
 }

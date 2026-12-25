@@ -90,12 +90,11 @@ describe("refreshSiteStats", () => {
     expect(stats.collectedTotal).toBe(5);
     expect(stats.health).toEqual({
       failing: 0,
-      partial: 0,
       dead: 0,
       byPlatform: {
-        greenhouse: { boards: 1, listed1d: 1, listed7d: 1, failing: 0, partial: 0 },
-        lever: { boards: 2, listed1d: 0, listed7d: 0, failing: 0, partial: 0 },
-        ashby: { boards: 1, listed1d: 0, listed7d: 0, failing: 0, partial: 0 },
+        greenhouse: { boards: 1, listed1d: 1, listed7d: 1, failing: 0 },
+        lever: { boards: 2, listed1d: 0, listed7d: 0, failing: 0 },
+        ashby: { boards: 1, listed1d: 0, listed7d: 0, failing: 0 },
       },
     });
     expect(stats.freshness).toMatchObject({
@@ -159,10 +158,9 @@ describe("refreshSiteStats", () => {
     const stats = await refreshSiteStats(db, NOW);
     expect(stats.health).toEqual({
       failing: 1,
-      partial: 0,
       dead: 1,
       byPlatform: {
-        greenhouse: { boards: 1, listed1d: 1, listed7d: 1, failing: 1, partial: 0 },
+        greenhouse: { boards: 1, listed1d: 1, listed7d: 1, failing: 1 },
       },
     });
     expect(stats.boards).toBe(1);
@@ -172,20 +170,21 @@ describe("refreshSiteStats", () => {
     expect(stats.topEmployers.map((e) => e.name)).toEqual(["Acme"]);
   });
 
-  it("counts active boards whose last status is partial", async () => {
+  it("counts active boards with failures, and dead boards apart", async () => {
     const db = testDb();
     await db.insert(schema.sources).values([
-      { ...source("a", "greenhouse", "Acme", 1), lastStatus: "partial" },
+      { ...source("a", "greenhouse", "Acme", 1), failureCount: 2, lastStatus: "partial" },
       { ...source("b", "greenhouse", "Beta", 1), lastStatus: "complete" },
       {
         ...source("c", "lever", "Dead", 1),
         status: "dead" as const,
+        failureCount: 3,
         lastStatus: "partial",
       },
     ]);
     const stats = await refreshSiteStats(db, NOW);
-    expect(stats.health).toMatchObject({ partial: 1, failing: 0, dead: 1 });
-    expect(stats.health.byPlatform.greenhouse?.partial).toBe(1);
+    expect(stats.health).toMatchObject({ failing: 1, dead: 1 });
+    expect(stats.health.byPlatform.greenhouse?.failing).toBe(1);
     expect(stats.health.byPlatform.lever).toBeUndefined();
   });
 

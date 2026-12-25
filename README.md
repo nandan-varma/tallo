@@ -1,7 +1,7 @@
 # Tallo
 
 A public, read-only job-search API and a small search page. Tallo collects postings from company ATS boards
-(about 11,000 boards on 32 platforms, from Workday and Greenhouse tenants to Walmart, Microsoft and IBM), keeps what each source states, and links every result straight to the employer's
+(about 11,500 boards on 35 platforms, from Workday and Greenhouse tenants to Walmart, Microsoft and IBM), keeps what each source states, and links every result straight to the employer's
 own application page. It stores nothing about people and judges nothing: relevance is the reader's call.
 - Site: https://tallo.nandan.fyi (search on the homepage, `/status` for the live numbers)
 - API: `GET /v1/search`, `/v1/jobs/:id`, `/v1/jobs/:id/description`, `/v1/companies`, `/v1/titles`, `/v1/openapi.json`
@@ -9,7 +9,7 @@ own application page. It stores nothing about people and judges nothing: relevan
 
 ## Use the API
 
-No account or key. Each search returns `results` (id, title, company, location, pay when stated, `applyUrl`) and a `cursor` for the next page.
+No account or key. Each search returns `results` (id, title, company, location, pay when stated, `applyUrl`) and `next`, the cursor for the next page (pass it back as `cursor`).
 
 ```sh
 curl -s "https://tallo.nandan.fyi/v1/search?title=backend+engineer&location=remote&limit=5"
@@ -21,7 +21,7 @@ Parameters and schemas: [llms.txt](https://tallo.nandan.fyi/llms.txt) and `/v1/o
 
 ```
 sources/*.json ──▶ Mac runner (tallo sweep / sync; by hand or the menu-bar app) ──┐
-                   AWS canary (supported; small daily sample; infra/aws) ────────┴──▶ ingest ──▶ D1 (facts) + R2 (descriptions, raw packs) ◀── API ◀── web
+                   AWS canary (supported; small daily sample; infra/aws) ────────┴──▶ ingest ──▶ D1 (facts) + R2 (descriptions) ◀── API ◀── web
 ```
 
 ## Develop

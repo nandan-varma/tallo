@@ -91,7 +91,7 @@ function PlatformHealth({ stats }: { stats: SiteStats }) {
       <div className="overflow-x-auto rounded-xl border bg-card">
         <table className="w-full min-w-[32rem] border-collapse text-sm">
           <caption className="sr-only">
-            Boards, open jobs, seven-day listing share, failing and partial boards by platform
+            Boards, open jobs, seven-day listing share and failing boards by platform
           </caption>
           <thead>
             <tr className="border-b text-xs text-muted-foreground">
@@ -109,9 +109,6 @@ function PlatformHealth({ stats }: { stats: SiteStats }) {
               </th>
               <th scope="col" className="px-4 py-2 text-right font-medium">
                 Failing
-              </th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">
-                Partial
               </th>
             </tr>
           </thead>
@@ -145,19 +142,6 @@ function PlatformHealth({ stats }: { stats: SiteStats }) {
                     {h ? (
                       h.failing > 0 ? (
                         num(h.failing)
-                      ) : (
-                        <span className="text-muted-foreground">0</span>
-                      )
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                  <td
-                    className={`px-4 py-2 text-right tabular-nums${h && h.partial > 0 ? " font-medium" : ""}`}
-                  >
-                    {h ? (
-                      h.partial > 0 ? (
-                        num(h.partial)
                       ) : (
                         <span className="text-muted-foreground">0</span>
                       )
@@ -220,7 +204,6 @@ function Unavailable() {
 function Body({ stats }: { stats: SiteStats }) {
   const f = stats.freshness;
   const recent = f.newestRunAt !== null && stats.asOf - f.newestRunAt < DAY;
-  const hasDay = f.listed1d !== undefined;
   return (
     <>
       <Section id="catalog" title="Catalog">
@@ -236,10 +219,8 @@ function Body({ stats }: { stats: SiteStats }) {
         title="Freshness"
         lead="Postings from a board that has not listed for 14 days are hidden from search."
       >
-        <div className={`grid gap-3${hasDay ? " sm:grid-cols-2" : ""}`}>
-          {f.listed1d !== undefined ? (
-            <Meter label="Listed in the last day" count={f.listed1d} total={stats.boards} />
-          ) : null}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Meter label="Listed in the last day" count={f.listed1d} total={stats.boards} />
           <Meter label="Listed in the last 7 days" count={f.listed7d} total={stats.boards} />
         </div>
         <p
@@ -279,7 +260,7 @@ function Body({ stats }: { stats: SiteStats }) {
       <Section
         id="platforms"
         title="Platforms"
-        lead={`Collection health by applicant tracking system. ${num(stats.health.failing)} boards have recent failures; ${num(stats.health.partial)} have partial runs; ${num(stats.health.dead)} retired.`}
+        lead={`Collection health by applicant tracking system. ${num(stats.health.failing)} boards did not finish their latest runs; ${num(stats.health.dead)} are gone from their applicant tracking system.`}
       >
         <PlatformHealth stats={stats} />
       </Section>

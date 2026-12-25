@@ -11,7 +11,7 @@ import { jobs, runs, siteSnapshot, sources as sources_ } from "./schema.ts";
 const TOP_EMPLOYERS = 15;
 const TOP_COUNTRIES = 12;
 const DAY = 86400;
-/** The catalog count is repeated once a day by default; the production schedule passes 7 days. */
+/** The catalog count is repeated once a day. */
 const CATALOG_EVERY = 24 * 3600;
 /** Job ids per catalog query: keeps each statement short and the number of statements small. */
 const PAGE = 10_000;
@@ -25,7 +25,6 @@ interface SourceRow {
   failures: number;
   listed: number | null;
   ran: number | null;
-  lastStatus: string | null;
 }
 
 type Live = Pick<SiteStats, "boards" | "platforms" | "freshness" | "health">;
@@ -38,7 +37,7 @@ type Catalog = Omit<
  * The /status numbers. `refreshSiteStats` (the API's scheduled cron) is the only thing that reads the catalog for them:
  * - each refresh (every 4 hours in production): `sources` (~9k rows) and the runs of the last 7 days (~19k rows):
  *   boards, freshness, health.
- * - about once a week in production (24h default for callers): every open job once, paged by id in 10,000-row pages
+ * - once a day: every open job once, paged by id in 10,000-row pages
  *   (about 100 light queries instead of a few heavy ones, so a busy D1 can serve ingest in between), grouped in SQL:
  *   open jobs, employers, platforms, countries, work mode, pay and posted-date shares. Exact counts, no sampling.
  * The result is one row; `readSiteStats` is a single-row read, which is all a page view ever costs the database.
@@ -93,7 +92,6 @@ const readSources = (db: Db): Promise<SourceRow[]> =>
       failures: sources_.failureCount,
       listed: sources_.lastListedAt,
       ran: sources_.lastRunAt,
-      lastStatus: sources_.lastStatus,
     })
     .from(sources_)
     .where(sql`${sources_.status} != 'retiring'`);
@@ -117,14 +115,13 @@ async function liveStats(db: Db, sources: SourceRow[], now: number): Promise<Liv
   for (const s of active) {
     let row = byPlatform[s.platform];
     if (!row) {
-      row = { boards: 0, listed1d: 0, listed7d: 0, failing: 0, partial: 0 };
+      row = { boards: 0, listed1d: 0, listed7d: 0, failing: 0 };
       byPlatform[s.platform] = row;
     }
     row.boards += 1;
     if (s.listed !== null && s.listed >= now - DAY) row.listed1d += 1;
     if (s.listed !== null && s.listed >= now - STALE_FLAG_DAYS * DAY) row.listed7d += 1;
     if (s.failures > 0) row.failing += 1;
-    if (s.lastStatus === "partial") row.partial += 1;
   }
   return {
     boards: active.length,
@@ -144,7 +141,6 @@ async function liveStats(db: Db, sources: SourceRow[], now: number): Promise<Liv
     },
     health: {
       failing: active.filter((s) => s.failures > 0).length,
-      partial: active.filter((s) => s.lastStatus === "partial").length,
       dead: sources.filter((s) => s.status === "dead").length,
       byPlatform,
     },

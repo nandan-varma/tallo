@@ -26,6 +26,29 @@ const hit = (overrides: Partial<JobHit> & { id: string }): JobHit => ({
 });
 
 describe("JobResults", () => {
+  it("says how many postings a country filter left out for stating no country", () => {
+    const { rerender } = render(
+      <JobResults
+        hits={[hit({ id: "1" })]}
+        start={1}
+        prevHref={null}
+        nextHref={null}
+        excludedNoCountry={1234}
+      />,
+    );
+    expect(
+      screen.getByText(/left out 1,234 matching postings whose source states no country/),
+    ).toBeTruthy();
+    rerender(
+      <JobResults hits={[]} start={1} prevHref={null} nextHref={null} excludedNoCountry={1} />,
+    );
+    expect(screen.getByText(/left out 1 matching posting whose/)).toBeTruthy();
+    rerender(
+      <JobResults hits={[]} start={1} prevHref={null} nextHref={null} excludedNoCountry={0} />,
+    );
+    expect(screen.queryByText(/left out/)).toBeNull();
+  });
+
   it("links each title to the employer's application and shows its facts", () => {
     render(<JobResults hits={[hit({ id: "1" })]} start={1} prevHref={null} nextHref={null} />);
 

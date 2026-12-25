@@ -50,17 +50,24 @@ snapshot (#385), leaving 35 platforms and 11,485 boards.
   listing finalizes `progressed` and continues at once; the server accepts `progressed` only within 7 days of the
   last complete run (`SCHEDULE.continueWindow`). A board past 20 minutes stops holding its lane's slot. Eightfold
   tenants list from the sitemap plus the newest search page (#392). Netflix paging is incomplete when ids/count are
-  unstable. `health.partial` is on `/status` and `/status.json`; every partial path sends
-  `listingComplete: false, seenIds: []`.
+  unstable. Every partial path sends `listingComplete: false, seenIds: []`. Structural truncations (Radancy's
+  sitemap cap, Phenom's and Oracle's offset caps) are non-retryable, so a pass does not retry them (#399).
+- **Duplicate groups (#398):** finalize regroups every row its run wrote since it started (a run can apply for
+  hours), the reaper regroups rows of runs that never finalize (10 boards a call), and the hourly incremental pass
+  judges board freshness at the current time, as finalize does.
+- **Search page:** page 2+ cursors are bound to the proxy's normalized query; a refused search answers 400 with the
+  API's reason, a rate-limited one 429, a failure 503, all `no-store` (#398). A country filter says how many
+  matches it left out for stating no country.
 - **Cost posture:** every metric stays inside included allowances. Workers Paid $5 + domain; D1 and R2 stay
   within included allowances; spend caps stay on (hitting one blocks usage until the next billing
   period); nothing idles at a cost (no Durable Objects, queues or polling, D28); the AWS sample stays inside the AWS free tier, expected $0/month
   (measured 2026-12-24; check `aws freetier get-free-tier-usage`, not Cost Explorer). No AI
   runs in the product. Cuts kept: no raw packs, closed-job backlog capped via `jobs_closed_idx`, status
-  snapshot every 4 h and weekly catalog recount, edge HTML cache, dropped unused `jobs_sort_at_idx`, logs
+  snapshot every 4 h and daily catalog recount (about 16M rows read a day), edge HTML cache, dropped unused `jobs_sort_at_idx`, logs
   only warnings/errors, edge-cached descriptions and longer public cache lifetimes, static `openapi.json`,
   bounded search (`SEARCH_RESULT_CAP` 300, `FTS_WINDOW` 10,000 candidates, `DATE_SORT_WINDOW` 50,000 for date
-  sorts, burst and wide-search budgets on both API and web search page). Decisions: D22, D23.
+  sorts, burst and wide-search budgets on both API and web search page), description reference checks as one
+  EXISTS probe per hash (#400; the ingest check had read about 21M rows a day). Decisions: D22, D23.
 
 ## Next
 
@@ -69,10 +76,10 @@ Work and decisions live in GitHub issues; this is only the map. Open issues afte
 - **#378** promote recurring `extras` to typed contract fields (needs version bumps on ~15 platforms, a full re-map
   of about 10M D1 row writes).
 - **#365** iCIMS: re-check after 2026-12-29 when the provider outage is expected to end.
-- **Hourly regroup lags:** the incremental pass hits its 4-page cap every hour (about 11k keys, 9.5 s, ~1,150
-  `dup_of` changes) and had not finished a pass in 187 hours (measured 2026-12-24, `regroup_state`). Finalize
-  regroups its own keys, so search stays right for boards that ran; find why the safety net still changes ~10% of
-  the keys it reads before raising its page cap.
+- **Hourly regroup lag:** the incremental pass had not finished in 187 hours (2026-12-24). #398 removed the two
+  causes found (finalize regrouped only the last 3 hours of a run's writes; the pass judged freshness from its
+  start time). Re-measure `regroup_state.checked_at` after a few days before changing its page cap.
+- **#396** Workday hosts refusing bursts (wd1/wd3/wd5): pace per host further; 35 boards fail on it.
 - **#389** Siemens: partitioned Avature collector (country/state partitions needed; deferred after v1).
 - **#269** apps/web to TypeScript 7 when Astro's checker supports it.
 - **#367** Mac app tests in CI when macOS 27 runners are available.
@@ -95,9 +102,10 @@ Work and decisions live in GitHub issues; this is only the map. Open issues afte
 - **Best Buy retired (#385):** `jobs.bestbuy.com` and `careers.bestbuy.com` redirect (302) to BrassRing, an
   unsupported ATS, and the ServiceNow sitemap answers 403. The `bestbuy` platform and its board are removed;
   Best Buy Canada may be added as a Workday board if a valid tenant is found.
-- **Oracle:** many tenants' `TotalJobsCount` is a few rows above what the finder lists in any order; the
-  collector confirms the set oldest first and then counts the listing complete (`docs/platforms.md`). Dollar General is split into 16 date/location/category sources under 10,000
-  (`docs/platforms.md`); a partition that reports over the cap returns incomplete.
+- **Oracle:** many tenants' `TotalJobsCount` is 1 to 5 rows above what the finder lists in any order. A short
+  board is read once more oldest first at 199 a page and counts as complete only when both passes list the same
+  set under one count, at most 1% short (#399; `docs/platforms.md`). Dollar General is split into 16
+  date/location/category sources under 10,000 (`docs/platforms.md`); a partition that reports over the cap returns incomplete.
 - **Rippling:** `ats.rippling.com` answers a Cloudflare challenge; the collector uses the public
   `api.rippling.com/platform/api/ats/v1` board JSON (robots.txt 404). The API states no work mode, so
   `workMode` is null and place labels stay location text. 231 boards are configured after screening; empty

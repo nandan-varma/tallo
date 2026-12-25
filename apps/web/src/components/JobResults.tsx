@@ -13,6 +13,7 @@ export function JobResults({
   firstHref = null,
   capped = false,
   expanded,
+  excludedNoCountry = null,
 }: {
   hits: JobHit[];
   /** The 1-based position of the first hit on this page. */
@@ -24,7 +25,17 @@ export function JobResults({
   /** The API stopped the list at its cap: say so, so the reader narrows instead of paging forever. */
   capped?: boolean;
   expanded?: SearchPage["expanded"];
+  /** With a country filter, on the last page: matching postings left out because their source stated no country. */
+  excludedNoCountry?: number | null;
 }) {
+  const excluded =
+    excludedNoCountry !== null && excludedNoCountry > 0 ? (
+      <p className="text-sm text-muted-foreground">
+        The country filter left out {excludedNoCountry.toLocaleString("en-US")} matching{" "}
+        {excludedNoCountry === 1 ? "posting" : "postings"} whose source states no country. Search
+        without a country, or with a location, to see them.
+      </p>
+    ) : null;
   if (hits.length === 0) {
     return (
       <div className="rounded-lg border p-6 text-sm">
@@ -32,6 +43,7 @@ export function JobResults({
         <p className="mt-2 text-sm text-muted-foreground">
           Try a broader title, another location, or fewer filters.
         </p>
+        {excluded}
         {firstHref && (
           <Button asChild variant="outline" className="mt-4">
             <a href={firstHref}>Back to the first page</a>
@@ -59,6 +71,7 @@ export function JobResults({
           {expanded.remote ? "Remote postings are included." : ""}
         </p>
       )}
+      {excluded}
       <ol className="grid gap-2">
         {hits.map((hit) => (
           <JobItem key={hit.id} hit={hit} />

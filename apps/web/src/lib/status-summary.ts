@@ -6,11 +6,10 @@ export interface StatusSummary {
   boards: number;
   health: {
     failing: number;
-    partial: number;
     dead: number;
   };
   freshness: {
-    listed1d: number | null;
+    listed1d: number;
     listed7d: number;
     newestRunAt: number | null;
   };
@@ -22,11 +21,10 @@ export function statusSummary(stats: SiteStats): StatusSummary {
     boards: stats.boards,
     health: {
       failing: stats.health.failing,
-      partial: stats.health.partial,
       dead: stats.health.dead,
     },
     freshness: {
-      listed1d: stats.freshness.listed1d ?? null,
+      listed1d: stats.freshness.listed1d,
       listed7d: stats.freshness.listed7d,
       newestRunAt: stats.freshness.newestRunAt,
     },
