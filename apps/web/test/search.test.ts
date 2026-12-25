@@ -11,7 +11,7 @@ vi.mock("cloudflare:workers", () => ({
 }));
 
 import { decodeCursor, encodeCursor, LLMS_EXAMPLES } from "@tallo/contracts";
-import { runSearch } from "@/lib/api";
+import { runSearch, SearchFailed } from "@/lib/api";
 import { handlePublic } from "@/lib/public";
 import {
   formatPay,
@@ -323,6 +323,19 @@ describe("runSearch", () => {
     await expect(runSearch({ queries: ["data engineer"] }, 0)).rejects.toThrow(
       "API 503 for /v1/search",
     );
+  });
+
+  it("carries the API's status and explanation when it refuses the search", async () => {
+    const refusal = {
+      error: { code: "invalid_parameter", message: "title: use letters or digits.", hint: "" },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(refusal, { status: 400 })),
+    );
+    const error = await runSearch({ queries: ["--"] }, 0).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SearchFailed);
+    expect(error).toMatchObject({ status: 400, message: "title: use letters or digits." });
   });
 });
 

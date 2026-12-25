@@ -482,6 +482,52 @@ describe("regrouping a long run's writes", () => {
     expect(await visibleIds()).toEqual([a]);
   });
 
+  it("a partial finalize regroups the run's writes too", async () => {
+    const { a, b } = await lateDuplicate("run-long-partial");
+    await finalize(
+      db,
+      "run-long-partial",
+      {
+        seenIds: [`p${b}`],
+        listingComplete: false,
+        detailsComplete: true,
+        emptyIsAuthoritative: false,
+        requests: 1,
+        finishedAt: NOW,
+        issues: [],
+        boardNotFound: false,
+      },
+      NOW,
+    );
+    expect(await dupOf(b)).toBe(a);
+  });
+
+  it("reaps several boards and regroups only the board whose run wrote rows", async () => {
+    const OTHER = "other";
+    await db.insert(schema.sources).values({
+      id: OTHER,
+      platform: "lever",
+      key: OTHER,
+      company: "Acme",
+      companySlug: "acme",
+      params: {},
+      lastListedAt: NOW,
+    });
+    // The other board's run wrote nothing; FRESH's run wrote b.
+    await startRun(
+      db,
+      {
+        ...LONG_RUN,
+        source: { ...LONG_RUN.source, id: OTHER, key: OTHER },
+        runId: "run-idle-reaped",
+      },
+      LONG_RUN.startedAt - 60,
+    );
+    const { a, b } = await lateDuplicate("run-busy-reaped");
+    expect(await reapStaleRuns(db, NOW)).toBe(2);
+    expect(await dupOf(b)).toBe(a);
+  });
+
   it("an incremental pass judges source freshness now, not when the pass started", async () => {
     const CROSSED = "crossed";
     // Fresh when the pass started two days ago, stale now.

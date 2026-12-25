@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import {
   encodeCursor,
+  publicErrorSchema,
   publicSearchPageSchema,
   type SearchPage,
   type SearchSpec,
@@ -69,6 +70,15 @@ export function searchPath(spec: SearchSpec, offset: number): string {
   return `${path}&cursor=${encodeURIComponent(encodeCursor(query, offset))}`;
 }
 
+/** A search the API answered with an error: `status` is its HTTP status, `message` its public explanation. */
+export class SearchFailed extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 /**
  * One page of results for a search, through the same public answer everyone gets (edge cache included). The page's
  * cursor is built from the same title, company, location, country, date window and sort values the API checks it
@@ -80,7 +90,13 @@ export async function runSearch(
   deps: PublicDeps = publicDeps(),
 ): Promise<SearchPage> {
   const response = await answer(searchPath(spec, offset), deps);
-  if (!response.ok) throw new Error(`API ${response.status} for /v1/search`);
+  if (!response.ok) {
+    const body = publicErrorSchema.safeParse(await response.json().catch(() => null));
+    throw new SearchFailed(
+      response.status,
+      body.success ? body.data.error.message : `API ${response.status} for /v1/search`,
+    );
+  }
   const page = publicSearchPageSchema.parse(await response.json());
   return {
     hits: page.results,
