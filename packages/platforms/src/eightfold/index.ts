@@ -164,7 +164,10 @@ export function eightfold(site: EightfoldSite): Platform {
 
     /**
      * The sitemap, then the newest search page. Each posting's listing is its search row when the page had it, with
-     * the sitemap's `url` and `lastmod`. Complete only when the search answered and the distinct ids equal its count.
+     * the sitemap's `url` and `lastmod`. Complete only when the search answered, the distinct ids equal its count, and
+     * the page overlaps the sitemap (or holds the whole board). The overlap proves the sitemap lags by less than a
+     * page, so every posting it misses is on the page; without it, a stale sitemap that still names k closed postings
+     * and misses k older-than-the-page new ones would match the count and age open postings toward closure.
      * A failed sitemap read throws (nothing is listed); a failed or malformed search page (the quota-bound request,
      * read last so its refusal cannot block the sitemap) still lists the sitemap, incomplete. Newest postings come
      * first, so a budget cut keeps them.
@@ -221,6 +224,13 @@ export function eightfold(site: EightfoldSite): Platform {
         ctx.record({
           code: "pagination",
           message: `${name} sitemap and newest search page list ${ids.length} distinct postings of ${total}`,
+        });
+        return { complete: false, emptyIsAuthoritative: false };
+      }
+      if (rows.size < total && ![...rows.keys()].some((postingId) => entries.has(postingId))) {
+        ctx.record({
+          code: "pagination",
+          message: `${name} sitemap names none of the newest search page's ${rows.size} postings: it may lag by more than a page`,
         });
         return { complete: false, emptyIsAuthoritative: false };
       }

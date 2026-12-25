@@ -251,25 +251,28 @@ it("renews every held run in one request per interval, only while one is held", 
   }
 });
 
-it("tells each run when its renewal failed or the server no longer has it running", async () => {
+it("tells each run when its renewal failed, and once when the server no longer holds it", async () => {
   vi.useFakeTimers();
   const lapses: string[] = [];
+  const sent: string[][] = [];
   try {
     let fail = false;
-    const hold = leaseKeeper(async () => {
+    const hold = leaseKeeper(async (ids) => {
+      sent.push(ids);
       if (fail) throw new Error("api down");
-      return ["b"];
+      return ids.filter((id) => id === "b");
     }, 1000);
     hold("a", (reason) => lapses.push(`a: ${reason}`));
     hold("b", (reason) => lapses.push(`b: ${reason}`));
     await vi.advanceTimersByTimeAsync(1000);
-    expect(lapses).toEqual(["b: the run is no longer running (reaped or finished)"]);
+    expect(lapses).toEqual([
+      "b: the server no longer holds the run (finished, reaped or its lease lapsed)",
+    ]);
     fail = true;
     await vi.advanceTimersByTimeAsync(1000);
-    expect(lapses.slice(1)).toEqual([
-      "a: heartbeat failed: Error: api down",
-      "b: heartbeat failed: Error: api down",
-    ]);
+    // The lost run is not renewed again; a failed beat is reported to every run still held.
+    expect(sent).toEqual([["a", "b"], ["a"]]);
+    expect(lapses.slice(1)).toEqual(["a: heartbeat failed: Error: api down"]);
   } finally {
     vi.useRealTimers();
   }

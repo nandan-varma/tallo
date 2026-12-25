@@ -85,7 +85,8 @@ out inline.
 - **Eightfold** (Microsoft, Starbucks, Qualcomm, Morgan Stanley, Ericsson): the search API's quota cannot page a
   board to its end in a run, so the listing is the tenant's sitemap (every open posting and its `lastmod`) plus the
   newest search page (the reported count and postings too new for the sitemap): two requests a board. Complete only
-  when the distinct ids equal the count exactly. `lastmod` is the fingerprint.
+  when the distinct ids equal the count exactly and the page shares a posting with the sitemap (proof the sitemap
+  lags by less than a page). `lastmod` is the fingerprint.
 - **Accepted limits (D27)**: iCIMS boards fail while its provider outage lasts (#365). Incomplete listings never
   close postings.
 

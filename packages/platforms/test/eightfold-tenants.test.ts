@@ -139,11 +139,11 @@ ${extra}</urlset>`;
       `${xml.match(/<url>[\s\S]*?<\/url>/)?.[0]}${offHost}</urlset>`,
     );
     const { ctx } = siteCtx(
-      () => answer(2, []),
+      () => answer(2, [{ id: 446721975767, name: "Job" }]),
       () => twice,
     );
     return drain(site.platform.list(src, ctx)).then(({ items, result }) => {
-      expect(items.map((item) => item.id)).toEqual(["446721974850", "446721975767"]);
+      expect(items.map((item) => item.id).sort()).toEqual(["446721974850", "446721975767"]);
       expect(result.complete).toBe(true);
     });
   });
@@ -157,6 +157,27 @@ ${extra}</urlset>`;
     expect(r.items).toHaveLength(3);
     expect(r.result.complete).toBe(false);
     expect(stale.issues[0]?.message).toMatch(/list 3 distinct postings of 2/);
+  });
+
+  it("is incomplete when the count matches but the page shares no posting with the sitemap", async () => {
+    // Postings 1-4 are open. The stale sitemap still names closed 9 and misses 3 and 4; the page has only 4.
+    const lagging = siteCtx(
+      () => answer(4, [searchRow(4)]),
+      () => sitemap([1, 2, 9]),
+    );
+    const r = await drain(site.platform.list(src, lagging.ctx));
+    expect(r.items.map((item) => item.id)).toEqual(["5004", "5001", "5002", "5009"]);
+    expect(r.result.complete).toBe(false);
+    expect(lagging.issues[0]?.message).toMatch(/names none of the newest search page's 1 postings/);
+  });
+
+  it("is complete without overlap when the page holds the whole board", async () => {
+    const small = siteCtx(
+      () => answer(2, [searchRow(2), searchRow(1)]),
+      () => sitemap([]),
+    );
+    const r = await drain(site.platform.list(src, small.ctx));
+    expect(r.result).toEqual({ complete: true, emptyIsAuthoritative: false });
   });
 
   it("lists the sitemap, incomplete, when the newest search page fails or is malformed", async () => {

@@ -186,8 +186,8 @@ async function openRun(db: Db, run: CreateRun, p: Probe | undefined, now: number
 }
 
 /**
- * Open a running run without a listing to diff, as \`syncRun\` does for a changed board. Collectors always start through
- * \`syncRun\`; this is the test fixture for a run in its details phase (exported from \`testing.ts\`). Idempotent on
+ * Open a running run without a listing to diff, as `syncRun` does for a changed board. Collectors always start through
+ * `syncRun`; this is the test fixture for a run in its details phase (exported from `testing.ts`). Idempotent on
  * runId; 409 while another live run holds the board or the board is retiring.
  */
 export async function startRun(db: Db, run: CreateRun, now = nowSeconds()): Promise<void> {

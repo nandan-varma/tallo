@@ -603,6 +603,19 @@ describe("stuck runs", () => {
     });
   });
 
+  it("a lapsed run is not renewed before the reaper reaches it, so a rival start keeps the board", async () => {
+    const run = await start(T);
+    // Silent past the lease, not yet reaped: another collector may start the board.
+    const rival = runOf(T + 1801);
+    await startRun(db, { ...rival, runId: "rival" }, T + 1801);
+    expect(await heartbeatRuns(db, [run], T + 1802)).toEqual([run]);
+    const rows = await db.select().from(schema.runs);
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.heartbeatAt]))).toEqual({
+      [run]: T,
+      rival: T + 1801,
+    });
+  });
+
   it("a run is reaped after the absolute maximum even while it keeps beating", async () => {
     const run = await start(T);
     for (let at = T + 1500; at < T + 8 * 3600; at += 1500) await heartbeatRuns(db, [run], at);

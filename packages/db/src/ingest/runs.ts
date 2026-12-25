@@ -7,8 +7,9 @@ import { runs, sources } from "../schema.ts";
 import { live, runOutcome } from "./internal.ts";
 
 /**
- * Renew the leases of every run one collector holds, in one statement. Answers the ids that are no longer
- * running (reaped or finished): their collector has lost those boards, and their finalize will be a no-op.
+ * Renew the leases of every run one collector holds, in one statement. Answers the ids it did not renew: finished,
+ * reaped, or lapsed and not yet reaped. A lapsed run is never renewed, because once it stopped being live another
+ * collector may have started the board; renewing it would put two live runs on one board.
  */
 export async function heartbeatRuns(
   db: Db,
@@ -18,7 +19,9 @@ export async function heartbeatRuns(
   const renewed = await db
     .update(runs)
     .set({ heartbeatAt: now })
-    .where(and(sql`${runs.id} IN ${jsonIds([...runIds])}`, sql`${runs.status} = 'running'`))
+    .where(
+      and(sql`${runs.id} IN ${jsonIds([...runIds])}`, sql`${runs.status} = 'running'`, live(now)),
+    )
     .returning({ id: runs.id });
   const held = new Set(renewed.map((r) => r.id));
   return runIds.filter((id) => !held.has(id));

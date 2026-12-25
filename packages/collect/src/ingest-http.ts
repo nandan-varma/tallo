@@ -58,7 +58,13 @@ export function leaseKeeper(
     const ids = [...held.keys()];
     send(ids).then(
       (lost) => {
-        for (const id of lost) held.get(id)?.("the run is no longer running (reaped or finished)");
+        // Said once: a lost run stays lost, so it is no longer renewed.
+        for (const id of lost) {
+          held.get(id)?.(
+            "the server no longer holds the run (finished, reaped or its lease lapsed)",
+          );
+          held.delete(id);
+        }
       },
       (error) => {
         for (const id of ids) held.get(id)?.(`heartbeat failed: ${String(error)}`);
