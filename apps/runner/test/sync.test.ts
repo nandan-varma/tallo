@@ -233,14 +233,20 @@ describe("verifySource pacing", () => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       times.push(Date.now());
       if (url.pathname.endsWith("/search")) {
-        const start = Number(url.searchParams.get("start"));
-        const n = start === 0 ? 10 : 1;
-        const positions = Array.from({ length: n }, (_, i) => ({
-          id: String(1000 + start + i),
+        const positions = Array.from({ length: 10 }, (_, i) => ({
+          id: String(1000 + i),
           name: "Job",
         }));
         return new Response(JSON.stringify({ status: 200, data: { count: 11, positions } }));
       }
+      if (url.pathname.endsWith("/sitemap.xml"))
+        return new Response(
+          `<urlset>${Array.from(
+            { length: 11 },
+            (_, i) =>
+              `<url><loc>https://apply.careers.microsoft.com/careers/job/${1000 + i}</loc></url>`,
+          ).join("")}</urlset>`,
+        );
       return new Response(detail);
     };
     const report = await verifySource(

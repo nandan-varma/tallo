@@ -817,10 +817,9 @@ describe("how the first request fails", () => {
         true,
       ),
     ]) {
+      // The sitemap answers; the newest search page fails with the error under test.
       const http = {
-        getText: async () => {
-          throw new Error("unexpected getText");
-        },
+        getText: async (url: string) => ({ status: 200, url, data: "<urlset></urlset>" }),
         getJson: async () => {
           throw error;
         },
