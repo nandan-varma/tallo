@@ -71,8 +71,12 @@ function leaves(facet: JsonObject, param = str(facet.facetParameter) ?? ""): Lea
  * The unapplied facet to split a capped slice by. A facet whose leaf counts sum exactly to `total`
  * partitions the slice, so every posting is reachable even for multi-valued facets whose leaves overlap
  * (summing above the total, and missing rows that carry no value). Among exact partitions prefer one
- * whose leaves all fit under the cap, then the fewest leaves. With no exact partition, fall back to the
- * facet covering the most jobs, split into the most pieces, as before.
+ * whose leaves all fit under the cap, then the fewest leaves. With no exact partition and a total above
+ * the cap (a real size, not the cap itself), prefer the facet
+ * whose counts cover `total` (a facet summing below it cannot cover every posting) with the smallest
+ * summed count, then the smallest largest leaf, so overlapping multi-valued facets do not multiply
+ * pages across the tree; otherwise fall back to the facet covering the most jobs, split into the most
+ * pieces.
  */
 function bestSplit(facets: Json, applied: Applied, total: number): Leaf[] | undefined {
   const options = arr(facets)
@@ -82,13 +86,19 @@ function bestSplit(facets: Json, applied: Applied, total: number): Leaf[] | unde
   if (!options.length) return undefined;
   const coverage = (l: Leaf[]) => l.reduce((n, x) => n + x.count, 0);
   const largest = (l: Leaf[]) => Math.max(...l.map((x) => x.count));
-  const exact = options.filter((l) => coverage(l) === total);
+  // A total of exactly CAP may be the cap, not the board's size: a facet summing to it proves nothing.
+  const exact = total > CAP ? options.filter((l) => coverage(l) === total) : [];
   if (exact.length) {
     const fits = exact.filter((l) => largest(l) <= CAP);
     const pool = fits.length ? fits : exact;
     return pool.sort((a, b) => a.length - b.length || largest(a) - largest(b))[0];
   }
-  return options.sort((a, b) => coverage(b) - coverage(a) || b.length - a.length)[0];
+  const covering = total > CAP ? options.filter((l) => coverage(l) >= total) : [];
+  if (!covering.length)
+    return options.sort((a, b) => coverage(b) - coverage(a) || b.length - a.length)[0];
+  return covering.sort(
+    (a, b) => coverage(a) - coverage(b) || largest(a) - largest(b) || a.length - b.length,
+  )[0];
 }
 
 /**
@@ -142,10 +152,15 @@ async function* slice(
   let split = false;
   const splitBy = async function* (leaves: Leaf[]) {
     split = true;
-    for (const leaf of leaves) {
+    // Larger leaves first: when facet values overlap, the union can reach the reported total before
+    // every leaf is read, and the remaining leaves can only repeat covered postings. Only a total above CAP is
+    // the board's real size; a total of exactly CAP may hide more postings in the unread leaves.
+    const ordered = [...leaves].sort((a, b) => b.count - a.count);
+    for (const leaf of ordered) {
       const child = new Set<string>();
       yield* slice(source, ctx, { ...applied, [leaf.param]: [leaf.id] }, seen, state, child);
       for (const path of child) covered.add(path);
+      if (total > CAP && covered.size >= total) return;
     }
   };
   for (let offset = 0; offset < Math.min(total, CAP); offset += PAGE) {

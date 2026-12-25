@@ -708,6 +708,29 @@ describe("workday", () => {
     });
   });
 
+  it("keeps a count shortfall under 1% incomplete when every page is full", async () => {
+    const all = Array.from({ length: 101 }, (_, i) => row(i));
+    const { ctx, issues } = fakeCtx((_u, body) => {
+      const offset = obj(body).offset as number;
+      const page = all.slice(offset, offset + 20);
+      // Reports 102 jobs, but the last page repeats its only row so no page comes back short.
+      return {
+        total: 102,
+        jobPostings: offset === 100 ? [...page, row(100)] : page,
+        facets: [],
+      };
+    });
+    const { items, result } = await drain(workday.list(src, ctx));
+    expect(items).toHaveLength(101);
+    expect(result.complete).toBe(false);
+    expect(issues).toEqual([
+      {
+        code: "pagination",
+        message: "Workday listing has 101 jobs, fewer than reported 102",
+      },
+    ]);
+  });
+
   it("reports capped boards whose facets do not cover the reported total as incomplete", async () => {
     const { ctx, issues } = fakeCtx((_u, body) => {
       const { offset, appliedFacets } = obj(body) as {
@@ -884,6 +907,100 @@ describe("workday", () => {
     expect(covered.rootOffsets).toEqual([0]);
     expect(covered.items).toHaveLength(2000);
     expect(covered.result.complete).toBe(true);
+  });
+
+  it("splits a capped board by the fewest pages among facets that cover the total, not the largest overlap", async () => {
+    const total = 3000;
+    const ranges: Record<string, Record<string, [number, number]>> = {
+      location: {
+        a: [0, 2500],
+        b: [250, 2750],
+        c: [500, 3000],
+        d: [100, 2600],
+      },
+      family: {
+        f1: [0, 1600],
+        f2: [1500, 3000],
+      },
+    };
+    const inLeaf = (n: number, param: string, leaf: string) => {
+      const [start, end] = ranges[param]![leaf]!;
+      return n >= start && n < end;
+    };
+    const defs = [
+      { param: "location", ids: ["a", "b", "c", "d"] },
+      { param: "family", ids: ["f1", "f2"] },
+    ];
+    const { ctx, urls } = fakeCtx((_u, raw) => {
+      const body = obj(raw) as { appliedFacets: Record<string, string[]>; offset: number };
+      const applied = body.appliedFacets ?? {};
+      const subset = Array.from({ length: total }, (_, n) => n).filter((n) =>
+        Object.entries(applied).every(([param, ids]) => ids.some((leaf) => inLeaf(n, param, leaf))),
+      );
+      const facets = defs
+        .filter((f) => !applied[f.param])
+        .map((f) => ({
+          facetParameter: f.param,
+          values: f.ids.map((leaf) => ({
+            id: leaf,
+            count: subset.filter((n) => inLeaf(n, f.param, leaf)).length,
+          })),
+        }));
+      const offset = body.offset;
+      return {
+        total: subset.length,
+        jobPostings: subset.slice(offset, offset + 20).map(row),
+        facets,
+      };
+    });
+    const { items, result } = await drain(workday.list(src, ctx));
+    expect(items).toHaveLength(3000);
+    expect(result.complete).toBe(true);
+    // family's 3,100 rows take 155 pages (+1 root); location's 10,000 overlapping rows recurse
+    // through every leaf and take over 500.
+    expect(urls.length).toBeLessThan(200);
+  });
+
+  it("reads every leaf of a board that reports exactly the cap, which may hide more postings", async () => {
+    // 5,000 postings, but the root answers total 2000. `small` sums to 2000 and covers only the first 2,000.
+    const ranges: Record<string, Record<string, [number, number]>> = {
+      big: {
+        b0: [0, 1000],
+        b1: [1000, 2000],
+        b2: [2000, 3000],
+        b3: [3000, 4000],
+        b4: [4000, 5000],
+      },
+      small: { s0: [0, 1000], s1: [1000, 2000] },
+    };
+    const inLeaf = (n: number, param: string, leaf: string) => {
+      const [start, end] = ranges[param]![leaf]!;
+      return n >= start && n < end;
+    };
+    const { ctx } = fakeCtx((_u, raw) => {
+      const body = obj(raw) as { appliedFacets: Record<string, string[]>; offset: number };
+      const applied = body.appliedFacets ?? {};
+      const subset = Array.from({ length: 5000 }, (_, n) => n).filter((n) =>
+        Object.entries(applied).every(([param, ids]) => ids.some((leaf) => inLeaf(n, param, leaf))),
+      );
+      const facets = Object.entries(ranges)
+        .filter(([param]) => !applied[param])
+        .map(([param, leaves]) => ({
+          facetParameter: param,
+          values: Object.keys(leaves).map((leaf) => ({
+            id: leaf,
+            count: subset.filter((n) => inLeaf(n, param, leaf)).length,
+          })),
+        }));
+      return {
+        total: Math.min(subset.length, 2000),
+        jobPostings: subset.slice(body.offset, body.offset + 20).map(row),
+        facets,
+      };
+    });
+    const { items, result } = await drain(workday.list(src, ctx));
+    expect(items).toHaveLength(5000);
+    expect(result.complete).toBe(true);
   });
 
   it("falls back to paging the capped slice when its children cover fewer than 2,000 rows", async () => {

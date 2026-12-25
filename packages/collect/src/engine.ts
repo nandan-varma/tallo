@@ -156,18 +156,24 @@ function limits(options: EngineOptions, startedAt: number, counter: Counter) {
 }
 
 /**
- * The request cap is `budget`: the sweep does not retry the board this pass. A listing cut at the time limit is a
- * `pagination` gap the next attempt may page through; details cut at the time limit add no issue (they continue).
+ * The request cap is `budget`: the sweep does not retry the board this pass. A listing or details phase cut at the
+ * time limit records a `pagination` gap: the next attempt continues it, and a partial run always names why it stopped.
  */
 const capIssue = (counter: Counter, phase: string): Issue => ({
   code: "budget",
   message: `${phase} stopped at the request cap (${counter.cap} requests)`,
 });
 
-function httpFor(source: SourceConfig, options: EngineOptions, counter: Counter) {
+function httpFor(
+  source: SourceConfig,
+  options: EngineOptions,
+  counter: Counter,
+  signal?: AbortSignal,
+) {
   const platform = platformFor(source);
   const { meter } = options;
   return createHttp({
+    ...(signal ? { signal } : {}),
     fetch: options.fetch,
     retryDelay: options.retryDelay,
     maxResponseBytes: options.maxResponseBytes,
@@ -271,14 +277,22 @@ async function listAndDiff(
   const { ingest, log } = options;
   const { source } = run;
   const platform = platformFor(source);
+  // `stopped` is checked between postings, but a listing can page for hours yielding nothing (Workday facet slices
+  // that repeat postings already seen), so the time limit also aborts its requests.
+  const deadline = new AbortController();
+  const remainingMs =
+    run.startedAt * 1000 + (options.maxRunMs ?? MAX_RUN_MS) - clock(options) * 1000;
+  const timer = setTimeout(() => deadline.abort(), Math.max(0, remainingMs));
+  timer.unref?.();
   const ctx: CollectContext = {
-    http: httpFor(source, options, counter),
+    http: httpFor(source, options, counter, deadline.signal),
     maxPostings: options.maxPostings ?? MAX_LISTED,
     record: (issue) => void issues.push(issue),
     ...(validator ? { validator } : {}),
   };
 
   const listed: RawPosting[] = [];
+  const listIssueCount = issues.length;
   let listing: Listing = { complete: false, emptyIsAuthoritative: false };
   let stop: Stop | undefined;
   try {
@@ -301,6 +315,20 @@ async function listAndDiff(
       }
     }
   } catch (error) {
+    // Only an aborted request is the time limit; a schema, blocked or 404 error keeps its own diagnosis.
+    const aborted =
+      deadline.signal.aborted &&
+      ((error instanceof DOMException && error.name === "AbortError") ||
+        (error instanceof HttpError && error.kind === "network"));
+    if (aborted) stop = "budget";
+    else return { finished: await listingFailed(error) };
+  } finally {
+    clearTimeout(timer);
+  }
+  // A platform that caught the aborted request itself (and recorded it as a search failure) still ran out of time.
+  if (!stop && !listing.complete && deadline.signal.aborted) stop = "budget";
+
+  async function listingFailed(error: unknown): Promise<Outcome> {
     // A redirect off the allowlist, or a request the guard refused, is `blocked`: the source did not
     // answer. Some boards redirect the cloud's requests to a generic page (community.workday.com) while
     // the same board answers the Mac, so a redirect says nothing about whether the board exists.
@@ -317,13 +345,11 @@ async function listAndDiff(
     // HTTP hops, so any earlier request makes this false: the safe direction.
     const boardNotFound =
       error instanceof HttpError && counter.requests === 1 && error.status === 404;
-    return {
-      finished: await finishOneShot(ingest, run, {
-        ...failedBody(counter.requests, clock(options), issues),
-        boardNotFound,
-        validator: null,
-      }),
-    };
+    return finishOneShot(ingest, run, {
+      ...failedBody(counter.requests, clock(options), issues),
+      boardNotFound,
+      validator: null,
+    });
   }
 
   if (stop) {
@@ -364,6 +390,19 @@ async function listAndDiff(
       };
     }
   }
+
+  // A partial run must name a reason; a platform that returns an incomplete listing without recording one gets a
+  // generic issue rather than a silent partial. An unproven empty listing is the server's other partial case.
+  if (!listing.complete && issues.length === listIssueCount)
+    issues.push({
+      code: "pagination",
+      message: "Listing ended incomplete without a recorded reason",
+    });
+  if (listing.complete && listed.length === 0 && !listing.emptyIsAuthoritative)
+    issues.push({
+      code: "pagination",
+      message: "Listing is empty and the platform does not vouch for it",
+    });
 
   // Which postings are new or changed? The fingerprint ignores volatile fields.
   const cpu = options.cpu ?? inThreadCpu;
@@ -633,7 +672,17 @@ async function finishStopped(
 ): Promise<Outcome> {
   const progressed = details.stop === "budget" && details.applied > 0 && plan.listing.complete;
   const issues =
-    details.stop === "cap" ? [...details.issues, capIssue(counter, "Details")] : details.issues;
+    details.stop === "cap"
+      ? [...details.issues, capIssue(counter, "Details")]
+      : details.stop === "budget"
+        ? [
+            ...details.issues,
+            {
+              code: "pagination" as const,
+              message: `Details stopped at the run time limit after ${details.offset} of ${plan.changed.length} postings`,
+            },
+          ]
+        : details.issues;
   const body: Finalize = {
     ...failedBody(counter.requests, clock(options), issues),
     ...(progressed ? { progressed: true } : {}),

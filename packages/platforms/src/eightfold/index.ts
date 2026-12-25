@@ -1,16 +1,16 @@
 import { isoAlpha2 } from "@tallo/catalog";
-import type { Issue, Json, JsonObject, Platform, RawPosting, WorkMode } from "@tallo/contracts";
+import type { Json, JsonObject, Platform, RawPosting, WorkMode } from "@tallo/contracts";
 import { arr, id, isObject, num, obj, str } from "@tallo/contracts";
-import { XMLParser } from "fast-xml-parser";
 import {
   COMMON_WORK_MODES,
   describe,
+  failureMeta,
   locations,
   lookup,
   PostingGone,
   SchemaError,
+  sitemapEntries,
   workModeOf,
-  XML_ENTITIES,
 } from "../kit.ts";
 
 /**
@@ -27,10 +27,13 @@ function standardizedCountry(value: unknown): string | undefined {
  * rows a request under a tight quota (Microsoft about 3 a minute, Qualcomm about 1 every 4 minutes after a burst), so
  * paging it to the end cannot finish in a run. The listing is the site's own sitemap, which names every open
  * posting with its last change, plus the newest search page, which carries the reported count and the postings too new
- * for the sitemap: two requests a board. It is complete only when the distinct ids equal that count exactly and the page
- * overlaps the sitemap; a stale sitemap, a failed search or a malformed answer leaves it incomplete with an issue, so nothing closes. A posting's
- * text comes from one `position_details` call (a superset of the search row), made only when its sitemap `lastmod`
- * changed; a 404 there means the posting is gone.
+ * for the sitemap: two requests a board. It is complete only when the distinct ids equal that count exactly and the
+ * page overlaps the sitemap. A live check on Microsoft (2026-12-25) showed `sort_by=timestamp` orders by `postedTs`
+ * (posted date, which a repost moves), not by `creationTs` (which the sitemap `lastmod` tracks), so the page is not
+ * necessarily the newest-created postings and extra sitemap-only ids cannot be accepted safely. A stale sitemap, a
+ * failed search or a malformed answer leaves it incomplete with an issue, so nothing closes. A posting's text comes
+ * from one `position_details` call (a superset of the search row), made only when its sitemap `lastmod` changed; a
+ * 404 there means the posting is gone.
  */
 
 export interface EightfoldSite {
@@ -42,32 +45,6 @@ export interface EightfoldSite {
   host: string;
   /** The Eightfold domain, e.g. `microsoft.com`; the only valid source key. */
   domain: string;
-}
-
-/** The sitemap's `<url>` entries, parsed in linear time (no regex scan over untrusted XML). */
-const sitemapParser = new XMLParser({
-  processEntities: XML_ENTITIES,
-  parseTagValue: false,
-  parseAttributeValue: false,
-  trimValues: true,
-  isArray: (name) => name === "url",
-});
-/** A posting page: `/careers/job/<id>` or `/careers/job/<id>-<slug>`. */
-const JOB_PATH = /^\/careers\/job\/(\d{1,20})(?:-[^/]*)?$/;
-
-/** The postings a sitemap names on `host`, with their page link and last change, in sitemap order. */
-function sitemapEntries(xml: string, host: string): Map<string, { url: string; lastmod?: string }> {
-  const entries = new Map<string, { url: string; lastmod?: string }>();
-  for (const entry of arr(obj(obj(sitemapParser.parse(xml)).urlset).url)) {
-    const url = str(obj(entry).loc);
-    if (!url || !URL.canParse(url)) continue;
-    const parsed = new URL(url);
-    const postingId = parsed.hostname === host ? JOB_PATH.exec(parsed.pathname)?.[1] : undefined;
-    if (!postingId || entries.has(postingId)) continue;
-    const lastmod = str(obj(entry).lastmod);
-    entries.set(postingId, lastmod ? { url, lastmod } : { url });
-  }
-  return entries;
 }
 
 /** The data object of an Eightfold PCSX answer, whose envelope states its own status. */
@@ -124,31 +101,6 @@ export const IGNORED_FIELDS = [
   "positionUserActions.applyAction.status",
 ] as const;
 
-/** HTTP retry metadata carried by a failed search request, copied onto the recorded pagination issue. */
-function failureMeta(error: unknown): Partial<Issue> & { breaker?: boolean } {
-  const raw = error as {
-    kind?: unknown;
-    status?: unknown;
-    retryable?: unknown;
-    retryAfterMs?: unknown;
-    host?: unknown;
-    breaker?: unknown;
-  } | null;
-  const rawStatus = typeof raw?.status === "number" ? raw.status : undefined;
-  const status =
-    rawStatus !== undefined && rawStatus >= 100 && rawStatus <= 599 ? rawStatus : undefined;
-  const retryable =
-    raw?.kind === "network" ||
-    (status !== undefined && (status === 408 || status === 409 || status === 429 || status >= 500));
-  return {
-    ...(status === undefined ? {} : { status }),
-    retryable,
-    ...(typeof raw?.retryAfterMs === "number" ? { retryAfterMs: raw.retryAfterMs } : {}),
-    ...(typeof raw?.host === "string" ? { host: raw.host } : {}),
-    ...(raw?.breaker === true ? { breaker: true } : {}),
-  };
-}
-
 export function eightfold(site: EightfoldSite): Platform {
   const { name } = site;
   const origin = `https://${site.host}`;
@@ -179,13 +131,13 @@ export function eightfold(site: EightfoldSite): Platform {
 
     /**
      * The sitemap, then the newest search page. Each posting's listing is its search row when the page had it, with
-     * the sitemap's `url` and `lastmod`. Complete only when the search answered, the distinct ids equal its count, and
-     * the page overlaps the sitemap (or holds the whole board). The overlap proves the sitemap lags by less than a
-     * page, so every posting it misses is on the page; without it, a stale sitemap that still names k closed postings
-     * and misses k older-than-the-page new ones would match the count and age open postings toward closure.
-     * A failed sitemap read throws (nothing is listed); a failed or malformed search page (the quota-bound request,
-     * read last so its refusal cannot block the sitemap) still lists the sitemap, incomplete. Newest postings come
-     * first, so a budget cut keeps them.
+     * the sitemap's `url` and `lastmod`. Complete only when the search answered, the distinct ids equal its count
+     * exactly, and the page overlaps the sitemap (or holds the whole board). Exact equality keeps a stale sitemap that
+     * names closed postings from passing while open postings are missing; the search's `sort_by=timestamp` is posted
+     * date order, not creation order, so the extra-id allowance would not be safe. A zero count with sitemap entries
+     * stays incomplete: a stale sitemap must not keep a cleared board alive. A failed sitemap read throws (nothing is
+     * listed); a failed or malformed search page (the quota-bound request, read last so its refusal cannot block the
+     * sitemap) still lists the sitemap, incomplete. Newest postings come first, so a budget cut keeps them.
      */
     async *list(_source, ctx) {
       const xml = (await ctx.http.getText(sitemapUrl)).data;

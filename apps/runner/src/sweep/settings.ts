@@ -97,7 +97,11 @@ export const LANES: LaneDef[] = [
   // second. Measured 2026-12-24: 3 boards at 250 ms per pod held ~8.5/s clean; a burst of 30 across pods was
   // refused, and a wide lane must not multiply the IP rate. The lane pacer enforces the aggregate rate; the
   // per-pod gap stays 250 ms and `pick` spreads boards over idle pods before stacking one.
-  paced(multiHost(heavy(lane("workday", ["workday"], 8, 2, 250, undefined, 2, 250))), 8),
+  // 2026-12-25: after ~29,000 requests in 9 hours at that pace, Workday answered every wd pod from this IP with a
+  // 429 "Security Check" page; it lifted minutes after the lane paused. The limit looks like sustained IP volume,
+  // not bursts, so the lane now runs 3 boards, one request per pod every 750 ms, under 3 requests a second lane-wide (a daily
+  // pass of ~40,000 requests still fits in about 4 hours).
+  paced(multiHost(heavy(lane("workday", ["workday"], 3, 1, 750, undefined, 1, 750))), 3),
   multiHost(
     // Heavy: Oracle answers 8.6 MB in 25 requests a board (iCIMS is similar): source latency, not the limiter, so more boards in parallel is
     // the lever (measured 0.46 requests a second per board with 2 boards in flight). Probing to 100 ms drew 217

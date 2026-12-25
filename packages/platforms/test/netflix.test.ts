@@ -1,13 +1,25 @@
 import { prepareJob } from "@tallo/catalog";
-import type { CollectContext, Json } from "@tallo/contracts";
+import type { CollectContext, Http, Issue, Json } from "@tallo/contracts";
 import { jobFactsSchema, obj } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
-import { netflix, PostingGone, platformFor, SchemaError } from "../src/index.ts";
+import { netflix, PostingGone, platformFor } from "../src/index.ts";
 import { drain, fakeCtx, fixture, source } from "./helpers.ts";
 
 const src = source("netflix", "netflix.com");
 const list = obj(fixture("netflix-list"));
 const rows = list.positions as Json[];
+
+const host = "explore.jobs.netflix.net";
+const sitemapUrl = `https://${host}/careers/sitemap.xml?domain=netflix.com`;
+const searchUrl = `https://${host}/api/apply/v2/jobs?domain=netflix.com&start=0&num=10`;
+const pageUrl = (n: number) =>
+  `https://${host}/careers/job/${n}-job?domain=netflix.com&amp;microsite=netflix.com`;
+const sitemap = (ns: number[]) =>
+  `<?xml version='1.0' encoding='UTF-8'?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://${host}/careers?domain=netflix.com</loc></url>
+${ns.map((n) => `  <url><loc>${pageUrl(n)}</loc><lastmod>2026-12-01T10:00:00Z</lastmod></url>`).join("\n")}
+</urlset>`;
 
 const page = (count: number, ids: number[]) => ({
   count,
@@ -15,34 +27,209 @@ const page = (count: number, ids: number[]) => ({
 });
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i);
 
+/** A site answering the sitemap with `sitemap` and the newest search page with `search`; either may throw. */
+function siteCtx(search: () => Json, sitemap: () => string) {
+  const urls: string[] = [];
+  const issues: Issue[] = [];
+  const http: Http = {
+    getText: async (url) => {
+      urls.push(url);
+      return { status: 200, url, data: sitemap() };
+    },
+    getJson: async (url) => {
+      urls.push(url);
+      return { status: 200, url, data: search() };
+    },
+    postJson: async () => {
+      throw new Error("unexpected postJson");
+    },
+  };
+  return {
+    ctx: { http, maxPostings: 1_000_000, record: (issue: Issue) => void issues.push(issue) },
+    urls,
+    issues,
+  };
+}
+
 describe("netflix", () => {
-  it("lists the trimmed board through the public Eightfold job feed", async () => {
-    const { ctx, urls } = fakeCtx(() => fixture("netflix-list"));
+  it("lists the sitemap and newest search page, complete when they match the count", async () => {
+    const { ctx, urls, issues } = siteCtx(
+      () => fixture("netflix-list"),
+      () => sitemap([790298014263, 790319610169]),
+    );
     const { items, result } = await drain(netflix.list(src, ctx));
-    expect(urls).toEqual([
-      "https://explore.jobs.netflix.net/api/apply/v2/jobs?domain=netflix.com&start=0&num=10",
-    ]);
+    expect(urls).toEqual([sitemapUrl, searchUrl]);
     expect(items.map((item) => item.id)).toEqual(["790298014263", "790319610169"]);
+    expect(items[0]?.listing).toEqual({
+      ...obj(rows[0]),
+      id: "790298014263",
+      url: pageUrl(790298014263).replace("&amp;", "&"),
+      lastmod: "2026-12-01T10:00:00Z",
+    });
     expect(result).toEqual({ complete: true, emptyIsAuthoritative: true });
+    expect(issues).toEqual([]);
   });
 
-  it("pages to the real end of a board whose count is larger than one page", async () => {
-    const ids = range(1, 13);
-    const { ctx, urls } = fakeCtx((url) => {
-      const start = Number(new URL(url).searchParams.get("start"));
-      return page(12, ids.slice(start, start + 10));
-    });
+  it("is complete when the first page holds the whole board and the sitemap names extra closed postings", async () => {
+    const { ctx, issues } = siteCtx(
+      () => page(3, [1, 2, 3]),
+      () => sitemap([1, 2, 3, 4]),
+    );
     const { items, result } = await drain(netflix.list(src, ctx));
-    expect(urls).toHaveLength(2);
-    expect(items).toHaveLength(12);
+    expect(items).toHaveLength(4);
     expect(result).toEqual({ complete: true, emptyIsAuthoritative: true });
+    expect(issues).toEqual([]);
+  });
+
+  it("is incomplete when the newest search page does not hold the whole board, even with sitemap overlap", async () => {
+    const { ctx, issues } = siteCtx(
+      () => page(12, range(1, 11)),
+      () => sitemap([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]),
+    );
+    const { items, result } = await drain(netflix.list(src, ctx));
+    expect(items).toHaveLength(13);
+    expect(result).toEqual({ complete: false, emptyIsAuthoritative: false });
+    expect(issues.at(-1)?.message).toMatch(/holds 10 of 12 postings; its order is not by creation/);
   });
 
   it("accepts a real empty board, which the API distinguishes from an unknown domain by 404", async () => {
-    const { ctx } = fakeCtx(() => ({ count: 0, positions: [] }));
+    const { ctx } = siteCtx(
+      () => ({ count: 0, positions: [] }),
+      () => sitemap([]),
+    );
     const { items, result } = await drain(netflix.list(src, ctx));
     expect(items).toEqual([]);
     expect(result).toEqual({ complete: true, emptyIsAuthoritative: true });
+  });
+
+  it("is incomplete when the search reports zero postings but the sitemap still names some", async () => {
+    const { ctx, issues } = siteCtx(
+      () => page(0, []),
+      () => sitemap([1]),
+    );
+    const { result } = await drain(netflix.list(src, ctx));
+    expect(result.complete).toBe(false);
+    expect(issues.at(-1)?.message).toMatch(
+      /still lists 1 postings of a board whose search reports 0/,
+    );
+  });
+
+  it("is incomplete when the distinct ids fall short of the count", async () => {
+    const { ctx, issues } = siteCtx(
+      () => page(25, range(1, 11)),
+      () => sitemap([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+    );
+    const { result } = await drain(netflix.list(src, ctx));
+    expect(result.complete).toBe(false);
+    expect(issues.at(-1)?.message).toMatch(/holds 10 of 25 postings/);
+  });
+
+  it("stays incomplete when the first page is smaller than the board even if the sitemap covers the count", async () => {
+    const { ctx, issues } = siteCtx(
+      () => page(4, [4]),
+      () => sitemap([1, 2, 3]),
+    );
+    const { result } = await drain(netflix.list(src, ctx));
+    expect(result.complete).toBe(false);
+    expect(issues.at(-1)?.message).toMatch(/holds 1 of 4 postings/);
+  });
+
+  it("is complete without overlap when the page holds the whole board", async () => {
+    const { ctx } = siteCtx(
+      () => page(2, [2, 1]),
+      () => sitemap([]),
+    );
+    const { result } = await drain(netflix.list(src, ctx));
+    expect(result).toEqual({ complete: true, emptyIsAuthoritative: true });
+  });
+
+  it("lists the sitemap, incomplete, when the newest search page fails or is malformed", async () => {
+    const refused = siteCtx(
+      () => {
+        throw Object.assign(new Error("refused"), { status: 429, retryAfterMs: 60_000 });
+      },
+      () => sitemap([1, 2]),
+    );
+    const f = await drain(netflix.list(src, refused.ctx));
+    expect(f.items.map((item) => item.id)).toEqual(["1", "2"]);
+    expect(f.result.complete).toBe(false);
+    expect(refused.issues[0]).toMatchObject({ code: "pagination", status: 429, retryable: true });
+
+    const bad: Json[] = [
+      {},
+      { count: 1 },
+      { count: 1, positions: {} },
+      { positions: [] },
+      { count: -1, positions: [] },
+      { count: 1.5, positions: [] },
+      { count: 11, positions: range(1, 12).map((n) => ({ id: n })) },
+      { count: 1, positions: [{ name: "no id" }] },
+      { count: 1, positions: [{ id: "1/path" }] },
+    ];
+    for (const body of bad) {
+      const malformed = siteCtx(
+        () => body,
+        () => sitemap([1]),
+      );
+      const m = await drain(netflix.list(src, malformed.ctx));
+      expect(m.result.complete).toBe(false);
+      expect(malformed.issues[0]?.code).toBe("pagination");
+    }
+  });
+
+  it("reports rows past the reported count as incomplete", async () => {
+    for (const body of [
+      { count: 0, positions: [{ id: 1 }] },
+      { count: 5, positions: range(1, 7).map((n) => ({ id: n })) },
+    ]) {
+      const { ctx, issues } = siteCtx(
+        () => body,
+        () => sitemap([]),
+      );
+      const { result } = await drain(netflix.list(src, ctx));
+      expect(result.complete).toBe(false);
+      expect(issues.at(-1)?.code).toBe("pagination");
+    }
+  });
+
+  it("fails the listing when the sitemap cannot be read or is not a urlset", async () => {
+    const html = siteCtx(
+      () => page(1, [1]),
+      () => "<html>maintenance</html>",
+    );
+    await expect(drain(netflix.list(src, html.ctx))).rejects.toThrow(/sitemap is not a urlset/);
+    const down = siteCtx(
+      () => page(1, [1]),
+      () => {
+        throw new Error("503");
+      },
+    );
+    await expect(drain(netflix.list(src, down.ctx))).rejects.toThrow("503");
+  });
+
+  it("stops at the posting budget, incomplete", async () => {
+    const { ctx, issues } = siteCtx(
+      () => page(3, [1, 2, 3]),
+      () => sitemap([1, 2, 3]),
+    );
+    const { items, result } = await drain(netflix.list(src, { ...ctx, maxPostings: 2 }));
+    expect(items).toHaveLength(2);
+    expect(result.complete).toBe(false);
+    expect(issues[0]).toMatchObject({ code: "budget" });
+  });
+
+  it("fingerprints a posting by its sitemap lastmod alone", () => {
+    const listing = { ...obj(rows[0]), id: "1", url: pageUrl(1), lastmod: "2026-12-01T10:00:00Z" };
+    const stable = netflix.fingerprint?.(listing);
+    expect(stable).toEqual({ id: "1", lastmod: "2026-12-01T10:00:00Z" });
+    expect(netflix.fingerprint?.({ id: "1", lastmod: "2026-12-01T10:00:00Z" })).toEqual(stable);
+    expect(netflix.fingerprint?.({ ...listing, lastmod: "2026-12-02T10:00:00Z" })).not.toEqual(
+      stable,
+    );
+    expect(netflix.fingerprint?.({ ...obj(rows[0]), id: "1" })).toEqual({
+      id: "1",
+      lastmod: null,
+    });
   });
 
   it("fetches the description from the public job endpoint", async () => {
@@ -159,110 +346,23 @@ describe("netflix", () => {
     );
   });
 
-  it("reports a repeated page as an incomplete listing, never a schema error", async () => {
-    const { ctx, issues } = fakeCtx(() => page(20, range(1, 11)));
-    const { result } = await drain(netflix.list(src, ctx));
-    expect(result).toEqual({ complete: false, emptyIsAuthoritative: false });
-    expect(issues.at(-1)?.code).toBe("pagination");
-    expect(issues.at(-1)?.message).toMatch(/repeated posting 1/);
-  });
-
-  it("reports a listing that stops short as incomplete", async () => {
-    const { ctx, issues } = fakeCtx((url) => {
-      const start = Number(new URL(url).searchParams.get("start"));
-      return start === 0 ? page(25, range(1, 11)) : page(25, []);
+  it("keeps the original listing fields untouched", async () => {
+    const { ctx } = siteCtx(
+      () => fixture("netflix-list"),
+      () => sitemap([790298014263, 790319610169]),
+    );
+    const { items } = await drain(netflix.list(src, ctx));
+    expect(items[0]?.listing).toMatchObject({
+      ...obj(rows[0]),
+      id: "790298014263",
+      url: pageUrl(790298014263).replace("&amp;", "&"),
+      lastmod: "2026-12-01T10:00:00Z",
     });
-    const { result } = await drain(netflix.list(src, ctx));
-    expect(result.complete).toBe(false);
-    expect(issues.at(-1)?.message).toMatch(/ended at 10 of 25/);
-  });
-
-  it("reports a moving count as incomplete", async () => {
-    const { ctx, issues } = fakeCtx((url) => {
-      const start = Number(new URL(url).searchParams.get("start"));
-      return start === 0 ? page(12, range(1, 11)) : page(13, range(11, 13));
-    });
-    const { result } = await drain(netflix.list(src, ctx));
-    expect(result.complete).toBe(false);
-    expect(issues.at(-1)?.message).toMatch(/count changed from 12 to 13/);
-  });
-
-  it("restarts after a count change and completes on a stable pass without duplicate postings", async () => {
-    let calls = 0;
-    const { ctx } = fakeCtx((url) => {
-      const start = Number(new URL(url).searchParams.get("start"));
-      calls++;
-      if (calls <= 2) return start === 0 ? page(12, range(1, 11)) : page(13, range(11, 13));
-      return start === 0 ? page(12, range(1, 11)) : page(12, range(11, 13));
-    });
-    const { items, result } = await drain(netflix.list(src, ctx));
-    expect(result).toEqual({ complete: true, emptyIsAuthoritative: true });
-    expect(items.map((i) => i.id)).toEqual(range(1, 13).map(String));
-  });
-
-  it("restarts after a repeated posting and completes on a stable pass", async () => {
-    let calls = 0;
-    const { ctx } = fakeCtx((url) => {
-      const start = Number(new URL(url).searchParams.get("start"));
-      calls++;
-      if (calls <= 2) return start === 0 ? page(12, range(1, 11)) : page(12, [9, 10]);
-      return start === 0 ? page(12, range(1, 11)) : page(12, range(11, 13));
-    });
-    const { items, result } = await drain(netflix.list(src, ctx));
-    expect(result).toEqual({ complete: true, emptyIsAuthoritative: true });
-    expect(items.map((i) => i.id)).toEqual(range(1, 13).map(String));
-  });
-
-  it("gives up after three unstable passes, keeping every posting seen without duplicates", async () => {
-    const { ctx, urls } = fakeCtx((url) => {
-      const start = Number(new URL(url).searchParams.get("start"));
-      return start === 0 ? page(12, range(1, 11)) : page(13, range(11, 13));
-    });
-    const { items, result } = await drain(netflix.list(src, ctx));
-    expect(result).toEqual({ complete: false, emptyIsAuthoritative: false });
-    expect(urls).toHaveLength(6);
-    expect(items.map((i) => i.id)).toEqual(range(1, 11).map(String));
-  });
-
-  it("reports rows past the reported count as incomplete", async () => {
-    for (const body of [
-      { count: 0, positions: [{ id: 1 }] },
-      { count: 5, positions: range(1, 7).map((n) => ({ id: n })) },
-    ]) {
-      const { ctx, issues } = fakeCtx(() => body);
-      const { result } = await drain(netflix.list(src, ctx));
-      expect(result.complete).toBe(false);
-      expect(issues.at(-1)?.code).toBe("pagination");
-    }
-  });
-
-  it("rejects malformed pages instead of treating them as an empty board", async () => {
-    const bad: Json[] = [
-      {},
-      { count: 1 },
-      { count: 1, positions: {} },
-      { positions: [] },
-      { count: -1, positions: [] },
-      { count: 1.5, positions: [] },
-      { count: 11, positions: range(1, 12).map((n) => ({ id: n })) },
-      { count: 1, positions: [{ name: "no id" }] },
-      { count: 1, positions: [{ id: "1/path" }] },
-    ];
-    for (const body of bad) {
-      const { ctx } = fakeCtx(() => body);
-      await expect(drain(netflix.list(src, ctx))).rejects.toBeInstanceOf(SchemaError);
-    }
+    expect(obj(items[1]?.listing).business_unit).toBe("Streaming");
   });
 
   it("rejects a source key that is not Netflix's public domain", () => {
     expect(() => platformFor(source("netflix", "netflix.com.evil"))).toThrow(/Netflix source key/);
     expect(() => platformFor(source("netflix", "../netflix.com"))).toThrow(/Invalid/);
-  });
-
-  it("keeps the original listing untouched", async () => {
-    const { ctx } = fakeCtx(() => fixture("netflix-list"));
-    const { items } = await drain(netflix.list(src, ctx));
-    expect(items[0]?.listing).toEqual(rows[0]);
-    expect(obj(items[1]?.listing).business_unit).toBe("Streaming");
   });
 });

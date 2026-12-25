@@ -8,7 +8,7 @@ import {
   type SourceConfig,
 } from "@tallo/contracts";
 import { createHostLimiter, HttpError } from "@tallo/http";
-import { microsoft } from "@tallo/platforms";
+import { microsoft, platforms } from "@tallo/platforms";
 import { describe, expect, it } from "vitest";
 import {
   collectSource,
@@ -127,6 +127,62 @@ describe("collectSource", () => {
     expect(result).toMatchObject({ listingComplete: true, detailsComplete: true });
     expect(calls.finalize[0]!.seenIds).toEqual(["R-1"]);
     expect(calls.finalize[0]!.issues?.some((i) => i.code === "gone")).toBe(true);
+  });
+
+  it("records why an incomplete listing without a platform issue is partial", async () => {
+    platforms.silent = {
+      id: "silent",
+      version: 1,
+      hosts: ["silent.example"],
+      validate() {},
+      async *list() {
+        yield* [] as never[];
+        return { complete: false, emptyIsAuthoritative: false };
+      },
+      map() {
+        throw new Error("unused");
+      },
+    };
+    try {
+      const board: SourceConfig = {
+        id: "silent:silent",
+        platform: "silent",
+        key: "silent",
+        company: "Silent",
+        params: {},
+      };
+      const { ingest, calls } = fakeIngest();
+      const result = await collectSource(board, meta, options(ingest));
+      expect(result.listingComplete).toBe(false);
+      expect(calls.finalize[0]?.issues).toContainEqual(
+        expect.objectContaining({
+          code: "pagination",
+          message: "Listing ended incomplete without a recorded reason",
+        }),
+      );
+    } finally {
+      delete platforms.silent;
+    }
+  });
+
+  it("records why an unproven empty listing is partial", async () => {
+    const board: SourceConfig = {
+      id: "workable:empty",
+      platform: "workable",
+      key: "empty",
+      company: "Empty",
+      params: {},
+    };
+    const fetchImpl: typeof fetch = async () => new Response(JSON.stringify({ jobs: [] }));
+    const { ingest, calls } = fakeIngest();
+    const result = await collectSource(board, meta, { ...options(ingest), fetch: fetchImpl });
+    expect(result.listingComplete).toBe(true);
+    expect(calls.finalize[0]?.issues).toContainEqual(
+      expect.objectContaining({
+        code: "pagination",
+        message: "Listing is empty and the platform does not vouch for it",
+      }),
+    );
   });
 });
 
@@ -259,7 +315,12 @@ describe("run time limit", () => {
       progressed: true,
     });
     expect(calls.applied).toHaveLength(3);
-    expect(calls.finalize[0]?.issues).toEqual([]);
+    expect(calls.finalize[0]?.issues).toContainEqual(
+      expect.objectContaining({
+        code: "pagination",
+        message: expect.stringMatching(/Details stopped at the run time limit after 3 of 8/),
+      }),
+    );
     expect(calls.finalize[0]?.progressed).toBe(true);
 
     now += 1_000;
@@ -278,6 +339,29 @@ describe("run time limit", () => {
     expect(second).toMatchObject({ listingComplete: true, detailsComplete: true });
     expect(calls.applied).toHaveLength(8);
     expect(calls.finalize[1]?.seenIds).toEqual(result.map((r) => String(r.id)));
+  });
+
+  it("stops a listing at the time limit even while it yields nothing", async () => {
+    const { ingest, calls } = fakeIngest();
+    // The listing request never answers on its own: only the run's deadline ends it.
+    const hanging: typeof fetch = (input, init) =>
+      new Promise((_, reject) => {
+        const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+        signal?.addEventListener("abort", () => reject(signal.reason));
+      });
+    const result = await collectSource(source, meta, {
+      ...options(ingest),
+      fetch: hanging,
+      now: () => 1_800_000_000,
+      maxRunMs: 50,
+    });
+    expect(result).toMatchObject({ listingComplete: false, changed: 0 });
+    expect(calls.finalize[0]?.issues).toEqual([
+      {
+        code: "pagination",
+        message: "Listing stopped at the run time limit after 0 postings",
+      },
+    ]);
   });
 
   it("does not mark a budget stop without any applied posting as progress", async () => {
@@ -302,6 +386,12 @@ describe("run time limit", () => {
     expect(result.progressed).toBeUndefined();
     expect(calls.applied).toHaveLength(0);
     expect(calls.finalize[0]?.progressed).toBeUndefined();
+    expect(calls.finalize[0]?.issues).toContainEqual(
+      expect.objectContaining({
+        code: "pagination",
+        message: expect.stringMatching(/run time limit/),
+      }),
+    );
   });
 
   it.each([
@@ -352,6 +442,12 @@ describe("run time limit", () => {
       expect(outcome.progressed).toBeUndefined();
       expect(outcome.stoppedByBudget).toBeUndefined();
       expect(calls.finalize[0]?.progressed).toBeUndefined();
+      expect(calls.finalize[0]?.issues).toContainEqual(
+        expect.objectContaining({
+          code: "pagination",
+          message: expect.stringMatching(/run time limit/),
+        }),
+      );
     },
   );
 
