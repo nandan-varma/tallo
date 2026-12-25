@@ -128,12 +128,10 @@ export async function drainBlobGc(
   };
   if (hashes.length === 0) return result;
 
-  const referencedIn = (part: string[]) => referencedHashes(db, part);
-
   for (const part of chunks(hashes, HASH_CHUNK)) {
     try {
       const repairedHashes = new Set<string>();
-      const active = await referencedIn(part);
+      const active = await referencedHashes(db, part);
       const referenced = part.filter((h) => active.has(h));
       const unreferenced = part.filter((h) => !active.has(h));
       result.referenced += referenced.length;
@@ -205,7 +203,10 @@ export async function drainBlobGc(
         result.missing += loaded.length - present.length;
         if (present.length > 0) {
           await blobs.deleteMany(present.map((entry) => jdKey(entry.hash)));
-          const raced = await referencedIn(present.map((entry) => entry.hash));
+          const raced = await referencedHashes(
+            db,
+            present.map((entry) => entry.hash),
+          );
           for (const entry of present) {
             if (raced.has(entry.hash)) {
               await blobs.put(jdKey(entry.hash), entry.bytes);

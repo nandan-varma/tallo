@@ -1,4 +1,4 @@
-import type { Json, JsonObject, Platform, WorkMode } from "@tallo/contracts";
+import type { Json, Platform, WorkMode } from "@tallo/contracts";
 import { arr, isObject, str } from "@tallo/contracts";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import {
@@ -71,8 +71,10 @@ export const jobvite: Platform = {
       jobs = result.job;
     }
     for (const job of jobs) {
-      if (!isObject(job) || !str(job.id)) throw new SchemaError("Jobvite <job> without an <id>");
-      yield { id: str(job.id) as string, listing: job as JsonObject };
+      if (!isObject(job)) throw new SchemaError("Jobvite <job> without an <id>");
+      const jobId = str(job.id);
+      if (!jobId) throw new SchemaError("Jobvite <job> without an <id>");
+      yield { id: jobId, listing: job };
     }
     // One response is the whole board. An unknown company id also answers 200 `<result />`.
     return { complete: true, emptyIsAuthoritative: false };
@@ -85,10 +87,11 @@ export const jobvite: Platform = {
     const fullDescription = describe(j("description"));
     const briefDescription = str(j("briefdescription"));
     const regionRaw = j("region");
+    const rawRegion = typeof regionRaw === "string" ? str(regionRaw) : undefined;
     const regions = Array.isArray(regionRaw)
       ? arr(regionRaw).flatMap((value) => str(value) ?? [])
-      : typeof regionRaw === "string" && str(regionRaw)
-        ? [str(regionRaw) as string]
+      : rawRegion
+        ? [rawRegion]
         : [];
     const region = regions.length === 1 ? regions[0] : regions.length > 1 ? regions : undefined;
     const businessUnit = str(j("business_x0020_unit"));

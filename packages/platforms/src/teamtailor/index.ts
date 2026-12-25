@@ -41,7 +41,7 @@ function parseFeed(xml: string): JsonObject[] {
   if (items === undefined) return [];
   if (!Array.isArray(items) || !items.every(isObject))
     throw new SchemaError("Expected channel items to be objects");
-  return items as JsonObject[];
+  return items;
 }
 
 export const WORK_MODES: Record<string, WorkMode> = {
@@ -161,9 +161,10 @@ const RFC822 =
 function rfc822(value: string | undefined): string | undefined {
   const match = RFC822.exec(value ?? "");
   if (!match) return undefined;
-  const [day, month, year, hour, minute, second, sign, offHour, offMinute] = [
+  const month = MONTHS[match[2] ?? ""];
+  if (month === undefined) return undefined;
+  const [day, year, hour, minute, second, sign, offHour, offMinute] = [
     Number(match[1]),
-    MONTHS[match[2]!]!,
     Number(match[3]),
     Number(match[4]),
     Number(match[5]),

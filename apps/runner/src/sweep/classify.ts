@@ -1,8 +1,7 @@
+import type { Outcome } from "@tallo/collect";
 import { failureOf } from "@tallo/http";
 
 export { parseRetryAfter } from "@tallo/http";
-
-import type { Outcome } from "@tallo/collect";
 
 /** The server's 409 when the run was reaped (lease lapsed) or already finished: not another run's hold. */
 export const RUN_LAPSED_REASON = "run lapsed (409 not running)";
@@ -98,19 +97,18 @@ export function classifyOutcome(outcome: Outcome): Verdict {
   }
   if (outcome.boardNotFound) return { kind: "permanent", reason: "404 board gone" };
   const issues = outcome.issues;
-  const breaker = issues.find((i) => {
-    const meta = i as { host?: unknown; breaker?: unknown };
+  for (const issue of issues) {
+    const meta = issue as { host?: unknown; breaker?: unknown };
     const fromBreaker =
       meta.breaker === true || (typeof meta.host === "string" && meta.host !== "");
-    return i.retryAfterMs !== undefined && i.retryable !== true && fromBreaker;
-  });
-  if (breaker)
+    if (issue.retryAfterMs === undefined || issue.retryable === true || !fromBreaker) continue;
     return {
       kind: "refused",
-      host: (breaker as { host?: string }).host ?? hostFromMessage(breaker.message),
-      retryAfterMs: breaker.retryAfterMs!,
-      reason: breaker.message.slice(0, 120),
+      host: typeof meta.host === "string" ? meta.host : hostFromMessage(issue.message),
+      retryAfterMs: issue.retryAfterMs,
+      reason: issue.message.slice(0, 120),
     };
+  }
   const retry = issues.find((i) => i.retryable === true);
   if (retry) {
     const lapsed = retry.status === 409 && NOT_RUNNING.test(retry.message);

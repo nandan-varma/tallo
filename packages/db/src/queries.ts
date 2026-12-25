@@ -33,7 +33,7 @@ export function ftsScope(
     const words = entry.toLowerCase().match(/[\p{L}\p{N}]+/gu);
     if (!words) return [];
     const quoted = words.map((w) => `"${w}"`);
-    return [quoted.length > 1 ? `(${quoted.join(" ")})` : (quoted[0] as string)];
+    return [quoted.length > 1 ? `(${quoted.join(" ")})` : quoted.join(" ")];
   });
   return alternatives.length > 0 ? `${column} : (${alternatives.join(" OR ")})` : undefined;
 }

@@ -23,11 +23,12 @@ function compensation(value: unknown): Money[] {
   const min = num(c.min);
   const max = num(c.max);
   if (!min && !max) return [];
+  const currency = str(c.currency);
   return [
     {
       ...(min ? { min } : {}),
       ...(max ? { max } : {}),
-      ...(str(c.currency) ? { currency: str(c.currency) } : {}),
+      ...(currency ? { currency } : {}),
       interval: PERIODS[(str(c.period) ?? "").toUpperCase()] ?? "unknown",
       component: "base",
     },
@@ -111,6 +112,12 @@ export const smartrecruiters: Platform = {
       const title = str(section.title);
       return text ? [`<h3>${title ?? ""}</h3>${text}`] : [];
     });
+    const companyName = str(company.name);
+    const locationAddress = str(loc.address);
+    const locationPostalCode = str(loc.postalCode);
+    const experienceLevel = str(obj(j("experienceLevel")).label);
+    const industry = str(obj(j("industry")).label);
+    const language = str(obj(j("language")).code);
     return {
       postingId,
       title: str(j("name")) ?? "",
@@ -138,17 +145,15 @@ export const smartrecruiters: Platform = {
       compensation: compensation(j("compensation")),
       experience: [],
       extras: {
-        ...(str(company.name) ? { companyName: str(company.name) } : {}),
-        ...(str(loc.address) ? { locationAddress: str(loc.address) } : {}),
-        ...(str(loc.postalCode) ? { locationPostalCode: str(loc.postalCode) } : {}),
-        ...(str(obj(j("experienceLevel")).label)
-          ? { experienceLevel: str(obj(j("experienceLevel")).label) }
-          : {}),
-        ...(str(obj(j("industry")).label) ? { industry: str(obj(j("industry")).label) } : {}),
+        ...(companyName ? { companyName } : {}),
+        ...(locationAddress ? { locationAddress } : {}),
+        ...(locationPostalCode ? { locationPostalCode } : {}),
+        ...(experienceLevel ? { experienceLevel } : {}),
+        ...(industry ? { industry } : {}),
         ...(arr(j("customField")).length
           ? { customFields: pairs(j("customField"), "fieldLabel", "valueLabel") }
           : {}),
-        ...(str(obj(j("language")).code) ? { language: str(obj(j("language")).code) } : {}),
+        ...(language ? { language } : {}),
       },
     };
   },

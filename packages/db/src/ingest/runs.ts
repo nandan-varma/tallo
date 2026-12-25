@@ -141,9 +141,11 @@ export async function reapStaleRuns(
     // still running are picked up by the next pass. The guard is what keeps a failure from being counted
     // for a run this reap did not flip.
     const statements: BatchItem<"sqlite">[] = [];
-    const flips: number[] = [];
+    const flips: { statement: number; sourceId: string; since: number | undefined }[] = [];
     for (const sourceId of boards) {
-      const { ids } = byBoard.get(sourceId)!;
+      const group = byBoard.get(sourceId);
+      if (!group) throw new Error(`Missing run group for source ${sourceId}`);
+      const { ids } = group;
       const untouched = sql`(SELECT count(*) FROM ${runs} WHERE ${runs.sourceId} = ${sourceId} AND ${runs.status} = 'running' AND ${runs.id} IN ${jsonIds(ids)}) = ${ids.length}`;
       const b = health.get(sourceId);
       if (b && current.has(sourceId)) {
@@ -179,14 +181,12 @@ export async function reapStaleRuns(
           .where(and(eq(runs.status, "running"), sql`${runs.id} IN ${jsonIds(ids)}`, untouched))
           .returning({ id: runs.id }),
       );
-      flips.push(statements.length - 1);
+      flips.push({ statement: statements.length - 1, sourceId, since: group.wroteSince });
     }
     const results = (await batch(db, statements)) as { id: string }[][];
-    for (const [n, i] of flips.entries()) {
-      const flipped = results[i]?.length ?? 0;
+    for (const { statement, sourceId, since } of flips) {
+      const flipped = results[statement]?.length ?? 0;
       reaped += flipped;
-      const sourceId = boards[n]!;
-      const since = byBoard.get(sourceId)!.wroteSince;
       // As finalize does, reach back at least DEDUPE_WINDOW: the collector's clock stamps startedAt.
       if (flipped > 0 && since !== undefined)
         regroups.push([sourceId, Math.min(since, now - DEDUPE_WINDOW)]);

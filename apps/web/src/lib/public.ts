@@ -175,12 +175,15 @@ function parseCost(value: string | null): UpstreamCost | null {
   if (value === null) return null;
   try {
     const parsed = JSON.parse(value) as Record<string, unknown>;
-    const figure = (name: string) => (typeof parsed[name] === "number" ? parsed[name] : null);
+    const figure = (name: string): number | null => {
+      const raw = parsed[name];
+      return typeof raw === "number" ? raw : null;
+    };
     return {
-      statements: figure("statements") as number | null,
-      rows_read: figure("rows_read") as number | null,
-      rows_written: figure("rows_written") as number | null,
-      rows_returned: figure("rows_returned") as number | null,
+      statements: figure("statements"),
+      rows_read: figure("rows_read"),
+      rows_written: figure("rows_written"),
+      rows_returned: figure("rows_returned"),
     };
   } catch {
     return null;

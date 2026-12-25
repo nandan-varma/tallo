@@ -23,7 +23,7 @@ export const workable: Platform = {
     );
     if (typeof data !== "object" || data === null || Array.isArray(data))
       throw new SchemaError("Expected object at widget response");
-    for (const job of rows((data as Record<string, unknown>).jobs, "jobs"))
+    for (const job of rows(obj(data).jobs, "jobs"))
       yield { id: id(job.shortcode) ?? "", listing: job };
     return { complete: true, emptyIsAuthoritative: false };
   },
@@ -31,7 +31,7 @@ export const workable: Platform = {
   map({ id: postingId, listing }) {
     const j = lookup(listing);
     const remote = j("telecommuting") === true;
-    const text = (key: string) => str(j(key)) || undefined;
+    const text = (key: string) => str(j(key));
     const jobCity = text("city");
     const jobState = text("state");
     const jobCountry = text("country");
@@ -61,6 +61,10 @@ export const workable: Platform = {
           ...(remote ? { remote: true } : {}),
         },
       });
+    const jobFunction = text("function");
+    const industry = text("industry");
+    const education = text("education");
+    const experience = text("experience");
     return {
       postingId,
       title: str(j("title")) ?? "",
@@ -77,10 +81,10 @@ export const workable: Platform = {
       experience: [],
       extras: {
         ...(createdAt && createdAt !== postedAt ? { createdAt } : {}),
-        ...(text("function") ? { function: text("function") as string } : {}),
-        ...(text("industry") ? { industry: text("industry") as string } : {}),
-        ...(text("education") ? { education: text("education") as string } : {}),
-        ...(text("experience") ? { experience: text("experience") as string } : {}),
+        ...(jobFunction ? { function: jobFunction } : {}),
+        ...(industry ? { industry } : {}),
+        ...(education ? { education } : {}),
+        ...(experience ? { experience } : {}),
       },
     };
   },

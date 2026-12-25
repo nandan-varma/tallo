@@ -184,10 +184,11 @@ export const breezy: Platform = {
     const remoteDetailsLabel = primaryPlace.remoteDetailsLabel;
     const companyName = str(company.name) ?? hiringName;
     const employmentType = str(type.name);
-    const description = listingDescription(l.description, postingDescription);
+    const typeId = str(type.id);
+    const description = describe(l.description ?? postingDescription);
     const extras: JsonObject = {
       ...(postingEmploymentType ? { schemaEmploymentType: postingEmploymentType } : {}),
-      ...(str(type.id) ? { employmentTypeCode: str(type.id) } : {}),
+      ...(typeId ? { employmentTypeCode: typeId } : {}),
       ...(remoteType ? { remoteType } : {}),
       ...(remoteDetailsLabel ? { remoteDetails: remoteDetailsLabel } : {}),
       ...(companyName ? { companyName } : {}),
@@ -210,7 +211,7 @@ export const breezy: Platform = {
         remoteMode ??
         (primaryPlace.isRemote || jobLocationType === "TELECOMMUTE" ? "remote" : undefined),
       department: str(l.department),
-      employmentType: employmentType ?? str(type.id),
+      employmentType: employmentType ?? typeId,
       postedAt: str(l.published_date) ?? datePosted,
       expiresAt: str(posting.validThrough),
       compensation,
@@ -219,10 +220,6 @@ export const breezy: Platform = {
     };
   },
 };
-
-function listingDescription(feed: unknown, page: unknown): string {
-  return describe(feed ?? page);
-}
 
 /** Source fields intentionally ignored: board branding/config, internal ids, and JSON-LD duplicates of the feed. */
 export const IGNORED_FIELDS = [

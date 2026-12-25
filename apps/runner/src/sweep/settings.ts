@@ -71,8 +71,6 @@ const paced = (def: LaneDef, maxRequestsPerSecond: number): LaneDef => ({
 });
 
 /**
- * Defaults from the old scripts/sweep.ts: about 40 boards in flight in total.
- *
  * For a single-host lane `concurrency` is not a politeness setting - `perHost` is, and it is shared by every board of
  * the lane, so the requests one host sees do not grow with more boards. Concurrency is how much *ingest* work the
  * lane may overlap. Measured on 25 Greenhouse boards: ~1 source request and ~7 ingest calls a board, wall 1.8 s of
@@ -138,7 +136,7 @@ export const LANES: LaneDef[] = [
     ),
   ),
   // Heavy: Walmart's first sync is ~15,000 requests.
-  // Walmart is latency-bound, not gap-bound: a job page takes about 0.7 s, so the old ceiling of 3 requests in
+  // Walmart is latency-bound, not gap-bound: a job page takes about 0.7 s, so a ceiling of 3 requests in
   // parallel capped it near 2 a second. 8 in parallel reaches ~11 a second, which leaves the start gap as the
   // limit: measured 240 requests a minute, exactly one every 250 ms, so the floor goes to 200 ms (5 a second).
   heavy(lane("walmart", ["walmart"], 1, 3, 700, undefined, 8, 200)),
@@ -168,7 +166,7 @@ export const LANES: LaneDef[] = [
   ),
   multiHost(
     // Heavy: the other employer-owned sites (TalentBrew, Phenom, SuccessFactors, FedEx) and the Eightfold
-    // tenants added in #339. The Eightfold search hosts use fixed floors (1 request/s, Qualcomm 2.5 s because it
+    // tenants. The Eightfold search hosts use fixed floors (1 request/s, Qualcomm 2.5 s because it
     // throttles above ~30 requests a minute); the idle-host picker spreads the small number of boards so each host
     // keeps its own fixed pace.
     heavy(

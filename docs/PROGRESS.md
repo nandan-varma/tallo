@@ -21,12 +21,13 @@ heartbeat request every 5 minutes; a silent run is reaped after 30 minutes. Paci
 cap, a 10-requests-per-changed-posting loop guard). Postings from a board that has not listed completely for 14
 days are hidden from search.
 
-## Catalog (2026-12-24 22:20 UTC snapshot)
+## Catalog (2026-12-25 10:51 UTC snapshot)
 
-Open jobs 634,920 on 11,486 boards across 36 platforms. 10,216 boards (89%) listed in the last day and
-10,235 (89%) in the last 7 days; 404 boards had recent failures, 0 partial runs, 0 retired boards. The
-snapshot is served at `/status` and `/status.json`; catalog recount runs daily (#401). Best Buy was retired after this
-snapshot (#385), leaving 35 platforms and 11,485 boards.
+Open jobs 634,920 on 11,488 boards across 35 platforms. 11,401 boards (99%) listed in the last 7 days and 1,525
+in the last day: the snapshot fell between sweep passes, after the sweep was stopped for the release (the previous
+day's figure was 10,216, 89%). 114 boards have failed runs since their last complete listing; 0 dead. The snapshot
+is served at `/status` and `/status.json`; the catalog recount runs daily (#401). The orphan boards `gem:durin`
+and `bestbuy:jobs.bestbuy.com` were retired from the catalog on 2026-12-25.
 
 ## What is settled
 

@@ -121,9 +121,10 @@ export function createApi(
     /** Clear dead status and the 404 streak of these boards, and make them due now. */
     reviveSources: (sources: string[]) =>
       client.post("v1/admin/sources/revive", { json: { sources } }).json<{ revived: string[] }>(),
-    /** Retire reviewed boards; `dryRun` is explicit so a preview can never delete. */
+    /** Release the running runs of stopped collector processes; their boards are due again at once. */
     abandonRuns: (sources: string[]) =>
       client.post("v1/admin/runs/abandon", { json: { sources } }).json<{ abandoned: number }>(),
+    /** Retire reviewed boards; `dryRun` is explicit so a preview can never delete. */
     retireSources: (sources: string[], dryRun: boolean) =>
       client
         .post("v1/admin/sources/retire", { json: { sources, dryRun } })

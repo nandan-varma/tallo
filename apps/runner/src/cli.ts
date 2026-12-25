@@ -6,7 +6,7 @@ import { createPlatformLimiter } from "@tallo/collect";
 import { Command, InvalidArgumentError } from "commander";
 import PQueue from "p-queue";
 import pino from "pino";
-import { createApi, type MaintenancePage } from "./api.ts";
+import { createApi } from "./api.ts";
 import { discover, writeAccepted } from "./discover.ts";
 import { deadSources, dueSources, formatDead, STALE_HOURS } from "./due.ts";
 import { createPooledFetch } from "./net.ts";
@@ -248,21 +248,6 @@ const maintenancePageOptions = (command: Command) =>
     .option("--pages <n>", "at most n pages", numberFlag("--pages", 1), 1)
     .option("--limit <n>", "items per page", numberFlag("--limit", 1));
 
-/** Follow list cursors for at most `pages` pages, logging one summary per page. */
-async function maintenancePages(
-  name: string,
-  pages: number,
-  run: (cursor: string | null) => Promise<MaintenancePage>,
-): Promise<void> {
-  let cursor: string | null = null;
-  for (let page = 1; page <= pages; page++) {
-    const result = await run(cursor);
-    log.info({ command: `maintenance ${name}`, page, ...result }, "maintenance page");
-    if (!result.nextCursor) break;
-    cursor = result.nextCursor;
-  }
-}
-
 maintenancePageOptions(
   maintenance
     .command("purge")
@@ -302,9 +287,13 @@ maintenancePageOptions(
   const dryRun = Boolean(opts.dryRun);
   const limit = (opts.limit as number | undefined) ?? 1000;
   const pages = opts.pages as number;
-  await maintenancePages("jd-orphans", pages, (cursor) =>
-    api.maintenanceJdOrphans({ dryRun, limit, cursor }),
-  );
+  let cursor: string | null = null;
+  for (let page = 1; page <= pages; page++) {
+    const result = await api.maintenanceJdOrphans({ dryRun, limit, cursor });
+    log.info({ command: "maintenance jd-orphans", page, ...result }, "maintenance page");
+    if (!result.nextCursor) break;
+    cursor = result.nextCursor;
+  }
 });
 
 program
@@ -401,7 +390,7 @@ registerSweep(program, {
   log,
   need,
   loadSources: () => loadSources(SOURCES_DIR),
-  numberFlag: (flag, min) => numberFlag(flag, min),
+  numberFlag,
 });
 
 await program.parseAsync();

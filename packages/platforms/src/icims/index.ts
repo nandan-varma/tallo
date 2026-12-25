@@ -273,7 +273,10 @@ export const icims: Platform = {
           ?.value,
       );
     const places = arr(ld("jobLocation")).map((p) => obj(obj(p).address));
-    const real = (v: unknown) => (str(v) && str(v) !== "UNAVAILABLE" ? str(v) : undefined);
+    const real = (v: unknown) => {
+      const text = str(v);
+      return text && text !== "UNAVAILABLE" ? text : undefined;
+    };
     const structure = (a: JsonObject | undefined) => ({
       city: real(a?.addressLocality),
       region: real(a?.addressRegion),
@@ -367,10 +370,11 @@ function mapJibe(postingId: string, listing: Json, host: string) {
           },
         ]
       : [];
+  const slug = str(j("slug"));
   return {
     postingId,
     title: str(j("title")) ?? "",
-    url: str(j("slug")) ? `https://${host}/jobs/${str(j("slug"))}` : undefined,
+    url: slug ? `https://${host}/jobs/${slug}` : undefined,
     applyUrl: str(j("apply_url")),
     description: describe(j("description"), j("responsibilities"), j("qualifications")),
     locations: locations([

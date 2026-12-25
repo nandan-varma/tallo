@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { SourceConfig } from "@tallo/contracts";
-import { isDeadOrRetiring, type SourceState } from "../due.ts";
+import { isDeadOrRetiring, type SourceState, STALE_HOURS } from "../due.ts";
 import type { LaneDef } from "./settings.ts";
 
 /**
@@ -147,16 +147,19 @@ function laneNumbers(entries: BoardEntry[], now: number): LaneFreshness {
  * Aggregates of the index: overall and per lane. Skipped, dead and laneless boards are counted apart, not aged: a
  * sweep can neither refresh them nor be blamed for them.
  */
-export function summarize(entries: BoardEntry[], now: number, staleHours = 20): Freshness {
+export function summarize(entries: BoardEntry[], now: number, staleHours = STALE_HOURS): Freshness {
   const live = entries.filter((e) => !e.skipped && !e.dead);
-  const counted = live.filter((e) => e.lane !== null);
+  const counted = live.filter((e): e is BoardEntry & { lane: string } => e.lane !== null);
   const times = counted
     .flatMap((e) => (e.lastCompletedAt ? [Date.parse(e.lastCompletedAt)] : []))
     .sort((a, b) => a - b);
   const median = times.length ? times[Math.floor((times.length - 1) / 2)] : undefined;
   const byLane = new Map<string, BoardEntry[]>();
-  for (const e of counted)
-    byLane.set(e.lane ?? "none", [...(byLane.get(e.lane ?? "none") ?? []), e]);
+  for (const e of counted) {
+    const list = byLane.get(e.lane);
+    if (list) list.push(e);
+    else byLane.set(e.lane, [e]);
+  }
   return {
     updatedAt: new Date(now).toISOString(),
     ...laneNumbers(counted, now),
@@ -199,9 +202,13 @@ export function parseChoices(text: string): BoardChoices {
   const list = (key: "pinned" | "skipped") => {
     const v = raw[key];
     if (v === undefined) return new Set<string>();
-    if (!Array.isArray(v) || v.some((x) => typeof x !== "string"))
-      throw new Error(`boards.json: ${key} must be a list of board ids`);
-    return new Set(v as string[]);
+    if (!Array.isArray(v)) throw new Error(`boards.json: ${key} must be a list of board ids`);
+    const ids: string[] = [];
+    for (const x of v) {
+      if (typeof x !== "string") throw new Error(`boards.json: ${key} must be a list of board ids`);
+      ids.push(x);
+    }
+    return new Set(ids);
   };
   return { pinned: list("pinned"), skipped: list("skipped") };
 }

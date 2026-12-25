@@ -152,7 +152,7 @@ export const tiktok: Platform = {
         throw new SchemaError("TikTok listing has no job_post_list");
       if (!data.job_post_list.every(isObject))
         throw new SchemaError("TikTok listing row is not an object");
-      const page = data.job_post_list as JsonObject[];
+      const page = data.job_post_list;
       if (total === undefined) total = count;
       else if (count !== total) {
         complete = false;

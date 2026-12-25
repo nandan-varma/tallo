@@ -152,11 +152,7 @@ const RETRY_STATUS_CODES = [408, 413, 429, 500, 501, 502, 503, 504, 505, 506, 50
 function errorText(data: unknown): string {
   if (typeof data === "string") return data;
   if (data === undefined) return "";
-  try {
-    return JSON.stringify(data);
-  } catch {
-    return String(data);
-  }
+  return JSON.stringify(data) ?? "";
 }
 
 /** The Tallo ingest protocol over HTTP, shared by the Mac runner and the AWS canary. */

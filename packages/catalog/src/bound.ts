@@ -79,15 +79,21 @@ export function boundFacts(input: JobFacts): Bounded {
   cap("experience", MAX_EXPERIENCE);
   if (new TextEncoder().encode(JSON.stringify(rich)).byteLength > MAX_FACTS_BYTES) {
     notes.push(`facts exceed ${MAX_FACTS_BYTES} bytes; arrays cut to 10 entries, extras dropped`);
-    for (const key of ["locations", "compensation", "experience"])
-      if (Array.isArray(rich[key])) rich[key] = (rich[key] as unknown[]).slice(0, 10);
+    for (const key of ["locations", "compensation", "experience"]) {
+      const list = rich[key];
+      if (Array.isArray(list)) rich[key] = list.slice(0, 10);
+    }
     rich.extras = {};
     while (new TextEncoder().encode(JSON.stringify(rich)).byteLength > MAX_FACTS_BYTES) {
-      const largest = ["locations", "compensation", "experience"]
-        .filter((key) => Array.isArray(rich[key]) && rich[key].length > 0)
-        .sort((a, b) => JSON.stringify(rich[b]).length - JSON.stringify(rich[a]).length)[0];
+      let largest: { list: unknown[]; size: number } | undefined;
+      for (const key of ["locations", "compensation", "experience"]) {
+        const list = rich[key];
+        if (!Array.isArray(list) || list.length === 0) continue;
+        const size = JSON.stringify(list).length;
+        if (!largest || size > largest.size) largest = { list, size };
+      }
       if (!largest) throw new Error("facts exceed size limit after bounding");
-      (rich[largest] as unknown[]).pop();
+      largest.list.pop();
     }
   }
   facts.facts = rich;

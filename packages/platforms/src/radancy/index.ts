@@ -137,7 +137,7 @@ async function* listSearch(
       total ??= Number(/data-total-results="(\d+)"/.exec(html)?.[1]);
       let rows = 0;
       for (const match of html.matchAll(RESULT_URL)) {
-        const [, href, id] = match as unknown as [string, string, string];
+        const [, href = "", id = ""] = match;
         rows++;
         if (seen.has(id)) continue;
         seen.add(id);
@@ -154,9 +154,11 @@ async function* listSearch(
   );
   const total = Number(/data-total-results="(\d+)"/.exec(html)?.[1]);
   if (!Number.isFinite(total)) throw new SchemaError("Radancy search response without a total");
-  const facets = [...filters.matchAll(FACET)].map(
-    (m) => ({ type: m[1], id: m[2], count: Number(m[3]) }) as Facet,
-  );
+  const facets: Facet[] = [...filters.matchAll(FACET)].map((m) => ({
+    type: m[1] ?? "",
+    id: m[2] ?? "",
+    count: Number(m[3]),
+  }));
   const queries: (Facet | undefined)[] = [];
   if (total <= SEARCH_CAP) queries.push(undefined);
   else
@@ -251,10 +253,11 @@ export const radancy: Platform = {
     const listingUrl = str(lookup(listing)("url"));
     const ldUrl = str(ld("url"));
     const rowEmployment = ld("employmentType");
+    const statedEmployment = stated(rowEmployment);
     const employmentTypes = Array.isArray(rowEmployment)
       ? arr(rowEmployment).flatMap((value) => str(value) ?? [])
-      : stated(rowEmployment)
-        ? [stated(rowEmployment) as string]
+      : statedEmployment
+        ? [statedEmployment]
         : [];
     const jobLocationType = stated(ld("jobLocationType"));
     const applicantLocationRequirements = applicantRegions(ld("applicantLocationRequirements"));

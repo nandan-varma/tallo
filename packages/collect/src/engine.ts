@@ -168,11 +168,9 @@ function httpFor(source: SourceConfig, options: EngineOptions, counter: Counter)
   const platform = platformFor(source);
   const { meter } = options;
   return createHttp({
-    ...(options.fetch ? { fetch: options.fetch } : {}),
-    ...(options.retryDelay ? { retryDelay: options.retryDelay } : {}),
-    ...(options.maxResponseBytes !== undefined
-      ? { maxResponseBytes: options.maxResponseBytes }
-      : {}),
+    fetch: options.fetch,
+    retryDelay: options.retryDelay,
+    maxResponseBytes: options.maxResponseBytes,
     allowedHosts: platform.hosts,
     limiter: options.limiter ?? createPlatformLimiter(),
     onRequest: () => {
@@ -467,7 +465,13 @@ async function fetchDetails(
       const missing = new Set(result.missingBlobs);
       const byHash = new Map(batch.map((p) => [p.facts.jdHash, p.jd]));
       await Promise.all(
-        [...missing].map((hash) => uploads.add(() => ingest.putJd(hash, byHash.get(hash)!))),
+        [...missing].map((hash) =>
+          uploads.add(() => {
+            const jd = byHash.get(hash);
+            if (jd === undefined) throw new Error(`No description in batch for hash ${hash}`);
+            return ingest.putJd(hash, jd);
+          }),
+        ),
       );
       result = await ingest.applyJobs(
         plan.runId,
@@ -517,11 +521,12 @@ async function fetchDetails(
         if (stop || failure) return;
         started++;
         try {
-          const full = platform.detail
+          const detailFn = platform.detail;
+          const full = detailFn
             ? {
                 ...posting,
                 detail: await timed(options.meter, "detailMs", () =>
-                  platform.detail!(plan.source, posting, ctx),
+                  detailFn(plan.source, posting, ctx),
                 ),
               }
             : posting;
@@ -727,8 +732,8 @@ async function collectMetered(
       ]);
       return lapsedOutcome(body, await options.ingest.finalize(plan.runId, body), 0);
     }
-    if (details.stop)
-      return await finishStopped(options, plan, { ...details, stop: details.stop }, counter);
+    const { stop } = details;
+    if (stop) return await finishStopped(options, plan, { ...details, stop }, counter);
     return await complete(options, plan, details, counter);
   } finally {
     release();

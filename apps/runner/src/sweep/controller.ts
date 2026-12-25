@@ -203,7 +203,7 @@ export class Sweep {
 
   event(message: string, level: "info" | "warn" = "info"): void {
     const line = JSON.stringify({ t: new Date(this.now()).toISOString(), level, message });
-    this.events.push(`${line}`);
+    this.events.push(line);
     if (this.events.length > 200) this.events.shift();
     try {
       mkdirSync(dirname(this.opts.paths.events), { recursive: true });
@@ -366,7 +366,7 @@ export class Sweep {
       return;
     }
     const record = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
-    const lanes = record?.lanes as Record<string, LearnedLane> | undefined;
+    const lanes = record?.lanes as Record<string, unknown> | undefined;
     if (!lanes || typeof lanes !== "object" || Array.isArray(lanes)) {
       this.event("Invalid learned state ignored", "warn");
     } else {
@@ -675,8 +675,9 @@ export class Sweep {
       return;
     }
     const names = this.lanes.map((l) => l.name);
-    const before = this.lastControl ? readEdits(safeParse(this.lastControl), names).edits : [];
-    const stampsBefore = stampsOf(safeParse(this.lastControl));
+    const previous = this.lastControl ? safeParse(this.lastControl) : undefined;
+    const before = this.lastControl ? readEdits(previous, names).edits : [];
+    const stampsBefore = stampsOf(previous);
     const stampsNow = stampsOf(raw);
     this.lastControl = text;
     const { edits, errors } = readEdits(raw, names);
@@ -736,6 +737,7 @@ export class Sweep {
           (min, d) => (min === null || d.notBefore < min ? d.notBefore : min),
           null,
         );
+        const slowdown = l.hostSlowdown();
         const laneState = !s.enabled
           ? "disabled"
           : l.finished
@@ -776,8 +778,8 @@ export class Sweep {
             gapMs: s.gapMs,
             gapFloorMs: s.floorMs ?? s.gapMs,
             pods: l.pods(),
-            hostsSlowed: l.hostSlowdown().slowed,
-            worstHostGapMs: l.hostSlowdown().worstGapMs,
+            hostsSlowed: slowdown.slowed,
+            worstHostGapMs: slowdown.worstGapMs,
             boardsPerMin: round(rate.boardsPerMin),
             requestsPerMin: round(rate.requestsPerMin),
             etaMin: rate.boardsPerMin > 0 && left > 0 ? Math.round(left / rate.boardsPerMin) : null,

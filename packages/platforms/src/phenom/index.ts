@@ -55,6 +55,7 @@ const MAX_OFFSET = 10_000;
 const SORTS = ["", "Most recent", "Most relevant"] as const;
 const PATH = /^[a-z]{2,6}\/[a-z]{2}$/;
 const LANG = /^[a-z]{2}_[a-z]{2}$/;
+const VOLATILE_FIELDS = new Set(["ml_skills", "ml_job_parser", "badge"]);
 
 const pathOf = (source: SourceConfig) =>
   typeof source.params.path === "string" ? source.params.path : "us/en";
@@ -227,8 +228,9 @@ export const phenom: Platform = {
 
   // `ml_*` are the site's machine-derived guesses (skills, teasers) and `badge` a UI label; none is a stated fact.
   fingerprint(listing) {
-    const volatile = new Set(["ml_skills", "ml_job_parser", "badge"]);
-    return Object.fromEntries(Object.entries(obj(listing)).filter(([key]) => !volatile.has(key)));
+    return Object.fromEntries(
+      Object.entries(obj(listing)).filter(([key]) => !VOLATILE_FIELDS.has(key)),
+    );
   },
 
   map({ id: postingId, listing, detail }, source) {
