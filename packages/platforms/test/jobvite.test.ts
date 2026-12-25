@@ -39,6 +39,22 @@ describe("jobvite", () => {
     expect(job.extras).not.toHaveProperty("hiringManager");
   });
 
+  it("reads the feed's remote type: Remote and Hybrid Remote, never the negated No Remote", async () => {
+    const xml = ["Remote", "Hybrid Remote", "No Remote"]
+      .map(
+        (v, i) =>
+          `<job><id>r${i}</id><title>Role</title><remote_x0020_type>${v}</remote_x0020_type></job>`,
+      )
+      .join("");
+    const { items } = await drain(jobvite.list(src, textCtx(`<result>${xml}</result>`).ctx));
+    expect(items.map((item) => jobvite.map(item, src).workMode)).toEqual([
+      "remote",
+      "hybrid",
+      undefined,
+    ]);
+    expect(jobvite.map(items[2]!, src).extras.remoteType).toBe("No Remote");
+  });
+
   it("handles a feed with a single job and does not guess an invalid date", async () => {
     const xml =
       "<result><job><id>a1</id><title>Cook</title><category>Kitchen</category><date>2/30/2026</date></job></result>";

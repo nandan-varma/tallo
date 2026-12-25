@@ -18,6 +18,8 @@ describe("bamboohr", () => {
     expect(job.department).toBe("Culinary Offshore");
     expect(job.postedAt).toBe("2025-06-27");
     expect(job.locations[0]).toMatchObject({ city: "Alvin", region: "Texas", primary: true });
+    // locationType "1": the careers page shows "Alvin, Texas (Remote)" for this posting.
+    expect(job.workMode).toBe("remote");
     expect(job.description).toContain("offshore");
     // Pay is free text ("$14.50 and up DOE"): kept as stated, never typed.
     expect(job.compensation).toEqual([]);
@@ -29,6 +31,18 @@ describe("bamboohr", () => {
     const job = bamboohr.map(items[1]!, src);
     expect(job.title).toBeTruthy();
     expect(job.description).toBe("");
+  });
+  it("reads locationType as the careers page shows it: 1 remote, 2 hybrid, 0 nothing stated", () => {
+    const mode = (locationType: string, isRemote = false) =>
+      bamboohr.map(
+        { id: "1", listing: { jobOpeningName: "Role", locationType, isRemote }, detail: undefined },
+        src,
+      ).workMode;
+    expect(mode("1")).toBe("remote");
+    expect(mode("2")).toBe("hybrid");
+    expect(mode("0")).toBeUndefined();
+    expect(mode("7")).toBeUndefined();
+    expect(mode("0", true)).toBe("remote");
   });
   it("never invents a Remote location text when the source states no place", () => {
     const job = bamboohr.map(

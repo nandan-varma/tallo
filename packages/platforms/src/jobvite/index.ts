@@ -25,9 +25,13 @@ const parser = new XMLParser({
   isArray: (name) => name === "job",
 });
 
-/** Jobvite's `remote_x0020_type` values. */
+/**
+ * Jobvite's `remote_x0020_type` values. The feed states `Remote`, `Hybrid Remote` or `No Remote`; the negated
+ * `No Remote` is kept in extras, not read as on-site.
+ */
 export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
   ...COMMON_WORK_MODES,
+  "hybrid remote": "hybrid",
 };
 
 /** `MM/DD/YYYY` (the feed's stated format) to `YYYY-MM-DD`; anything else is not guessed at. */
@@ -42,7 +46,7 @@ function feedDate(value: unknown): string | undefined {
 
 export const jobvite: Platform = {
   id: "jobvite",
-  version: 3,
+  version: 4,
   hosts: ["app.jobvite.com"],
   validate: (source) => requireKey(source, /^[A-Za-z0-9]{6,16}$/),
 
