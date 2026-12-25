@@ -4,16 +4,16 @@ import en from "i18n-iso-countries/langs/en.json" with { type: "json" };
 
 countries.registerLocale(en);
 
-/** Country names the ISO name tables do not cover, as sources write them. */
+/** Country names the ISO name tables do not cover, as sources write them. Keys have no trailing dot (it is stripped). */
 const ALIASES: Record<string, string> = {
   usa: "US",
   us: "US",
-  "u.s.": "US",
-  "u.s.a.": "US",
+  "u.s": "US",
+  "u.s.a": "US",
   america: "US",
   "united states of america": "US",
   uk: "GB",
-  "u.k.": "GB",
+  "u.k": "GB",
   england: "GB",
   scotland: "GB",
   wales: "GB",
@@ -22,6 +22,19 @@ const ALIASES: Record<string, string> = {
   uae: "AE",
   korea: "KR",
   "south korea": "KR",
+  "korea (republic of)": "KR",
+  "korea (south)": "KR",
+  italia: "IT",
+  "france, metropolitan": "FR",
+  méxico: "MX",
+  bosnia: "BA",
+  "bosnia & herzegovina": "BA",
+  turkiye: "TR",
+  "china-hong kong (sar)": "HK",
+  "chinese mainland": "CN",
+  "taiwan, china": "TW",
+  "chinese taiwan": "TW",
+  "taiwan/chinese taipei": "TW",
   "czech republic": "CZ",
   czechia: "CZ",
   "the netherlands": "NL",
