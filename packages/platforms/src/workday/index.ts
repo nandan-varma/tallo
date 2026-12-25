@@ -67,13 +67,27 @@ function leaves(facet: JsonObject, param = str(facet.facetParameter) ?? ""): Lea
   });
 }
 
-/** The unapplied facet that covers the most jobs, split into the most pieces. */
-function bestSplit(facets: Json, applied: Applied): Leaf[] | undefined {
+/**
+ * The unapplied facet to split a capped slice by. A facet whose leaf counts sum exactly to `total`
+ * partitions the slice, so every posting is reachable even for multi-valued facets whose leaves overlap
+ * (summing above the total, and missing rows that carry no value). Among exact partitions prefer one
+ * whose leaves all fit under the cap, then the fewest leaves. With no exact partition, fall back to the
+ * facet covering the most jobs, split into the most pieces, as before.
+ */
+function bestSplit(facets: Json, applied: Applied, total: number): Leaf[] | undefined {
   const options = arr(facets)
     .filter(isObject)
     .map((f) => leaves(f).filter((l) => !applied[l.param]))
     .filter((l) => l.length > 1);
+  if (!options.length) return undefined;
   const coverage = (l: Leaf[]) => l.reduce((n, x) => n + x.count, 0);
+  const largest = (l: Leaf[]) => Math.max(...l.map((x) => x.count));
+  const exact = options.filter((l) => coverage(l) === total);
+  if (exact.length) {
+    const fits = exact.filter((l) => largest(l) <= CAP);
+    const pool = fits.length ? fits : exact;
+    return pool.sort((a, b) => a.length - b.length || largest(a) - largest(b))[0];
+  }
   return options.sort((a, b) => coverage(b) - coverage(a) || b.length - a.length)[0];
 }
 
@@ -156,13 +170,9 @@ async function* slice(
     for (const job of page) {
       const path = str(job.externalPath);
       if (!path) {
-        // No id, so no catalog row can exist for it: skipping it cannot close anything. It is
-        // reported once and does not make the listing incomplete (see `list`, which still counts it).
-        const content = JSON.stringify(job);
-        if (!state.unidentified.has(content)) {
-          state.unidentified.add(content);
-          ctx.record({ code: "schema", message: "Workday posting without externalPath skipped" });
-        }
+        // No id, so no catalog row can exist for it: skipping it cannot close anything. It does not
+        // make the listing incomplete; `list` counts it and reports the skipped total once.
+        state.unidentified.add(JSON.stringify(job));
         continue;
       }
       covered.add(path);
@@ -171,10 +181,10 @@ async function* slice(
       yield { id: path, listing: job };
     }
     if (offset === 0 && total >= CAP) {
-      const leaves = bestSplit(facets, applied);
+      const leaves = bestSplit(facets, applied, total);
       if (leaves) {
         yield* splitBy(leaves);
-        if (covered.size >= CAP) return total;
+        if (covered.size >= total) return total;
       }
     }
     if (page.length < PAGE) {
@@ -190,7 +200,7 @@ async function* slice(
   }
   if (total < CAP || split) return total;
   // Capped after the first page (the total grew while paging): partition by a facet and recurse.
-  const leaves = bestSplit(facets, applied);
+  const leaves = bestSplit(facets, applied, total);
   if (!leaves) {
     state.complete = false;
     ctx.record({
@@ -238,6 +248,11 @@ export const workday: Platform = {
     const state: State = { complete: true, unidentified: new Set() };
     const seen = new Set<string>();
     const total = yield* slice(source, ctx, {}, seen, state, new Set());
+    if (state.unidentified.size > 0)
+      ctx.record({
+        code: "schema",
+        message: `Workday postings without externalPath skipped: ${state.unidentified.size}`,
+      });
     // Every row the board reported is either a listed posting or an unidentified row. Only a
     // shortfall beyond both is a real gap.
     const accounted = seen.size + state.unidentified.size;
