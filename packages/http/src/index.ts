@@ -49,6 +49,12 @@ export function podKey(host: string): string {
   return m ? m[1]! : h;
 }
 
+/**
+ * The longest Retry-After a request waits out inline before its one retry. A 429 asking for longer holds the whole
+ * host in the breaker instead, so no request to it (retry or another posting) goes out before the time it named.
+ */
+const INLINE_RETRY_AFTER_MS = 120_000;
+
 /** One host's persisted breaker state. */
 export interface BreakerSnapshot {
   trips: number;
@@ -180,7 +186,7 @@ export function createHostBreaker(options: HostBreakerOptions = {}): HostBreaker
       const longRetryAfter =
         status === 429 &&
         details.retryAfterMs !== undefined &&
-        details.retryAfterMs >= currentCooldown(state);
+        details.retryAfterMs > INLINE_RETRY_AFTER_MS;
       const longWait =
         longRetryAfter && details.retryAfterMs !== undefined
           ? Math.min(maxMs, details.retryAfterMs)
@@ -512,9 +518,9 @@ export function createHttp(options: HttpOptions): Http {
       limit: options.maxRetries ?? 3,
       methods: ["get", "post"],
       statusCodes: [408, 429, 500, 502, 503, 504],
-      // ky truncates a server's Retry-After to this cap, then retries early; an early retry under
-      // a 429 burns the retry budget (Workday). Wait up to two minutes when the server asks for it.
-      maxRetryAfter: 120_000,
+      // ky truncates a server's Retry-After to this cap and would retry early; a longer one trips the breaker in
+      // `afterResponse` first, so the retry is refused instead. Wait up to two minutes inline when asked.
+      maxRetryAfter: INLINE_RETRY_AFTER_MS,
       // A timed-out request is a slow host, not a dead one: retry it like a 5xx.
       retryOnTimeout: true,
       delay: backoffMs,

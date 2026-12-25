@@ -146,8 +146,8 @@ export const LANES: LaneDef[] = [
   // Fixed 1 request/second (1000 ms floor, no probing below, one in flight): the rate Microsoft tolerated.
   heavy(lane("microsoft", ["microsoft"], 1, 1, 1000, undefined, 1, 1000)),
   // Heavy: Starbucks' search pages ~21,200 postings (~2,124 pages) and details ~21,200 postings; fixed 1 request/s
-  // is ~6.5 h for the first sync (listing ~35 min). The 90 min per-board run budget stops details and closes partial,
-  // keeping applied postings and the raw pack, so the first sync finishes in about 7 runs inside the 2 h lease.
+  // is ~6.5 h for the first sync (listing ~35 min). A run yields after 6 h and closes partial keeping its applied
+  // postings, so the first sync finishes in two runs; later syncs fetch only changed postings.
   heavy(lane("starbucks", ["starbucks"], 1, 1, 1000, undefined, 1, 1000)),
   // Heavy: Apple's own site costs ~6,800 requests.
   heavy(lane("apple", ["apple"], 2, 3, 150, undefined, 6)),

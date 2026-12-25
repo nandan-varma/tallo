@@ -31,7 +31,7 @@ export interface Tuning {
   /** 409 busy (another run holds the board): first delay, doubled, jittered, capped. Not counted in maxAttempts. */
   busyBaseMs: number;
   busyCapMs: number;
-  /** How long a held board is retried, from its first 409: the run lease (2 h) plus a margin. */
+  /** How long a held board is retried, from its first 409: the run lease (30 silent minutes) plus a margin. */
   busyMaxMs: number;
   /** A host refusal longer than this skips the board for the rest of the pass instead of waiting. */
   refusalWaitMs: number;
@@ -70,7 +70,7 @@ export const TUNING: Tuning = {
   maxAttempts: 4,
   busyBaseMs: 2 * 60_000,
   busyCapMs: 15 * 60_000,
-  busyMaxMs: 130 * 60_000,
+  busyMaxMs: 40 * 60_000,
   refusalWaitMs: 15 * 60_000,
   hostFirstGapMs: 2000,
   hostCleanRequests: 10,

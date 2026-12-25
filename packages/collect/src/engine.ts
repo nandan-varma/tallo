@@ -84,8 +84,9 @@ export interface EngineOptions {
   maxRunMs?: number;
   /**
    * Source requests one run may make. Reaching it stops the run like the time limit, but never as progress: a run
-   * that needs far more requests than its board has ever needed is a loop or a changed source, not a slow board.
-   * Unset: no cap.
+   * that needs far more requests than its work explains is a loop or a changed source, not a slow board. Unset: the
+   * listing has no cap (`maxPostings` and the time limit bound it) and the details phase may make
+   * `DETAIL_REQUESTS_PER_POSTING` per changed posting.
    */
   maxRequests?: number;
   /** How often a running run renews its lease. Default `HEARTBEAT_MS`. */
@@ -108,6 +109,12 @@ export const ISSUE_CAP = 50;
 export const MAX_RUN_MS = 6 * 3_600_000;
 /** Lease renewal interval: a sixth of the server's 30-minute lease, so a missed beat or two never loses it. */
 export const HEARTBEAT_MS = 5 * 60_000;
+
+/**
+ * Requests the details phase may make per changed posting before the run stops at its cap. A detail is one or two
+ * requests (inline retries are not counted), so only a loop or a changed source reaches it.
+ */
+export const DETAIL_REQUESTS_PER_POSTING = 10;
 
 /** Postings with a bounded field reported per run: enough to see the pattern, not enough to hide other issues. */
 const MAX_BOUND_REPORTS = 5;
@@ -135,11 +142,17 @@ const rawValidator = (stored: string | null, platform: { version: number }) =>
 /** Why a run stopped before its work was done. */
 type Stop = "budget" | "cap" | "refused";
 
+/** Source requests made by a run so far, and the cap they may reach (none while listing, unless set). */
+interface Counter {
+  requests: number;
+  cap?: number;
+}
+
 /** The per-run limits, checked before each listing page and each detail starts. */
-function limits(options: EngineOptions, startedAt: number, counter: { requests: number }) {
+function limits(options: EngineOptions, startedAt: number, counter: Counter) {
   const deadlineMs = startedAt * 1000 + (options.maxRunMs ?? MAX_RUN_MS);
   return (): Stop | undefined => {
-    if (options.maxRequests !== undefined && counter.requests >= options.maxRequests) return "cap";
+    if (counter.cap !== undefined && counter.requests >= counter.cap) return "cap";
     if (clock(options) * 1000 >= deadlineMs) return "budget";
     return undefined;
   };
@@ -149,12 +162,12 @@ function limits(options: EngineOptions, startedAt: number, counter: { requests: 
  * The request cap is `budget`: the sweep does not retry the board this pass. A listing cut at the time limit is a
  * `pagination` gap the next attempt may page through; details cut at the time limit add no issue (they continue).
  */
-const capIssue = (options: EngineOptions, phase: string): Issue => ({
+const capIssue = (counter: Counter, phase: string): Issue => ({
   code: "budget",
-  message: `${phase} stopped at the request cap (${options.maxRequests} requests)`,
+  message: `${phase} stopped at the request cap (${counter.cap} requests)`,
 });
 
-function httpFor(source: SourceConfig, options: EngineOptions, counter: { requests: number }) {
+function httpFor(source: SourceConfig, options: EngineOptions, counter: Counter) {
   const platform = platformFor(source);
   const { meter } = options;
   return createHttp({
@@ -255,7 +268,7 @@ async function listAndDiff(
   source: SourceConfig,
   runId: string,
   validator: string | undefined,
-  counter: { requests: number },
+  counter: Counter,
   issues: Issue[],
   stopped: () => Stop | undefined,
 ): Promise<{ plan: Plan } | { finished: Outcome }> {
@@ -319,7 +332,7 @@ async function listAndDiff(
   if (stop) {
     issues.push(
       stop === "cap"
-        ? capIssue(options, `Listing after ${listed.length} postings`)
+        ? capIssue(counter, `Listing after ${listed.length} postings`)
         : {
             code: "pagination",
             message: `Listing stopped at the run time limit after ${listed.length} postings`,
@@ -423,7 +436,7 @@ async function listAndDiff(
 async function fetchDetails(
   options: EngineOptions,
   plan: Plan,
-  counter: { requests: number },
+  counter: Counter,
   issues: Issue[],
   stopped: () => Stop | undefined,
 ): Promise<Details> {
@@ -574,7 +587,7 @@ async function complete(
   options: EngineOptions,
   plan: Plan,
   details: Details,
-  counter: { requests: number },
+  counter: Counter,
 ): Promise<Outcome> {
   const gone = new Set(details.gone);
   const body: Finalize = {
@@ -615,11 +628,11 @@ async function finishStopped(
   options: EngineOptions,
   plan: Plan,
   details: Details & { stop: Stop },
-  counter: { requests: number },
+  counter: Counter,
 ): Promise<Outcome> {
   const progressed = details.stop === "budget" && details.applied > 0 && plan.listing.complete;
   const issues =
-    details.stop === "cap" ? [...details.issues, capIssue(options, "Details")] : details.issues;
+    details.stop === "cap" ? [...details.issues, capIssue(counter, "Details")] : details.issues;
   const body: Finalize = {
     ...failedBody(counter.requests, clock(options), issues),
     ...(progressed ? { progressed: true } : {}),
@@ -682,7 +695,10 @@ async function collectMetered(
   options: EngineOptions,
 ): Promise<Outcome> {
   const startedAt = clock(options);
-  const counter = { requests: 0 };
+  const counter: Counter = {
+    requests: 0,
+    ...(options.maxRequests === undefined ? {} : { cap: options.maxRequests }),
+  };
   const issues: Issue[] = [];
   const stopped = limits(options, startedAt, counter);
   const create: CreateRun = {
@@ -708,6 +724,7 @@ async function collectMetered(
     );
     if ("finished" in listed) return listed.finished;
     const { plan } = listed;
+    counter.cap ??= counter.requests + DETAIL_REQUESTS_PER_POSTING * plan.changed.length;
     let details: Details;
     try {
       details = await fetchDetails(options, plan, counter, issues, stopped);

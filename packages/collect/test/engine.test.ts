@@ -12,6 +12,7 @@ import { microsoft } from "@tallo/platforms";
 import { describe, expect, it } from "vitest";
 import {
   collectSource,
+  DETAIL_REQUESTS_PER_POSTING,
   type EngineOptions,
   type Ingest,
   inThreadCpu,
@@ -676,6 +677,46 @@ describe("request cap", () => {
     expect(calls.finalize[0]?.issues).toContainEqual(
       expect.objectContaining({ code: "budget", message: expect.stringMatching(/request cap/) }),
     );
+  });
+
+  it("the default details cap never trips on a detail that retries to its limit", async () => {
+    const board: SourceConfig = {
+      id: "bamboohr:big",
+      platform: "bamboohr",
+      key: "big",
+      company: "Big",
+      params: {},
+    };
+    const template = JSON.parse(fx("bamboohr-list")).result[0];
+    const rows = Array.from({ length: 3 }, (_, i) => ({ ...template, id: String(1000 + i) }));
+    let details = 0;
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname.endsWith("/careers/list"))
+        return new Response(JSON.stringify({ meta: { totalCount: 3 }, result: rows }));
+      details++;
+      return new Response(fx("bamboohr-detail"));
+    };
+    const normal = fakeIngest();
+    expect(
+      await collectSource(board, meta, { ...options(normal.ingest), fetch: fetchImpl }),
+    ).toMatchObject({ listingComplete: true, detailsComplete: true, requests: 4 });
+
+    // Every detail fails after three inline retries: failed details, never the cap (retries are not counted).
+    const failing: typeof fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname.endsWith("/careers/list"))
+        return new Response(JSON.stringify({ meta: { totalCount: 3 }, result: rows }));
+      details++;
+      return new Response("{}", { status: 500 });
+    };
+    const retried = fakeIngest();
+    const result = await collectSource(board, meta, { ...options(retried.ingest), fetch: failing });
+    expect(result.requests).toBe(4);
+    expect(result.requests).toBeLessThan(1 + 3 * DETAIL_REQUESTS_PER_POSTING);
+    expect(retried.calls.finalize[0]?.issues.filter((i) => i.code === "detail")).toHaveLength(3);
+    expect(retried.calls.finalize[0]?.issues.some((i) => i.code === "budget")).toBe(false);
+    expect(details).toBe(15);
   });
 
   it("stops a listing at the cap without closing anything", async () => {

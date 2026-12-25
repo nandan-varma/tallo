@@ -169,6 +169,18 @@ describe("createHostBreaker", () => {
     expect(breaker.openFor("h")).toBe(600_000);
   });
 
+  it("holds the host for a Retry-After longer than the inline wait, even below the cooldown", () => {
+    const { breaker, advance } = clocked({ cooldownMs: 5 * 60_000 });
+    // Two minutes is waited out inline by the request itself: not a hold.
+    breaker.report("h", 429, { retryAfterMs: 120_000 });
+    expect(breaker.openFor("h")).toBe(0);
+    // Three minutes is longer than any request waits: nothing may ask the host before then.
+    breaker.report("h", 429, { retryAfterMs: 180_000 });
+    expect(breaker.openFor("h")).toBe(180_000);
+    advance(179_999);
+    expect(() => breaker.admit("h", "https://h/x")).toThrow(HttpError);
+  });
+
   it("openFor and state report the cooldown, probe and tripped flags", () => {
     const { breaker, advance } = clocked();
     expect(breaker.openFor("h")).toBe(0);
