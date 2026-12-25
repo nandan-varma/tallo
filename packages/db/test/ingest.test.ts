@@ -453,7 +453,7 @@ describe("getJob", () => {
 });
 
 describe("stuck runs", () => {
-  it("abandons a named board's running run at once, and leaves other boards' runs alone", async () => {
+  it("releases a named board's run at once with stopped, keeps failureCount and is due now", async () => {
     const mine = await start(T + 1000);
     const other = "other-run";
     await startRun(
@@ -467,11 +467,32 @@ describe("stuck runs", () => {
       },
       T + 1000,
     );
+    // A stop is the runner's doing: an existing failure back-off stays where it was.
+    await db
+      .update(schema.sources)
+      .set({ failureCount: 2 })
+      .where(eq(schema.sources.id, source.id));
     // Not past the lease, so the hourly reaper would not touch either run; the operator names one board.
     expect(await reapStaleRuns(db, T + 1100)).toBe(0);
-    expect(await reapStaleRuns(db, T + 1100, { sources: [source.id], leaseSeconds: 0 })).toBe(1);
+    expect(
+      await reapStaleRuns(db, T + 1100, {
+        sources: [source.id],
+        leaseSeconds: 0,
+        released: true,
+      }),
+    ).toBe(1);
     const [row] = await db.select().from(schema.runs).where(eq(schema.runs.id, mine));
     expect(row).toMatchObject({ status: "partial", closed: null });
+    expect(row?.issues).toEqual([
+      { code: "stopped", message: "Collector process stopped before finalize" },
+    ]);
+    const [board] = await db.select().from(schema.sources).where(eq(schema.sources.id, source.id));
+    expect(board).toMatchObject({
+      failureCount: 2,
+      lastStatus: "partial",
+      status: "active",
+      nextDueAt: T + 1100,
+    });
     const [still] = await db.select().from(schema.runs).where(eq(schema.runs.id, other));
     expect(still?.status).toBe("running");
   });
@@ -581,6 +602,33 @@ describe("stuck runs", () => {
         outcome: "partial",
         finishedAt: reapAt,
         failures: 1,
+        neverListed: row!.lastListedAt == null,
+      }),
+    );
+  });
+
+  it("a released abandon leaves a dead board's status, failureCount and dead interval alone", async () => {
+    await start(T + 2000);
+    await db
+      .update(schema.sources)
+      .set({ status: "dead", failureCount: 3 })
+      .where(eq(schema.sources.id, source.id));
+    const releaseAt = T + 2100;
+    expect(
+      await reapStaleRuns(db, releaseAt, {
+        sources: [source.id],
+        leaseSeconds: 0,
+        released: true,
+      }),
+    ).toBe(1);
+    const [row] = await db.select().from(schema.sources).where(eq(schema.sources.id, source.id));
+    expect(row).toMatchObject({ status: "dead", failureCount: 3, lastStatus: "partial" });
+    expect(row!.nextDueAt).toBe(
+      nextDueAt({
+        tier: row!.tier,
+        outcome: "dead",
+        finishedAt: releaseAt,
+        failures: 3,
         neverListed: row!.lastListedAt == null,
       }),
     );

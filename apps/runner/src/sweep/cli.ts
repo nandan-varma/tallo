@@ -24,6 +24,8 @@ interface Context {
 
 const defaultDir = () => process.env.TALLO_SWEEP_DIR ?? join(homedir(), "Library/Logs/tallo/sweep");
 const laneNames = LANES.map((l) => l.name);
+/** Cap on releasing in-flight runs when the sweep is killed with a second signal. */
+const ABANDON_TIMEOUT_MS = 10_000;
 
 /** `tallo sweep ...`: one adaptive in-process collection with runtime control. */
 export function registerSweep(program: Command, ctx: Context): void {
@@ -145,9 +147,39 @@ export function registerSweep(program: Command, ctx: Context): void {
       keepAwake?.on("error", () => {});
       const running = current;
       let signals = 0;
+      let exiting = false;
+      const release = (ids: string[]) => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("abandon timed out after 10 s")),
+            ABANDON_TIMEOUT_MS,
+          );
+        });
+        return Promise.race([api.abandonRuns(ids), timeout]).finally(() => clearTimeout(timer));
+      };
       const onSignal = () => {
-        if (++signals > 1) process.exit(130);
-        running.stop();
+        if (++signals === 1) {
+          running.stop();
+          return;
+        }
+        if (exiting) return;
+        exiting = true;
+        const ids = running.inFlightIds();
+        const finish = () => process.exit(130);
+        if (!ids.length) return finish();
+        // Release in-flight runs so the boards are due again at once, but never let a dead network hold the exit.
+        release(ids)
+          .then(({ abandoned }) =>
+            ctx.log.info({ boards: ids.length, abandoned }, "abandoned on exit"),
+          )
+          .catch((error) => {
+            ctx.log.warn(
+              { error: String(error), boards: ids },
+              "could not abandon in-flight runs on exit",
+            );
+          })
+          .finally(finish);
       };
       process.on("SIGINT", onSignal);
       process.on("SIGTERM", onSignal);

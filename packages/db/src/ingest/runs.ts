@@ -197,19 +197,21 @@ export function staleRunsQuery(
 
 /**
  * Marks runs still `running` past the lease as partial: the collector died before it could finalize.
- * It closes nothing (a partial run never proves a posting is gone). The run counts as a failed run
+ * It closes nothing (a partial run never proves a posting is gone). Normally the run counts as a failed run
  * for its board: `failure_count` grows and `next_due_at` follows the back-off, so a board whose
- * collector keeps dying is not re-claimed every lease. Only the board's latest run updates its
- * health (an older run reaped after a newer one finished must not undo it). A board already dead
- * keeps its dead interval. The 404 streak and status are left alone (a dead collector says nothing
- * about whether the board exists). A late finalize from the dead
- * collector is then a no-op, because the run is no longer running.
+ * collector keeps dying is not re-claimed every lease. With `released` (the operator's abandon route: the
+ * runner stopped the work, not the source) `failure_count` is left alone and `next_due_at` is now, so the
+ * board is due again at once. Only the board's latest run updates its health (an older run reaped after a
+ * newer one finished must not undo it). A board already dead keeps its dead interval and status. The 404
+ * streak and status are left alone (a dead collector says nothing about whether the board exists). A late
+ * finalize from the dead collector is then a no-op, because the run is no longer running.
  */
 export async function reapStaleRuns(
   db: Db,
   now = nowSeconds(),
-  options: { sources?: string[]; leaseSeconds?: number } = {},
+  options: { sources?: string[]; leaseSeconds?: number; released?: boolean } = {},
 ): Promise<number> {
+  const released = options.released === true;
   const stale = await staleRunsQuery(db, now, options);
   const byBoard = new Map<string, { ids: string[]; newest: number }>();
   for (const r of stale) {
@@ -258,20 +260,23 @@ export async function reapStaleRuns(
       const untouched = sql`(SELECT count(*) FROM ${runs} WHERE ${runs.sourceId} = ${sourceId} AND ${runs.status} = 'running' AND ${runs.id} IN ${jsonIds(ids)}) = ${ids.length}`;
       const b = health.get(sourceId);
       if (b && current.has(sourceId)) {
-        const failures = b.failureCount + ids.length;
+        const outcome = runOutcome({ listingComplete: false, boardNotFound: false }, b);
+        const failures = released ? b.failureCount : b.failureCount + ids.length;
+        const due = nextDueAt({
+          tier: b.tier,
+          outcome,
+          finishedAt: now,
+          failures,
+          neverListed: b.lastListedAt == null,
+        });
         statements.push(
           db
             .update(sources)
             .set({
               lastStatus: "partial",
-              failureCount: failures,
-              nextDueAt: nextDueAt({
-                tier: b.tier,
-                outcome: runOutcome({ listingComplete: false, boardNotFound: false }, b),
-                finishedAt: now,
-                failures,
-                neverListed: b.lastListedAt == null,
-              }),
+              ...(released ? {} : { failureCount: failures }),
+              // A released board is due again at once; a dead board keeps its dead interval.
+              nextDueAt: released && outcome !== "dead" ? now : due,
             })
             .where(and(eq(sources.id, sourceId), untouched)),
         );

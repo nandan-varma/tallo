@@ -250,6 +250,11 @@ export class Sweep {
     return this.lanes.reduce((n, l) => n + l.inFlight.size, 0);
   }
 
+  /** Board ids currently in flight, so a forced exit can release their runs. */
+  inFlightIds(): string[] {
+    return this.lanes.flatMap((l) => [...l.inFlight.keys()]);
+  }
+
   /**
    * A tick gap over `sleptAfterMs` means the process was frozen (Mac sleep, SIGSTOP). The calls in flight
    * during that gap failed because of the freeze, not the board: mark them so their retry costs no attempt,

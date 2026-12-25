@@ -96,7 +96,7 @@ pnpm --filter @tallo/runner tallo sync -p greenhouse -n 20      # one platform, 
 pnpm --filter @tallo/runner tallo sync --local-egress           # only the boards the cloud cannot reach
 pnpm --filter @tallo/runner tallo sync --stale-hours 144        # skip boards done within 6 days (catch-up)
 pnpm --filter @tallo/runner tallo verify greenhouse:stripe      # dry run: fields the mapper never reads
-pnpm --filter @tallo/runner tallo abandon walmart:walmart       # release a stopped run's board now, not in 2 h
+pnpm --filter @tallo/runner tallo abandon walmart:walmart       # release a stopped run's board now (due at once, not in 2 h)
 ```
 
 `tallo verify` (and `discover`) pace every host at the sweep's fixed lane/platform limits, never faster than the
@@ -125,7 +125,7 @@ then 24 h), and one that listed nothing for a week waits out the empty-board bac
 
 ```sh
 tallo sweep start --dry-run          # due boards per lane and the first few; collects nothing (refreshes freshness.json, boards-index.json and plan.json)
-tallo sweep start [lane ...]         # needs TALLO_API_URL / TALLO_INGEST_TOKEN; Ctrl-C or SIGTERM drains, twice kills
+tallo sweep start [lane ...]         # needs TALLO_API_URL / TALLO_INGEST_TOKEN; Ctrl-C or SIGTERM drains, twice stops now (releases its runs)
 tallo sweep status [--json]          # table + last 15 events (or status.json); safe any time
 tallo sweep set ashby concurrency=2 gapMs=500     # lane: concurrency ceiling perHost gapMs paused enabled
 tallo sweep set global maxInFlight=20             # global: maxInFlight paused stop
@@ -136,8 +136,10 @@ tallo sweep stop                     # graceful drain: no new boards, in-flight 
 
 **Stopping for the day.** `tallo sweep stop` (or `sweep set global stop`) drains: no new boards, in-flight boards finish,
 then the process exits. That can take as long as the biggest board already running (Workday giants ran 90 minutes), so
-for an immediate stop terminate the process twice and then `tallo abandon <the boards it held>`; a hard kill leaves each
-run `running` for the 2 h lease, and without the abandon the board is held that long. Either way nothing closes, and a
+for an immediate stop terminate the process twice: the second signal releases the boards in flight via `tallo abandon`
+(10 s cap) and exits 130; a hard kill leaves each run `running` for the 2 h lease, and without the abandon the board is
+held that long. Released runs go partial with `stopped`, close nothing, do not count as a failure for the board and make
+it due again immediately. Either way nothing closes, and a
 restart costs only the staleness: `tallo sweep start <lanes> --stale-hours 20` picks up everything not completed in the
 last 20 hours. `learned.json` in the sweep dir keeps the per-pod gaps the lane ended on; a new `--dir` starts from the
 configured values.
@@ -169,8 +171,9 @@ spike halves the in-flight cap and pauses new starts briefly, then it recovers o
 estimated D1 rows written (new about 20, changed 3, closed 5, plus 8 per run; first runs of a board count all as new) are
 totalled; at `budget.maxRowsWritten` (default 6,000,000) every lane holds and an event asks the owner: raise the budget to
 continue or `stop`. Unchanged postings are never written; the sweep adds no writes. Runs left open by a killed process are
-reaped as partial by the hourly job and never close postings; to release such a board at once, use `tallo abandon
-<source...>` (its runs go partial immediately, same path as the reaper; only for runs you know are dead).
+reaped as partial by the hourly job (counted as a failed run, so the board backs off) and never close postings; to
+release such a board at once, use `tallo abandon <source...>` (its runs go partial immediately with `stopped`: no
+failure counted, board due again immediately; only for runs you know are dead).
 
 **Probing the gap.** `gapMs` is where a lane starts, not a permanent cost: every 150 clean requests (and every 5 clean
 boards) it halves, down to the

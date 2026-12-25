@@ -1491,6 +1491,7 @@ describe("sweep", () => {
     );
     const done = t.sweep.run();
     await until(() => started === 3);
+    expect(t.sweep.inFlightIds()).toHaveLength(3);
     t.control({ global: { stop: true } });
     expect(await done).toBe("stopped");
     expect(started).toBe(3);
