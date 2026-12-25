@@ -43,6 +43,7 @@ const FILTERS = [
   "postingEndDate",
   "selectedLocationsFacet",
   "selectedCategoriesFacet",
+  "selectedOrganizationsFacet",
 ] as const;
 /** A siteNumber no board uses. Oracle answers it with the host's default site, which is what exposes a typo. */
 const NO_SUCH_SITE = "CX_TALLO_NO_SUCH_SITE";
@@ -273,7 +274,11 @@ export const oraclecloud: Platform = {
       throw new Error(
         `Oracle Cloud params.postingStartDate is after postingEndDate: ${source.key}`,
       );
-    for (const name of ["selectedLocationsFacet", "selectedCategoriesFacet"] as const) {
+    for (const name of [
+      "selectedLocationsFacet",
+      "selectedCategoriesFacet",
+      "selectedOrganizationsFacet",
+    ] as const) {
       const value = source.params[name];
       if (value === undefined) continue;
       if (typeof value !== "string" || !FACET_IDS.test(value))
@@ -355,6 +360,11 @@ export const oraclecloud: Platform = {
     const oldestFirst = new Set<string>();
     if (!(yield* pass("POSTING_DATES_ASC", PAGE - 1, oldestFirst, counts)))
       return { complete: false, emptyIsAuthoritative: false };
+    // A tenant can serve duplicate rows for a posting; the newer-first pass at 200 then fills its page budget
+    // with duplicates and leaves distinct postings unlisted, while the 199 pass covers them (ibnjjb: 2 rows).
+    // If together the passes hold every counted posting under one unchanged count, the listing is whole.
+    if (counts.size === 1 && seen.size >= total)
+      return { complete: true, emptyIsAuthoritative: false };
     const same =
       counts.size === 1 &&
       oldestFirst.size === newestFirst.size &&
