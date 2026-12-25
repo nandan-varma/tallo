@@ -79,9 +79,12 @@ const MONTHS: Record<string, number> = {
   december: 12,
 };
 
-/** `November 20, 2026` (the listing's stated format) to `YYYY-MM-DD`; anything else is not guessed at. */
+/**
+ * `November 20, 2026` (the listing's stated format) to `YYYY-MM-DD`; anything else is not guessed at. Days 1 to 9
+ * come space-padded (`December  8, 2026`), so the gap after the month is one or more spaces.
+ */
 function postedDate(value: unknown): string | undefined {
-  const match = /^([A-Z][a-z]+) (\d{1,2}), (\d{4})$/.exec(str(value) ?? "");
+  const match = /^([A-Z][a-z]+) +(\d{1,2}), (\d{4})$/.exec(str(value) ?? "");
   if (!match) return undefined;
   const month = MONTHS[match[1]!.toLowerCase()];
   const day = Number(match[2]);
@@ -175,7 +178,7 @@ export const IGNORED_FIELDS = [
 
 export const amazon: Platform = {
   id: "amazon",
-  version: 3,
+  version: 4,
   hosts: ["www.amazon.jobs"],
   validate(source) {
     if (!KEY.test(source.key)) throw new Error(`Invalid amazon key: ${source.key}`);

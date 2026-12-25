@@ -166,6 +166,16 @@ describe("amazon", () => {
     });
   });
 
+  it("reads the space-padded single-digit day Amazon states, and nothing looser", () => {
+    const listing = obj(listingJobs("amazon-list")[0]);
+    const posted = (value: string) =>
+      amazon.map({ id: "10610733", listing: { ...listing, posted_date: value } }, src).postedAt;
+    expect(posted("December  8, 2026")).toBe("2026-12-08");
+    expect(posted("December 8, 2026")).toBe("2026-12-08");
+    for (const bad of ["December 32, 2026", "8 December 2026", "Decembre 8, 2026"])
+      expect(posted(bad)).toBeUndefined();
+  });
+
   it("maps the cost center and uses the top-level location fields as a fallback", () => {
     const listing = {
       ...obj(listingJobs("amazon-list")[0]),
