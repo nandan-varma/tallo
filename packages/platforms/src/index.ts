@@ -69,7 +69,6 @@ export const platforms: Record<string, Platform> = Object.fromEntries(
     successfactors,
     fedex,
     phenom,
-    successfactors,
     qualcomm,
     morganstanley,
     ericsson,
@@ -119,17 +118,10 @@ export function requestHosts(source: SourceConfig): string[] {
       return oracleHosts(source);
     case "workday":
       return workdayHosts(source);
-    case "qualcomm":
-      return ["careers.qualcomm.com"];
-    case "morganstanley":
-      return ["morganstanley.eightfold.ai"];
-    case "ericsson":
-      return ["jobs.ericsson.com"];
-    case "tiktok":
-      return ["api.lifeattiktok.com"];
     default: {
       const hosts = platforms[source.platform]?.hosts ?? [];
-      return hosts.length === 1 && !hosts[0]!.includes("*") ? [hosts[0]!] : [];
+      const only = hosts.length === 1 ? hosts[0] : undefined;
+      return only !== undefined && !only.includes("*") ? [only] : [];
     }
   }
 }

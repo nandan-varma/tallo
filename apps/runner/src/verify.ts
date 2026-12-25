@@ -13,6 +13,8 @@ import { platformFor, platforms } from "@tallo/platforms";
 import { LANES } from "./sweep/settings.ts";
 
 /** Wraps JSON so every property read is recorded; unread keys are what a mapper ignores. */
+function track(value: Json, path: string, reads: Set<string>): Json;
+function track(value: Json | undefined, path: string, reads: Set<string>): Json | undefined;
 function track(value: Json | undefined, path: string, reads: Set<string>): Json | undefined {
   if (value === null || typeof value !== "object") return value;
   return new Proxy(value, {
@@ -23,8 +25,7 @@ function track(value: Json | undefined, path: string, reads: Set<string>): Json 
       const segment = index ? `[${prop}]` : `.${String(prop)}`;
       const nextPath = `${path}${segment}`.replace(/^\./, "");
       if (typeof prop === "string") {
-        if (!array) reads.add(nextPath);
-        else if (index && (next === null || typeof next !== "object")) reads.add(nextPath);
+        if (!array || (index && (next === null || typeof next !== "object"))) reads.add(nextPath);
       }
       return typeof prop === "string" ? track(next, nextPath, reads) : next;
     },
@@ -156,7 +157,7 @@ export async function verifySource(
     const job = platform.map(
       {
         ...full,
-        listing: track(full.listing, "listing", seen)!,
+        listing: track(full.listing, "listing", seen),
         ...(full.detail === undefined ? {} : { detail: track(full.detail, "detail", seen) }),
       },
       source,

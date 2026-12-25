@@ -55,13 +55,14 @@ function pageOf(data: unknown): { total: number; hasNext: boolean; items: JsonOb
   const total = num(search.totalCount);
   if (total === undefined || !Number.isSafeInteger(total) || total < 0)
     throw new SchemaError("Goldman Sachs answer without a valid totalCount");
-  const hasNext = bool(obj(search.page).hasNext);
-  if (hasNext === undefined) throw new SchemaError("Goldman Sachs answer without page.hasNext");
+  const hasNext = obj(search.page).hasNext;
+  if (typeof hasNext !== "boolean")
+    throw new SchemaError("Goldman Sachs answer without page.hasNext");
   if (!Array.isArray(search.items) || !search.items.every(isObject))
     throw new SchemaError("Goldman Sachs answer without an items array");
   if (search.items.length > PAGE)
     throw new SchemaError(`Goldman Sachs returned ${search.items.length} rows for a ${PAGE} page`);
-  return { total, hasNext, items: search.items as JsonObject[] };
+  return { total, hasNext, items: search.items };
 }
 
 /** The numeric requisition id the role page URL uses. */
@@ -71,9 +72,6 @@ function sourceIdOf(role: JsonObject): string {
     throw new SchemaError("Goldman Sachs role without a numeric externalSource.sourceId");
   return id;
 }
-
-const bool = (value: unknown): boolean | undefined =>
-  typeof value === "boolean" ? value : undefined;
 
 const stated = (value: unknown): Json | undefined =>
   value === null || value === undefined || value === "" ? undefined : (value as Json);

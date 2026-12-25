@@ -161,8 +161,6 @@ function exampleBlock(value: unknown): string {
   return `${EXAMPLE_LABEL}:\n\n${FENCE}json\n${JSON.stringify(value, null, 2)}\n${FENCE}`;
 }
 
-/** The endpoint list: the paths, linked at the public origin. */
-/** One line per public path, from `PUBLIC_PATHS`; the record type makes a new path need a note before it compiles. */
 const ENDPOINT_NOTES: Record<(typeof PUBLIC_PATHS)[number], { url?: string; note: string }> = {
   "/v1/search": {
     url: "/v1/search?title=backend+engineer&location=remote&limit=5",

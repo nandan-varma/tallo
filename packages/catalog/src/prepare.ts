@@ -49,7 +49,8 @@ export function isoToMs(value: string): number | undefined {
   if (hour > 23 || minute > 59 || second > 59) return undefined;
   const fraction = Number((match[7] ?? "").padEnd(3, "0").slice(0, 3));
   let offsetMs = 0;
-  const zone = match[8]!;
+  const zone = match[8];
+  if (zone === undefined) return undefined;
   if (zone !== "Z") {
     const digits = zone.slice(1).replace(":", "");
     const offsetHours = Number(digits.slice(0, 2));

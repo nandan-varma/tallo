@@ -46,7 +46,7 @@ export function podKey(host: string): string {
   const m =
     /^[^.]+\.(wd\d+\.myworkdayjobs\.com)$/.exec(h) ??
     /^[^.]+\.(fa\.(?:[a-z0-9-]+\.)?oraclecloud\.com)$/.exec(h);
-  return m ? m[1]! : h;
+  return m?.[1] ?? h;
 }
 
 /**
@@ -474,16 +474,12 @@ export function createHttp(options: HttpOptions): Http {
   const limiter =
     options.limiter ??
     createHostLimiter({
-      ...(options.perHostConcurrency !== undefined
-        ? { perHostConcurrency: options.perHostConcurrency }
-        : {}),
-      ...(options.minHostIntervalMs !== undefined
-        ? { minHostIntervalMs: options.minHostIntervalMs }
-        : {}),
+      perHostConcurrency: options.perHostConcurrency,
+      minHostIntervalMs: options.minHostIntervalMs,
     });
   const breaker = options.breaker ?? breakerFor(limiter);
   const client = ky.create({
-    ...(options.fetch ? { fetch: options.fetch } : {}),
+    fetch: options.fetch,
     timeout: options.timeoutMs ?? 30_000,
     redirect: "manual",
     headers: {
@@ -503,14 +499,13 @@ export function createHttp(options: HttpOptions): Http {
       maxRetryAfter: INLINE_RETRY_AFTER_MS,
       // A timed-out request is a slow host, not a dead one: retry it like a 5xx.
       retryOnTimeout: true,
-      delay: backoffMs,
+      delay: options.retryDelay ?? backoffMs,
       // Plain fetch failures (DNS, reset, offline) surface as TypeError; retry them too. A 429 gets at most one
       // inline retry so the breaker sees every refusal instead of hammering the host through ky's retry budget.
       shouldRetry: ({ error, retryCount }) => {
         if (error instanceof HTTPError && error.response.status === 429) return retryCount <= 1;
         return error instanceof TypeError ? true : undefined;
       },
-      ...(options.retryDelay ? { delay: options.retryDelay } : {}),
     },
   });
 

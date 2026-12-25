@@ -65,7 +65,8 @@ export const isoAlpha2 = (code: string): string | undefined =>
 function countryCodeFor(name: string | undefined): string | undefined {
   if (!name) return undefined;
   const key = name.trim().toLowerCase().replace(/\.$/, "");
-  if (ALIASES[key]) return ALIASES[key];
+  const alias = ALIASES[key];
+  if (alias) return alias;
   if (/^[a-z]{2}$/.test(key))
     return countries.isValid(key.toUpperCase()) ? key.toUpperCase() : undefined;
   if (/^[a-z]{3}$/.test(key)) return countries.alpha3ToAlpha2(key.toUpperCase());

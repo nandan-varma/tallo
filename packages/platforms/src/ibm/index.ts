@@ -61,7 +61,7 @@ function pageOf(data: unknown): { total: number; hits: JsonObject[] } {
       `IBM careers search returned ${hits.hits.length} rows for a ${PAGE} page`,
     );
   if (!hits.hits.every(isObject)) throw new SchemaError("IBM careers search hit is not an object");
-  return { total: value, hits: hits.hits as JsonObject[] };
+  return { total: value, hits: hits.hits };
 }
 
 /** The numeric requisition number IBM states for a posting (also the `jobId` of its page). */
@@ -194,10 +194,9 @@ export const ibm: Platform = {
     const j = lookup(obj(listing)._source);
     const cities = strings(j("field_keyword_21"));
     const countries = strings(j("country"));
+    const country = countries.length === 1 ? countries[0] : undefined;
     const countryCode =
-      countries.length === 1 && /^[A-Za-z]{2}$/.test(countries[0]!)
-        ? countries[0]!.toUpperCase()
-        : undefined;
+      country && /^[A-Za-z]{2}$/.test(country) ? country.toUpperCase() : undefined;
     const skills = strings(j("field_keyword_23"));
     const url = pageUrlOf(j("url"));
     const body = str(j("body"));

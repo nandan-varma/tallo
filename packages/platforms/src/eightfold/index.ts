@@ -25,7 +25,7 @@ function standardizedCountry(value: unknown): string | undefined {
 /**
  * Eightfold "PCSX" career sites (Microsoft, Starbucks, Qualcomm, Morgan Stanley, Ericsson). Their search API pages 10
  * rows a request under a tight quota (Microsoft about 3 a minute, Qualcomm about 1 every 4 minutes after a burst), so
- * paging it to the end cannot finish in a run (#392). The listing is the site's own sitemap, which names every open
+ * paging it to the end cannot finish in a run. The listing is the site's own sitemap, which names every open
  * posting with its last change, plus the newest search page, which carries the reported count and the postings too new
  * for the sitemap: two requests a board. It is complete only when the distinct ids equal that count exactly and the page
  * overlaps the sitemap; a stale sitemap, a failed search or a malformed answer leaves it incomplete with an issue, so nothing closes. A posting's
@@ -146,7 +146,7 @@ function failureMeta(error: unknown): Partial<Issue> & { breaker?: boolean } {
     ...(typeof raw?.retryAfterMs === "number" ? { retryAfterMs: raw.retryAfterMs } : {}),
     ...(typeof raw?.host === "string" ? { host: raw.host } : {}),
     ...(raw?.breaker === true ? { breaker: true } : {}),
-  } as Partial<Issue> & { breaker?: boolean };
+  };
 }
 
 export function eightfold(site: EightfoldSite): Platform {
@@ -200,10 +200,11 @@ export function eightfold(site: EightfoldSite): Platform {
         if (count === undefined || !Number.isSafeInteger(count) || count < 0 || !positions)
           throw new SchemaError(`${name} search answer has no valid count or positions`);
         for (const row of positions) {
-          const postingId = isObject(row) ? id(row.id) : undefined;
+          if (!isObject(row)) throw new SchemaError(`${name} search row has no numeric id`);
+          const postingId = id(row.id);
           if (!postingId || !/^\d{1,20}$/.test(postingId))
             throw new SchemaError(`${name} search row has no numeric id`);
-          rows.set(postingId, row as JsonObject);
+          rows.set(postingId, row);
         }
         total = count;
       } catch (error) {

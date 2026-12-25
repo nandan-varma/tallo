@@ -205,8 +205,8 @@ export const walmart: Platform = {
     if (!xml.includes("<urlset")) throw new SchemaError("Walmart sitemap is not a urlset");
     const seen = new Set<string>();
     for (const match of xml.matchAll(JOB_URL)) {
-      const id = match[1] as string;
-      if (seen.has(id)) continue;
+      const id = match[1];
+      if (!id || seen.has(id)) continue;
       seen.add(id);
       yield { id, listing: { id, url: `${HOST}/us/en/jobs/${id}` } } satisfies RawPosting;
       if (seen.size >= ctx.maxPostings) {
@@ -222,7 +222,6 @@ export const walmart: Platform = {
     const html = (await ctx.http.getText(`${HOST}/us/en/jobs/${posting.id}`)).data;
     // An expired id answers 307 to /us/en/job-not-found, which renders a Next page without jobDetails. The sitemap
     // keeps listing those ids for a while, so this is the common case for a closed requisition, not a broken page.
-    const gone = () => new PostingGone(`Walmart job ${posting.id} is gone (job-not-found)`);
     const raw = NEXT_DATA.exec(html)?.[1];
     if (!raw) throw new SchemaError(`Walmart job ${posting.id} page without __NEXT_DATA__`);
     let data: unknown;
@@ -233,10 +232,11 @@ export const walmart: Platform = {
     }
     const page = obj(obj(obj(data).props).pageProps);
     if (!isObject(page.jobDetails)) {
-      if (isNotFoundPage(data)) throw gone();
+      if (isNotFoundPage(data))
+        throw new PostingGone(`Walmart job ${posting.id} is gone (job-not-found)`);
       throw new SchemaError(`Walmart job ${posting.id} page without jobDetails`);
     }
-    return { jobDetails: page.jobDetails } as JsonObject;
+    return { jobDetails: page.jobDetails };
   },
 
   map({ id: postingId, detail }) {
@@ -273,7 +273,7 @@ export const walmart: Platform = {
       "Preferred qualifications",
       d("preferredQualification"),
     );
-    put("profileMapping", d("profileMapping") as Json | undefined);
+    put("profileMapping", d("profileMapping"));
 
     const organization = obj(d("organizationData"));
     const company = obj(organization.company);
@@ -284,10 +284,10 @@ export const walmart: Platform = {
     const costCenterCode = str(costCenter.value);
     const organizationExtras = definedOnly({
       companyCode: companyNames.length === 0 ? companyCode : undefined,
-      companyName: companyNames.length === 1 ? (companyNames[0] as string) : undefined,
+      companyName: companyNames.length === 1 ? companyNames[0] : undefined,
       companyNames: companyNames.length > 1 ? companyNames : undefined,
       costCenter: costCenterNames.length === 0 ? costCenterCode : undefined,
-      costCenterName: costCenterNames.length === 1 ? (costCenterNames[0] as string) : undefined,
+      costCenterName: costCenterNames.length === 1 ? costCenterNames[0] : undefined,
       costCenterNames: costCenterNames.length > 1 ? costCenterNames : undefined,
     });
     if (Object.keys(organizationExtras).length > 0) extras.organization = organizationExtras;

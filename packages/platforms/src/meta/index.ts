@@ -402,12 +402,10 @@ export const meta: Platform = {
     const listingTitle = str(row.title);
     const listingLocations = strings(row.locations);
 
-    const departments = strings(details.departments).length
-      ? strings(details.departments)
-      : strings(row.teams);
-    const internal = strings(details.internal_departments).length
-      ? strings(details.internal_departments)
-      : strings(row.sub_teams);
+    const detailDepartments = strings(details.departments);
+    const departments = detailDepartments.length ? detailDepartments : strings(row.teams);
+    const detailInternal = strings(details.internal_departments);
+    const internal = detailInternal.length ? detailInternal : strings(row.sub_teams);
     const applicantCountries = arr(ld.applicantLocationRequirements)
       .map((entry) => str(obj(entry).name))
       .filter((name): name is string => name !== undefined);

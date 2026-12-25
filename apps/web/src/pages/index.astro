@@ -1,5 +1,5 @@
 ---
-import { PUBLIC_ORIGIN } from "@tallo/contracts";
+import { PUBLIC_ORIGIN, type SearchPage } from "@tallo/contracts";
 import { JobResults } from "@/components/JobResults";
 import { SearchForm } from "@/components/SearchForm";
 import Base from "@/layouts/Base.astro";
@@ -21,7 +21,7 @@ const deps = publicDeps();
 // The page counts against the same per-address budgets as the public API, including the burst and wide-search
 // misses, so crawler traffic cannot fan out into database calls through this page. A failed search shows a plain
 // message; the form stays usable.
-let page: Awaited<ReturnType<typeof runSearch>> | null = null;
+let page: SearchPage | null = null;
 let failed = false;
 let limited = false;
 /** The API's explanation when it refused the search itself (a 4xx other than a rate limit). */

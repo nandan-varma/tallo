@@ -7,12 +7,12 @@ import { dueSources, isDeadOrRetiring, isDue } from "../due.ts";
 import { syncSource } from "../sync.ts";
 import { parseRetryAfter } from "./classify.ts";
 import type { Cost, RunBoard, Sweep } from "./controller.ts";
-import type { BoardChoices } from "./freshness.ts";
+import { type BoardChoices, noChoices } from "./freshness.ts";
 import type { LaneDef } from "./settings.ts";
 
-/** Rough D1 rows per posting written: a new posting touches about 20, a changed one 3, a closed one 5. */
 /** Detail fetches one board may have in flight; the lane's host limiter decides how many actually run. */
 const DETAIL_MAX = 8;
+/** Rough D1 rows per posting written: a new posting touches about 20, a changed one 3, a closed one 5. */
 const ROWS_NEW = 20;
 const ROWS_CHANGED = 3;
 const ROWS_CLOSED = 5;
@@ -53,10 +53,7 @@ export function planSweep(
   const heavyStaleHours = options.heavyStaleHours ?? options.staleHours;
   const laneOf = new Map(lanes.flatMap((l) => l.platforms.map((p) => [p, l.name] as const)));
   const work = new Map<string, SourceConfig[]>(lanes.map((l) => [l.name, []]));
-  const { pinned, skipped } = options.choices ?? {
-    pinned: new Set<string>(),
-    skipped: new Set<string>(),
-  };
+  const { pinned, skipped } = options.choices ?? noChoices();
   for (const lane of lanes) {
     if (options.only?.length && !options.only.includes(lane.name)) continue;
     const boards = configured.filter(

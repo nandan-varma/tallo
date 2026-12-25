@@ -52,15 +52,17 @@ function positions(xml: unknown, label: string): JsonObject[] {
   const list = isObject(feed) ? (feed.position ?? []) : feed === "" ? [] : null;
   if (!Array.isArray(list) || !list.every(isObject))
     throw new SchemaError(`Unexpected <position> shape at ${label}`);
-  for (const p of list as JsonObject[])
-    if (!id(p.id)) throw new SchemaError(`Position without id at ${label}`);
-  return list as JsonObject[];
+  for (const p of list) if (!id(p.id)) throw new SchemaError(`Position without id at ${label}`);
+  return list;
 }
 
 /** The main office, then the additional ones. */
 function offices(j: (k: string) => Json | undefined): string[] {
   const more = obj(j("additionalOffices")).office;
-  return [...arr(j("office")), ...arr(more)].flatMap((o) => (str(o) ? [str(o) as string] : []));
+  return [...arr(j("office")), ...arr(more)].flatMap((o) => {
+    const name = str(o);
+    return name ? [name] : [];
+  });
 }
 
 /** `yearsOfExperience` is a closed set of bands. An unknown code stays in the raw payload. */
@@ -153,7 +155,10 @@ export const personio: Platform = {
             },
           ]
         : [];
-    const extra = (key: string) => (str(j(key)) ? { [key]: str(j(key)) as string } : {});
+    const extra = (key: string) => {
+      const value = str(j(key));
+      return value ? { [key]: value } : {};
+    };
     const applyUrl = str(j("applyUrl"));
     return {
       postingId,

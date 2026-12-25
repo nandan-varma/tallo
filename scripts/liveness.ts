@@ -111,7 +111,7 @@ export async function run(
   return verdict;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.main) {
   const verdict = await run().catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));
     return { ok: false, failures: [], share: null } satisfies Verdict;

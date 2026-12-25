@@ -156,12 +156,13 @@ function readQuery<S extends z.ZodObject>(
   const result = schema.safeParse(input);
   if (result.success) return { ok: true, value: result.data };
   const issue = result.error.issues[0];
-  const name = String(issue?.path[0] ?? "");
+  if (!issue) throw new Error("Query validation failed without an issue");
+  const name = String(issue.path[0] ?? "");
   return {
     ok: false,
     body: publicError(
       "invalid_parameter",
-      `${name}: ${issue?.message ?? "is invalid"}.`,
+      `${name}: ${issue.message}.`,
       hints[name] ?? "See the parameter list in /llms.txt.",
     ),
   };

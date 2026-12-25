@@ -86,7 +86,7 @@ const MONTHS: Record<string, number> = {
 function postedDate(value: unknown): string | undefined {
   const match = /^([A-Z][a-z]+) +(\d{1,2}), (\d{4})$/.exec(str(value) ?? "");
   if (!match) return undefined;
-  const month = MONTHS[match[1]!.toLowerCase()];
+  const month = MONTHS[(match[1] ?? "").toLowerCase()];
   const day = Number(match[2]);
   const year = Number(match[3]);
   if (!month) return undefined;
@@ -130,11 +130,9 @@ export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
   virtual: "remote",
 };
 
-const modeOf = (type: unknown): WorkMode | undefined => workModeOf(type, WORK_MODES);
-
 /** Work mode only when every structured location states the same one. Mixed places stay unknown. */
 function workModeOfPlaces(entries: JsonObject[]): WorkMode | undefined {
-  const modes = entries.map((entry) => modeOf(entry.type));
+  const modes = entries.map((entry) => workModeOf(entry.type, WORK_MODES));
   const first = modes[0];
   return first && modes.every((mode) => mode === first) ? first : undefined;
 }

@@ -39,7 +39,7 @@ export class PostingGone extends Error {}
 export function rows(value: unknown, label: string): JsonObject[] {
   if (!Array.isArray(value) || !value.every(isObject))
     throw new SchemaError(`Expected array of objects at ${label}`);
-  return value as JsonObject[];
+  return value;
 }
 
 /**
@@ -176,11 +176,6 @@ export function pairs(list: unknown, nameKey: string, valueKey: string): JsonObj
   return out;
 }
 
-export const pick = (value: Json | undefined, ...keys: string[]): JsonObject =>
-  Object.fromEntries(
-    keys.filter((k) => obj(value)[k] != null).map((k) => [k, obj(value)[k] as Json]),
-  );
-
 /**
  * Field reader over layered payloads (first non-null wins). Reads stay explicit, so
  * `tallo verify` can tell which source fields a mapper really uses.
@@ -233,7 +228,7 @@ function escapeControlCharsInStrings(text: string): string {
   let out = "";
   let inString = false;
   for (let i = 0; i < text.length; i++) {
-    const ch = text[i] as string;
+    const ch = text.charAt(i);
     if (inString && ch === "\\") {
       out += ch + (text[++i] ?? "");
       continue;
@@ -252,9 +247,11 @@ const JSON_LD_INTERVALS: Record<string, PayInterval> = {
   HOUR: "hour",
 };
 
+const listOf = (raw: Json | undefined): Json[] => (Array.isArray(raw) ? raw : raw ? [raw] : []);
+
 /** schema.org MonetaryAmount/QuantitativeValue pay entries from a JobPosting's `baseSalary`. */
 export function jsonLdMoney(raw: Json | undefined): Money[] {
-  const entries = Array.isArray(raw) ? arr(raw) : raw ? [raw] : [];
+  const entries = listOf(raw);
   return entries.flatMap((entry) => {
     const salary = obj(entry);
     const currency = str(salary.currency);
@@ -281,13 +278,12 @@ export function jsonLdMoney(raw: Json | undefined): Money[] {
 
 /** One HTML fragment or an array of them, as strings, in source order. */
 export function htmlFragments(raw: Json | undefined): string[] {
-  return (Array.isArray(raw) ? arr(raw) : raw ? [raw] : []).flatMap((value) => str(value) ?? []);
+  return listOf(raw).flatMap((value) => str(value) ?? []);
 }
 
 /** schema.org applicant location requirement names (country/state objects). */
 export function applicantRegions(raw: Json | undefined): string[] {
-  const entries = Array.isArray(raw) ? arr(raw) : raw ? [raw] : [];
-  return entries.flatMap((entry) => str(obj(entry).name) ?? []);
+  return listOf(raw).flatMap((entry) => str(obj(entry).name) ?? []);
 }
 
 /** The page's schema.org `JobPosting` JSON-LD, or undefined when it publishes none. */

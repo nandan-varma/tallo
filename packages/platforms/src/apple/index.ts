@@ -269,6 +269,9 @@ export const apple: Platform = {
     const detailTitle = str(j("postingTitle"));
     const listingTitle = str(row("postingTitle"));
     const title = detailTitle ?? listingTitle ?? "";
+    const metros = unique(places.map((entry) => entry.metro));
+    const postalCodes = unique(places.map((entry) => entry.postalCode));
+    const regions = unique(places.map((entry) => entry.area));
     return {
       postingId: id,
       title,
@@ -298,15 +301,9 @@ export const apple: Platform = {
         ...(type ? { type } : {}),
         ...(postingDate ? { postingDate } : {}),
         ...(questionCategories.length ? { questionCategories } : {}),
-        ...(unique(places.map((entry) => entry.metro)).length
-          ? { locationMetros: unique(places.map((entry) => entry.metro)) }
-          : {}),
-        ...(unique(places.map((entry) => entry.postalCode)).length
-          ? { locationPostalCodes: unique(places.map((entry) => entry.postalCode)) }
-          : {}),
-        ...(unique(places.map((entry) => entry.area)).length
-          ? { locationRegions: unique(places.map((entry) => entry.area)) }
-          : {}),
+        ...(metros.length ? { locationMetros: metros } : {}),
+        ...(postalCodes.length ? { locationPostalCodes: postalCodes } : {}),
+        ...(regions.length ? { locationRegions: regions } : {}),
       } satisfies JsonObject,
     };
   },

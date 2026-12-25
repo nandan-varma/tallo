@@ -31,9 +31,10 @@ export const gem: Platform = {
     const content = describe(j.content);
     const contentPlain = str(j.content_plain);
     const createdAt = str(j.created_at);
+    const locationType = str(j.location_type);
     const extras: Record<string, Json> = {};
     if (departments.length > 1) extras.departments = departments;
-    if (str(j.location_type)) extras.locationType = str(j.location_type) as string;
+    if (locationType) extras.locationType = locationType;
     if (createdAt) extras.createdAt = createdAt;
     if (offices.length) extras.offices = offices;
     return {

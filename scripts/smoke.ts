@@ -47,7 +47,7 @@ export async function smoke(
   const openapi = await get(`${site}/v1/openapi.json`);
   check(openapi.status === 200, `/v1/openapi.json answers 200 (${openapi.status})`);
 
-  // Broad words are the expensive searches: they are what overloaded the database before the candidate cut.
+  // Broad words are the expensive searches.
   for (const query of [
     "title=engineer",
     "title=manager",

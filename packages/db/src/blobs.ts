@@ -56,7 +56,8 @@ export function memoryBlobs(clock: () => number = () => Math.floor(Date.now() / 
       const truncated = keys.length > page.length;
       return {
         objects: page.map((key) => {
-          const entry = map.get(key)!;
+          const entry = map.get(key);
+          if (!entry) throw new Error(`Blob key ${key} vanished from the memory store`);
           return { key, uploaded: entry.uploaded, size: entry.bytes.byteLength };
         }),
         cursor: truncated ? (page.at(-1) ?? null) : null,

@@ -116,7 +116,8 @@ const DATE_POSTED = new RegExp(
 function isoDate(value: unknown): string | undefined {
   const match = DATE_POSTED.exec(str(value) ?? "");
   if (!match) return undefined;
-  const month = MONTHS[match[1]!]!;
+  const month = MONTHS[match[1] ?? ""];
+  if (month === undefined) return undefined;
   const [day, hour, minute, second, year] = [
     Number(match[2]),
     Number(match[3]),

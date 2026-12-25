@@ -7,6 +7,7 @@ import {
   locations,
   requireKey,
   rows,
+  strings,
   workModeOf,
 } from "../kit.ts";
 
@@ -80,10 +81,7 @@ export const lever: Platform = {
     const places = allPlaces.length ? allPlaces : [fallbackPlace];
     // `country` is one code for the posting, so it hints the primary place only.
     const countryCode = str(j.country);
-    const placeTexts = places.flatMap((text) => {
-      const stated = str(text);
-      return stated ? [stated] : [];
-    });
+    const placeTexts = strings(places);
     return {
       postingId,
       title: str(j.text) ?? "",

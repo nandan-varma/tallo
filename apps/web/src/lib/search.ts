@@ -122,14 +122,18 @@ export function formatPay(compensation: Money[]): string | null {
   );
   if (!band) return null;
   const amount = (n: number) => n.toLocaleString("en-US");
+  const { min, max } = band;
   const range =
-    band.min !== undefined && band.max !== undefined
-      ? band.min === band.max
-        ? amount(band.min)
-        : `${amount(band.min)}–${amount(band.max)}`
-      : band.min !== undefined
-        ? `${amount(band.min)}+`
-        : `up to ${amount(band.max!)}`;
+    min !== undefined && max !== undefined
+      ? min === max
+        ? amount(min)
+        : `${amount(min)}–${amount(max)}`
+      : min !== undefined
+        ? `${amount(min)}+`
+        : max !== undefined
+          ? `up to ${amount(max)}`
+          : null;
+  if (range === null) return null;
   const period = {
     hour: "an hour",
     day: "a day",
