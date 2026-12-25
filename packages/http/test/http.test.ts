@@ -201,6 +201,15 @@ describe("createHttp", () => {
     expect(f).toHaveBeenCalledTimes(1);
   });
 
+  it("marks a redirect with no Location as retryable (Oracle's unplanned-outage page)", async () => {
+    const f = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, { status: 302 }));
+    const error = await make(f)
+      .getJson("https://api.example.com/x")
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 302, message: "Redirect without location" });
+    expect(failureOf(error).retryable).toBe(true);
+  });
+
   it("reports a redirect off the allowlist as its own kind, without fetching the target", async () => {
     const f = vi.fn<typeof fetch>().mockResolvedValueOnce(
       new Response(null, {

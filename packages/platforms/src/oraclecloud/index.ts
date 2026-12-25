@@ -106,8 +106,9 @@ function firstItem(data: unknown): JsonObject {
 
 /**
  * A wrong siteNumber silently reads the host's default board, so the first non-empty page must
- * differ from a probe of a site that cannot exist. Sources that really are the host default say so with
- * `params.defaultSite: true`.
+ * differ from a probe of a site that cannot exist. Distinct real sites can share the newest posting or
+ * the total with the host default (edmn/hcwp share only the newest posting), so both signals must match.
+ * Sources that really are the host default say so with `params.defaultSite: true`.
  */
 async function assertNotHostDefault(
   source: SourceConfig,
@@ -120,8 +121,7 @@ async function assertNotHostDefault(
   if (real === undefined) return;
   const probe = firstItem((await ctx.http.getJson(finderUrl(source, NO_SUCH_SITE, 1, 0))).data);
   const probeFirst = id(rows(probe.requisitionList, "requisitionList")[0]?.Id);
-  // Either signal alone counts: a typo'd site can share the newest posting or the total with the default.
-  if (num(probe.TotalJobsCount) === total || probeFirst === real)
+  if (num(probe.TotalJobsCount) === total && probeFirst === real)
     throw new SchemaError(
       `Oracle Cloud siteNumber ${siteOf(source)} answers like the host's default site; ` +
         "if it is the host default, set params.defaultSite: true",

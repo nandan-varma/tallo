@@ -90,6 +90,22 @@ describe("phenom", () => {
     ).rejects.toThrow(SchemaError);
   });
 
+  it("falls back to only the public description when the JobPosting script is empty", async () => {
+    const posting = { id: "WHQ00027031", listing: rows[0] ?? null };
+    const detail = await phenom.detail?.(
+      src,
+      posting,
+      textCtx(textFixture("phenom-empty-ld-page.html")).ctx,
+    );
+    expect(detail).toEqual({
+      description: '<p>Build &amp; ship the platform</p><p>Say "hi" to the team.</p>',
+    });
+    const job = phenom.map({ ...posting, detail }, src);
+    expect(job.description).toContain("Build & ship the platform");
+    expect(job.description).toContain('Say "hi" to the team.');
+    expect(job.description).not.toMatch(/private@example|recruiterAssistant/);
+  });
+
   it("turns a 410 page into a gone posting", async () => {
     const { ctx } = textCtx("");
     ctx.http.getText = async () => {
