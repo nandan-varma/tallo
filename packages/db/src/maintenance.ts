@@ -1,7 +1,7 @@
 import { and, eq, isNotNull, lt, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { BlobStore } from "./blobs.ts";
-import { jdKey, SCRATCH_PREFIX } from "./blobs.ts";
+import { jdKey } from "./blobs.ts";
 import type { Db } from "./db.ts";
 import { batch, changedRows, chunks, jsonIds, nowSeconds } from "./db.ts";
 import {
@@ -11,19 +11,14 @@ import {
   jobs,
   regroupProgress,
   regroupState,
-  runs,
-  scratchState,
 } from "./schema.ts";
 
 /** A queued description hash waits this long before GC may delete it (in-flight ingest settles first). */
 export const BLOB_GC_DELAY_SECONDS = 3600;
-/** Scratch objects under `work/` are kept this long; running runs keep theirs regardless of age. */
-export const SCRATCH_AGE_SECONDS = 24 * 3600;
 /** R2 list page size (also the maximum one page returns). */
 export const LIST_PAGE = 1000;
 const SAMPLE_CAP = 20;
 const HASH_CHUNK = 100;
-const RUN_CHUNK = 500;
 
 export interface MaintenancePage {
   dryRun: boolean;
@@ -253,131 +248,6 @@ export async function drainBlobGc(
   return result;
 }
 
-const runIdOfScratchKey = (key: string): string | null => {
-  if (!key.startsWith(SCRATCH_PREFIX)) return null;
-  const rest = key.slice(SCRATCH_PREFIX.length);
-  const slash = rest.indexOf("/");
-  const id = slash === -1 ? rest : rest.slice(0, slash);
-  return id.length > 0 ? id : null;
-};
-
-export interface ScratchGcResult {
-  dryRun: boolean;
-  seen: number;
-  eligible: number;
-  deleted: number;
-  bytes: number;
-  sampleKeys: string[];
-  nextCursor: string | null;
-  pages: number;
-}
-
-/**
- * List `work/` pages, group by run id, and delete objects older than 24 h whose run is not
- * `running` (or has no run row). One small run-status lookup per page goes through the runs primary
- * key. With no explicit `cursor`, the hourly step resumes/records the stored `scratch_state` cursor;
- * operator calls pass their own cursor and never touch the stored one.
- */
-export async function sweepScratch(
-  db: Db,
-  blobs: BlobStore,
-  now = nowSeconds(),
-  options: {
-    dryRun?: boolean;
-    cursor?: string | null;
-    pages?: number;
-    persist?: boolean;
-    pageSize?: number;
-  } = {},
-): Promise<ScratchGcResult> {
-  const dryRun = options.dryRun ?? false;
-  const pages = Math.max(1, options.pages ?? 1);
-  const pageSize = Math.min(Math.max(1, options.pageSize ?? LIST_PAGE), LIST_PAGE);
-  const useStored = options.cursor === undefined;
-  let cursor: string | undefined;
-  let hadStored = false;
-  if (useStored) {
-    const [state] = await db
-      .select({ cursor: scratchState.cursor })
-      .from(scratchState)
-      .where(eq(scratchState.id, 1))
-      .limit(1);
-    hadStored = state !== undefined;
-    cursor = state?.cursor;
-  } else {
-    cursor = options.cursor ?? undefined;
-  }
-  const persist = !dryRun && (options.persist ?? useStored);
-  const cutoff = now - SCRATCH_AGE_SECONDS;
-  const result: ScratchGcResult = {
-    dryRun,
-    seen: 0,
-    eligible: 0,
-    deleted: 0,
-    bytes: 0,
-    sampleKeys: [],
-    nextCursor: null,
-    pages: 0,
-  };
-
-  for (let pageNo = 0; pageNo < pages; pageNo++) {
-    result.pages++;
-    const page = await blobs.list({
-      prefix: SCRATCH_PREFIX,
-      ...(cursor !== undefined ? { cursor } : {}),
-      limit: pageSize,
-    });
-    const entries = page.objects.flatMap((object) => {
-      const runId = runIdOfScratchKey(object.key);
-      return runId ? [{ ...object, runId }] : [];
-    });
-    result.seen += entries.length;
-    const running = new Set<string>();
-    for (const ids of chunks([...new Set(entries.map((entry) => entry.runId))], RUN_CHUNK)) {
-      const rows = await db
-        .select({ id: runs.id })
-        .from(runs)
-        .where(and(sql`${runs.id} IN ${jsonIds(ids)}`, eq(runs.status, "running")));
-      for (const row of rows) running.add(row.id);
-    }
-    const eligible = entries.filter(
-      (entry) => entry.uploaded < cutoff && !running.has(entry.runId),
-    );
-    result.eligible += eligible.length;
-    result.bytes += eligible.reduce((sum, entry) => sum + entry.size, 0);
-    if (result.sampleKeys.length < SAMPLE_CAP) {
-      for (const entry of eligible) {
-        if (result.sampleKeys.length >= SAMPLE_CAP) break;
-        result.sampleKeys.push(entry.key);
-      }
-    }
-    if (!dryRun && eligible.length > 0) {
-      await blobs.deleteMany(eligible.map((entry) => entry.key));
-      result.deleted += eligible.length;
-    }
-    if (page.truncated) {
-      if (!page.cursor) throw new Error("R2 list was truncated without a cursor");
-      cursor = page.cursor;
-    } else {
-      cursor = undefined;
-      break;
-    }
-  }
-
-  if (persist) {
-    if (cursor !== undefined) {
-      await db
-        .insert(scratchState)
-        .values({ id: 1, cursor })
-        .onConflictDoUpdate({ target: scratchState.id, set: { cursor } });
-    } else if (hadStored) {
-      await db.delete(scratchState).where(eq(scratchState.id, 1));
-    }
-  }
-  result.nextCursor = cursor ?? null;
-  return result;
-}
-
 /**
  * One bounded page of `jd/` objects. Hashes referenced by no job are queued into `blob_gc` (not
  * deleted here): GC then waits its hour and re-checks references before deleting. `dryRun` only
@@ -481,12 +351,6 @@ export async function maintenanceStatus(db: Db, now = nowSeconds()) {
     .from(regroupProgress)
     .where(eq(regroupProgress.id, 1))
     .limit(1);
-  const [scratch] = await db
-    .select({ cursor: scratchState.cursor })
-    .from(scratchState)
-    .where(eq(scratchState.id, 1))
-    .limit(1);
-  const scratchStep = housekeeping?.steps.find((step) => step.step === "scratchGc");
   return {
     now,
     blobGc: {
@@ -495,11 +359,6 @@ export async function maintenanceStatus(db: Db, now = nowSeconds()) {
       delaySeconds: BLOB_GC_DELAY_SECONDS,
     },
     closedOver30d: closed.length,
-    scratch: {
-      cursor: scratch?.cursor ?? null,
-      seen: scratchStep?.counts.seen ?? 0,
-      deleted: scratchStep?.counts.deleted ?? 0,
-    },
     regroup: {
       checkedAt: regroup?.checkedAt ?? null,
       ageSeconds: regroup ? Math.max(0, now - regroup.checkedAt) : null,

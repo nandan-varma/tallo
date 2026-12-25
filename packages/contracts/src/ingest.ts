@@ -48,21 +48,17 @@ export const createRunSchema = z.object({
 });
 export type CreateRun = z.infer<typeof createRunSchema>;
 
-export const diffSchema = z.object({
-  postings: z.array(z.object({ id: z.string().min(1).max(512), hash: hex64 })).max(50000),
-});
+/** The most postings one listing may carry (the engine's `maxPostings`, and `seenIds` on finalize). */
+export const MAX_LISTED = 200_000;
 
 export const jobsBatchSchema = z.object({
   jobs: z.array(jobFactsSchema).min(1).max(200),
   /**
-   * Description hashes the caller has just uploaded for this batch (possibly empty on the first call).
-   * Present: the caller follows the upload-then-resend protocol, so unreferenced hashes not in this
-   * list are reported missing without an R2 HEAD. Omitted by older callers: the server checks R2.
+   * Description hashes the caller has just uploaded for this batch (empty on the first call). Unreferenced
+   * hashes not in this list are reported missing without an R2 HEAD; the caller uploads and re-sends them.
    */
-  uploaded: z.array(hex64).max(200).optional(),
+  uploaded: z.array(hex64).max(200),
 });
-
-export const blobCheckSchema = z.object({ hashes: z.array(hex64).max(1000) });
 
 /** Most descriptions in one batch upload: one request instead of one each, under the zone's per-IP request limit. */
 export const JD_BATCH_MAX = 50;
@@ -93,7 +89,7 @@ const issueSchema = z.object({
 
 export const finalizeSchema = z.object({
   /** Every posting id the collection observed (listed), changed or not. */
-  seenIds: z.array(z.string().min(1).max(512)).max(200000),
+  seenIds: z.array(z.string().min(1).max(512)).max(MAX_LISTED),
   listingComplete: z.boolean(),
   detailsComplete: z.boolean(),
   emptyIsAuthoritative: z.boolean(),
@@ -128,21 +124,29 @@ export type Finalize = z.infer<typeof finalizeSchema>;
 export type FinalizeInput = z.input<typeof finalizeSchema>;
 
 /**
- * Diff and, when nothing changed, finalize, in one call. `finish` is the finalize body the run would send
- * if the diff comes back empty; the ids it would carry as `seenIds` are the diffed postings.
- */
-export const diffOrFinishSchema = diffSchema.extend({
-  finish: finalizeSchema.omit({ seenIds: true }),
-});
-
-/**
- * Second call for a started run: diff its listing and, when nothing changed (or when there is no listing
- * to diff: a 304 or a failed listing), finalize it. A changed board answers its changed ids for
- * `applyJobs` and a later `finalize`.
+ * The one call that starts a run, after the board was listed. The server diffs `postings` and, when nothing
+ * changed (or there is no listing to diff: a 304 or a failed listing), records the run already finished with
+ * `finish`. A changed board opens a running run and answers its changed ids for `applyJobs` and `finalize`.
  */
 export const syncRunSchema = z.object({
+  run: createRunSchema,
   finish: finalizeSchema.omit({ seenIds: true }),
-  postings: diffSchema.shape.postings.optional(),
+  postings: z
+    .array(z.object({ id: z.string().min(1).max(512), hash: hex64 }))
+    .max(MAX_LISTED)
+    .optional(),
+});
+export type SyncRun = z.infer<typeof syncRunSchema>;
+
+/** What starting a run answers: the changed ids to fetch, or the finished run when nothing changed. */
+export interface SyncResult {
+  changed: string[];
+  finalized?: FinalizeResult;
+}
+
+/** Leases a collector renews together: one request a heartbeat for every run it holds. */
+export const heartbeatSchema = z.object({
+  runIds: z.array(z.string().min(8).max(64)).min(1).max(1000),
 });
 
 export interface FinalizeResult {
@@ -150,18 +154,10 @@ export interface FinalizeResult {
   closureApplied: boolean;
   closed: number;
   reopened: number;
-  /**
-   * False when the run was no longer `running` (already finished or reaped) and this finalize was a no-op.
-   * Absent from older API responses, where absence means the finalize was applied.
-   */
-  applied?: boolean;
-  /** True only when the server accepted the finalize's `progressed` claim; absent on older API responses. */
+  /** False when the run was no longer `running` (already finished or reaped) and this finalize was a no-op. */
+  applied: boolean;
+  /** Present only when the finalize claimed `progressed`: whether the server accepted the claim. */
   progressed?: boolean;
-}
-
-/** What `startRun` tells the collector: the validator stored for the source, if one is still valid. */
-export interface StartedRun {
-  validator: string | null;
 }
 
 export const CLOSE_AFTER_ABSENT_RUNS = 2;

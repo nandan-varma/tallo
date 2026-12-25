@@ -41,7 +41,7 @@ export const sources = sqliteTable(
     /** Epoch second the board is next due (0: due now). The cron claims due boards by moving this forward (a lease). */
     nextDueAt: integer("next_due_at").notNull().default(0),
     /** Priority label from the reviewed hot list (every tier is collected daily). See contracts `schedule.ts`. */
-    tier: text({ enum: TIERS }).notNull().default("rare"),
+    tier: text({ enum: TIERS }).notNull().default("normal"),
   },
   (t) => [
     index("sources_next_due_idx").on(t.nextDueAt),
@@ -98,15 +98,6 @@ export const housekeepingRuns = sqliteTable("housekeeping_runs", {
 });
 
 /**
- * The scratch GC's listing cursor (`id` 1): present only while a work/ listing is unfinished because
- * one invocation hit its page bound. Removed when the listing reaches its end.
- */
-export const scratchState = sqliteTable("scratch_state", {
-  id: integer().primaryKey(),
-  cursor: text().notNull(),
-});
-
-/**
  * The /status page's numbers: one row (`id` 1), replaced by the scheduled cron (site-stats.ts). `catalog_at` is when the
  * expensive catalog count last ran, so the cron repeats it about once a week.
  */
@@ -126,6 +117,8 @@ export const runs = sqliteTable(
     runnerId: text("runner_id").notNull(),
     collectorVersion: text("collector_version").notNull(),
     startedAt: integer("started_at").notNull(),
+    /** Last lease renewal of a running run; null until its first heartbeat. */
+    heartbeatAt: integer("heartbeat_at"),
     finishedAt: integer("finished_at"),
     status: text({ enum: ["running", "complete", "partial"] }).notNull(),
     requests: integer(),

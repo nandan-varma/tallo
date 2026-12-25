@@ -2,8 +2,16 @@ import { prepareJob } from "@tallo/catalog";
 import type { MappedJob, SourceConfig } from "@tallo/contracts";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyJobs, finalize, jdKey, memoryBlobs, schema, startRun } from "../src/index.ts";
-import { testDb, writeCost } from "../src/testing.ts";
+import {
+  applyJobs,
+  claimDue,
+  finalize,
+  jdKey,
+  listSources,
+  memoryBlobs,
+  schema,
+} from "../src/index.ts";
+import { startRun, testDb, writeCost } from "../src/testing.ts";
 
 // A 304 skips a run's work. It must never close, age or reopen a job, and the stored validator must
 // only survive a listing that was complete and fully applied (CLAUDE.md rule 2).
@@ -50,12 +58,12 @@ const fin = (seenIds: string[], over = {}) => ({
 });
 const start = async (now: number) => {
   const runId = `run-${++n}`;
-  const started = await startRun(
+  await startRun(
     db,
     { runId, source, runnerId: "mac", collectorVersion: "t", startedAt: now },
     now,
   );
-  return { runId, ...started };
+  return { runId };
 };
 async function write(runId: string, ids: string[], now: number) {
   const prepared = await Promise.all(ids.map((i) => prepareJob(mapped(i), source, "a".repeat(64))));
@@ -66,6 +74,7 @@ async function write(runId: string, ids: string[], now: number) {
     runId,
     prepared.map((p) => p.facts),
     now,
+    { uploaded: prepared.map((p) => p.facts.jdHash) },
   );
 }
 const stored = async () =>
@@ -89,13 +98,18 @@ async function firstRun() {
 
 describe("listing validator", () => {
   it("has none before any run", async () => {
-    expect((await start(T)).validator).toBeNull();
+    await start(T);
+    expect(await stored()).toBeNull();
   });
 
-  it("stores the validator of a complete, fully applied run and hands it to the next start", async () => {
+  it("stores the validator of a complete, fully applied run and hands it to the next collector", async () => {
     await firstRun();
     expect(await stored()).toBe(V);
-    expect((await start(T + DAY)).validator).toBe(V);
+    // The Mac reads it from the source list, the canary from its claim.
+    expect((await listSources(db, T + DAY))[0]?.listingValidator).toBe(V);
+    expect(await claimDue(db, T + 2 * DAY, 1, ["greenhouse"])).toMatchObject([
+      { id: source.id, listingValidator: V },
+    ]);
   });
 
   it.each([

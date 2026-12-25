@@ -126,7 +126,7 @@ struct SweepCommandTests {
     #expect(
       command.arguments == [
         "--max-http-header-size=65536", "src/cli.ts", "sweep", "start", "--stale-hours", "24",
-        "--heavy-stale-hours", "48", "--dir", "/tmp/sweep", "--no-caffeinate",
+        "--heavy-stale-hours", "24", "--dir", "/tmp/sweep", "--no-caffeinate",
       ])
     #expect(command.environment["TALLO_SWEEP_DIR"] == "/tmp/sweep")
   }
@@ -141,7 +141,7 @@ struct SweepCommandTests {
     #expect(
       command.arguments == [
         "--max-http-header-size=65536", "src/cli.ts", "sweep", "start", "--stale-hours", "24",
-        "--heavy-stale-hours", "48", "--dir", "/tmp/sweep", "--dry-run",
+        "--heavy-stale-hours", "24", "--dir", "/tmp/sweep", "--dry-run",
       ])
   }
 
@@ -215,6 +215,48 @@ struct SweepSettingsTests {
     let saved = #"{"startOnLaunch":true,"userPaused":true}"#
     let settings = try JSONDecoder().decode(SweepSettings.self, from: Data(saved.utf8))
     #expect(settings.userPaused)
+  }
+
+  @Test func heavyRefreshDefaultsToOneDayAndMovesTheOld48Once() throws {
+    #expect(SweepSettings().heavyStaleHours == 24)
+    #expect(SweepSettings().settingsVersion == SweepSettings.currentVersion)
+    #expect(SweepSettings().seenFailing.isEmpty)
+
+    // Saved before the daily schedule (no version): the old default 48 moves to 24, other fields stay.
+    let old = try JSONDecoder().decode(
+      SweepSettings.self, from: Data(#"{"heavyStaleHours":48,"staleHours":12,"repoPath":"/x"}"#.utf8))
+    #expect(old.heavyStaleHours == 24)
+    #expect(old.staleHours == 12 && old.repoPath == "/x")
+    #expect(old.settingsVersion == SweepSettings.currentVersion)
+
+    // A custom heavy value is not touched, including 48 saved by the current version.
+    let custom = try JSONDecoder().decode(SweepSettings.self, from: Data(#"{"heavyStaleHours":72}"#.utf8))
+    #expect(custom.heavyStaleHours == 72)
+    let chosen = try JSONDecoder().decode(
+      SweepSettings.self, from: Data(#"{"settingsVersion":2,"heavyStaleHours":48}"#.utf8))
+    #expect(chosen.heavyStaleHours == 48)
+  }
+
+  @Test func oldSaved48MigratesOnceThroughTheStore() throws {
+    let suite = "tallo-test-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = SettingsStore(defaults: defaults)
+    defaults.set(Data(#"{"heavyStaleHours":48}"#.utf8), forKey: "tallo.sweep.settings.v1")
+    var settings = try store.load()
+    #expect(settings.heavyStaleHours == 24)
+    // After the migration, saving 48 on purpose keeps it on the next launch.
+    settings.heavyStaleHours = 48
+    try store.save(settings)
+    #expect(try store.load().heavyStaleHours == 48)
+  }
+
+  @Test func seenFailingDecodesLeniently() throws {
+    let none = try JSONDecoder().decode(SweepSettings.self, from: Data(#"{"repoPath":"/x"}"#.utf8))
+    #expect(none.seenFailing.isEmpty)
+    let some = try JSONDecoder().decode(
+      SweepSettings.self, from: Data(#"{"seenFailing":{"workday":41,"oracle-icims":4}}"#.utf8))
+    #expect(some.seenFailing == ["workday": 41, "oracle-icims": 4])
   }
 
   @Test func roundTripsThroughTheStore() throws {

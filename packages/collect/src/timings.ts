@@ -18,7 +18,7 @@ export interface Timings {
   detailMs: number;
   /** Hashing, map, HTML to text and gzip in the cpu hook (the worker pool on the Mac). */
   cpuMs: number;
-  /** Ingest missingBlobs, jd, jobs and raw uploads. */
+  /** Ingest description and job uploads. */
   uploadMs: number;
   finalizeMs: number;
   /** Time requests waited in the host limiter for a slot or a start gap. */
@@ -86,16 +86,11 @@ export function meterIngest(ingest: Ingest, m: TimingMeter): Ingest {
       return timed(m, key, () => fn(...args));
     };
   const metered: Ingest = {
-    startRun: wrap("diffMs", (run) => ingest.startRun(run)),
-    diffOrFinish: wrap("diffMs", (r, p, f) => ingest.diffOrFinish(r, p, f)),
-    syncRun: (create, input) => {
+    syncRun: (input) => {
       m.ingestCalls++;
-      return timed(m, input.postings ? "diffMs" : "finalizeMs", () =>
-        ingest.syncRun(create, input),
-      );
+      return timed(m, input.postings ? "diffMs" : "finalizeMs", () => ingest.syncRun(input));
     },
-    diff: wrap("diffMs", (r, p) => ingest.diff(r, p)),
-    missingBlobs: wrap("uploadMs", (h) => ingest.missingBlobs(h)),
+    hold: (r, onLapse) => ingest.hold(r, onLapse),
     putJd: wrap("uploadMs", (h, gz) => ingest.putJd(h, gz)),
     applyJobs: wrap("uploadMs", (r, j, u) => ingest.applyJobs(r, j, u)),
     finalize: wrap("finalizeMs", (r, b) => ingest.finalize(r, b)),

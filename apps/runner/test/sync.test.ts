@@ -73,6 +73,7 @@ describe("syncSource end to end", () => {
     const { app, api, blobs } = stack();
     const result = await syncSource(source, {
       api,
+      validator: null,
       log,
       runnerId: "test",
       version: "t",
@@ -96,6 +97,7 @@ describe("syncSource end to end", () => {
       const { app, api, blobs } = stack();
       await syncSource(source, {
         api,
+        validator: null,
         log,
         runnerId: "test",
         version: "t",
@@ -123,10 +125,18 @@ describe("syncSource end to end", () => {
 
   it("a second run with nothing changed fetches no details and writes no jobs", async () => {
     const { api } = stack();
-    await syncSource(bambooSource, { api, log, runnerId: "test", version: "t", fetch: bamboohr() });
+    await syncSource(bambooSource, {
+      api,
+      validator: null,
+      log,
+      runnerId: "test",
+      version: "t",
+      fetch: bamboohr(),
+    });
     let detailCalls = 0;
     const again = await syncSource(bambooSource, {
       api,
+      validator: null,
       log,
       runnerId: "test",
       version: "t",
@@ -141,11 +151,19 @@ describe("syncSource end to end", () => {
 
   it("a failed listing is recorded and never closes anything", async () => {
     const { app, api } = stack();
-    await syncSource(source, { api, log, runnerId: "test", version: "t", fetch: greenhouse() });
+    await syncSource(source, {
+      api,
+      validator: null,
+      log,
+      runnerId: "test",
+      version: "t",
+      fetch: greenhouse(),
+    });
     const broken = greenhouse({ listing: () => new Response("{}", { status: 500 }) });
     for (let i = 0; i < 3; i++) {
       const failed = await syncSource(source, {
         api,
+        validator: null,
         log,
         runnerId: "test",
         version: "t",
@@ -163,6 +181,7 @@ describe("syncSource end to end", () => {
     const { app, api } = stack();
     const result = await syncSource(bambooSource, {
       api,
+      validator: null,
       log,
       runnerId: "test",
       version: "t",
@@ -214,14 +233,20 @@ describe("verifySource pacing", () => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       times.push(Date.now());
       if (url.pathname.endsWith("/search")) {
-        const start = Number(url.searchParams.get("start"));
-        const n = start === 0 ? 10 : 1;
-        const positions = Array.from({ length: n }, (_, i) => ({
-          id: String(1000 + start + i),
+        const positions = Array.from({ length: 10 }, (_, i) => ({
+          id: String(1000 + i),
           name: "Job",
         }));
         return new Response(JSON.stringify({ status: 200, data: { count: 11, positions } }));
       }
+      if (url.pathname.endsWith("/sitemap.xml"))
+        return new Response(
+          `<urlset>${Array.from(
+            { length: 11 },
+            (_, i) =>
+              `<url><loc>https://apply.careers.microsoft.com/careers/job/${1000 + i}</loc></url>`,
+          ).join("")}</urlset>`,
+        );
       return new Response(detail);
     };
     const report = await verifySource(
@@ -283,10 +308,18 @@ describe("dead boards", () => {
 
   it("a 404 listing is reported as board-not-found, and three in a row mark it dead", async () => {
     const { app, api } = stack();
-    await syncSource(source, { api, log, runnerId: "test", version: "t", fetch: greenhouse() });
+    await syncSource(source, {
+      api,
+      validator: null,
+      log,
+      runnerId: "test",
+      version: "t",
+      fetch: greenhouse(),
+    });
     for (let i = 0; i < 2; i++) {
       const result = await syncSource(source, {
         api,
+        validator: null,
         log,
         runnerId: "test",
         version: "t",
@@ -295,7 +328,14 @@ describe("dead boards", () => {
       expect(result).toMatchObject({ listingComplete: false, boardNotFound: true });
     }
     expect(await sourceRow(app)).toMatchObject({ status: "active", consecutiveFailures: 2 });
-    await syncSource(source, { api, log, runnerId: "test", version: "t", fetch: gone() });
+    await syncSource(source, {
+      api,
+      validator: null,
+      log,
+      runnerId: "test",
+      version: "t",
+      fetch: gone(),
+    });
     expect(await sourceRow(app)).toMatchObject({ status: "dead", consecutiveFailures: 3 });
     // The catalog is untouched: a dead board closes nothing.
     expect((await read(app, "/v1/search?title=revenue+accounting")).results).toHaveLength(1);
@@ -326,6 +366,7 @@ describe("dead boards", () => {
     };
     const result = await syncSource(smart, {
       api,
+      validator: null,
       log,
       runnerId: "test",
       version: "t",
@@ -354,6 +395,7 @@ describe("dead boards", () => {
     for (let i = 0; i < 3; i++) {
       const result = await syncSource(workday, {
         api,
+        validator: null,
         log,
         runnerId: "test",
         version: "t",
@@ -375,19 +417,61 @@ describe("dead boards", () => {
         status: 302,
         headers: { location: "https://community.workday.com/x" },
       });
-    await syncSource(source, { api, log, runnerId: "test", version: "t", fetch: gone() });
-    await syncSource(source, { api, log, runnerId: "test", version: "t", fetch: gone() });
-    await syncSource(source, { api, log, runnerId: "test", version: "t", fetch: refused });
+    await syncSource(source, {
+      api,
+      validator: null,
+      log,
+      runnerId: "test",
+      version: "t",
+      fetch: gone(),
+    });
+    await syncSource(source, {
+      api,
+      validator: null,
+      log,
+      runnerId: "test",
+      version: "t",
+      fetch: gone(),
+    });
+    await syncSource(source, {
+      api,
+      validator: null,
+      log,
+      runnerId: "test",
+      version: "t",
+      fetch: refused,
+    });
     expect(await sourceRow(app)).toMatchObject({ status: "active", consecutiveFailures: 2 });
-    await syncSource(source, { api, log, runnerId: "test", version: "t", fetch: gone() });
+    await syncSource(source, {
+      api,
+      validator: null,
+      log,
+      runnerId: "test",
+      version: "t",
+      fetch: gone(),
+    });
     expect(await sourceRow(app)).toMatchObject({ status: "dead", consecutiveFailures: 3 });
   });
 
   it("reviving a dead board clears its streak and makes it due again", async () => {
     const { app, api } = stack();
-    await syncSource(source, { api, log, runnerId: "test", version: "t", fetch: greenhouse() });
+    await syncSource(source, {
+      api,
+      validator: null,
+      log,
+      runnerId: "test",
+      version: "t",
+      fetch: greenhouse(),
+    });
     for (let i = 0; i < 3; i++)
-      await syncSource(source, { api, log, runnerId: "test", version: "t", fetch: gone() });
+      await syncSource(source, {
+        api,
+        validator: null,
+        log,
+        runnerId: "test",
+        version: "t",
+        fetch: gone(),
+      });
     expect(await sourceRow(app)).toMatchObject({ status: "dead" });
 
     expect(await api.reviveSources([source.id, "greenhouse:nope"])).toEqual({
@@ -403,10 +487,25 @@ describe("dead boards", () => {
     const { app, api } = stack();
     // 403 is not retried, so this stays fast; it says nothing about whether the board exists.
     const forbidden = greenhouse({ listing: () => new Response("", { status: 403 }) });
-    await syncSource(source, { api, log, runnerId: "test", version: "t", fetch: gone() });
-    await syncSource(source, { api, log, runnerId: "test", version: "t", fetch: gone() });
+    await syncSource(source, {
+      api,
+      validator: null,
+      log,
+      runnerId: "test",
+      version: "t",
+      fetch: gone(),
+    });
+    await syncSource(source, {
+      api,
+      validator: null,
+      log,
+      runnerId: "test",
+      version: "t",
+      fetch: gone(),
+    });
     const result = await syncSource(source, {
       api,
+      validator: null,
       log,
       runnerId: "test",
       version: "t",
@@ -414,7 +513,14 @@ describe("dead boards", () => {
     });
     expect(result.boardNotFound).toBe(false);
     expect(await sourceRow(app)).toMatchObject({ status: "active", consecutiveFailures: 2 });
-    await syncSource(source, { api, log, runnerId: "test", version: "t", fetch: gone() });
+    await syncSource(source, {
+      api,
+      validator: null,
+      log,
+      runnerId: "test",
+      version: "t",
+      fetch: gone(),
+    });
     expect(await sourceRow(app)).toMatchObject({ status: "dead", consecutiveFailures: 3 });
   });
 
@@ -423,6 +529,7 @@ describe("dead boards", () => {
     const broken = greenhouse({ listing: () => new Response("{}", { status: 500 }) });
     const result = await syncSource(source, {
       api,
+      validator: null,
       log,
       runnerId: "test",
       version: "t",

@@ -10,7 +10,7 @@ struct HeroView: View {
     let phase = model.phase
     let now = model.minute
     HStack(alignment: .center, spacing: 14) {
-      FreshnessRing(freshness: model.freshness, now: now)
+      FreshnessRing(freshness: model.freshness, seenFailing: model.settings.seenFailing, now: now)
       VStack(alignment: .leading, spacing: 8) {
         VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 5) {
@@ -44,7 +44,17 @@ struct HeroView: View {
 /// 90% of boards were last completed within this age, so a few permanently failing boards cannot turn it red.
 private struct FreshnessRing: View {
   let freshness: Freshness?
+  let seenFailing: [String: Int]
   let now: Date
+
+  /// Failing boards not yet marked as seen on their lane. Known failures stay in the lane detail and logs.
+  private var newFailing: Int {
+    guard let freshness else { return 0 }
+    let known = freshness.lanes.reduce(0) { sum, lane in
+      sum + min(lane.value.failing, seenFailing[lane.key] ?? 0)
+    }
+    return max(0, freshness.failing - known)
+  }
 
   var body: some View {
     let segments = freshness.map { ageRingSegments($0.buckets) } ?? []
@@ -96,8 +106,8 @@ private struct FreshnessRing: View {
     if let median = freshness.medianAge(now: now) {
       parts.append("Half the boards were completed in the last \(Format.age(median)).")
     }
-    if freshness.failing > 0 {
-      parts.append("\(freshness.failing) boards failed or never completed.")
+    if newFailing > 0 {
+      parts.append("\(newFailing) new boards failed or never completed.")
     }
     let counts = ageBucketCounts(freshness.buckets).filter { $0.count > 0 }
     if !counts.isEmpty {
@@ -127,8 +137,8 @@ private struct FreshnessRing: View {
     if let median = freshness.medianAge(now: now) {
       lines.append("Median age: \(Format.age(median)).")
     }
-    if freshness.failing > 0 {
-      lines.append("\(freshness.failing) boards failed or never completed.")
+    if newFailing > 0 {
+      lines.append("\(newFailing) new boards failed or never completed.")
     }
     let counts = ageBucketCounts(freshness.buckets).filter { $0.count > 0 }
     if !counts.isEmpty {

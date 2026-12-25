@@ -1,11 +1,8 @@
 import { zValidator } from "@hono/zod-validator";
 import { GunzipLimitError, gunzip, sha256 } from "@tallo/catalog";
 import {
-  blobCheckSchema,
-  createRunSchema,
-  diffOrFinishSchema,
-  diffSchema,
   finalizeSchema,
+  heartbeatSchema,
   jdBatchSchema,
   jobsBatchSchema,
   syncRunSchema,
@@ -13,16 +10,16 @@ import {
 import {
   applyJobs,
   type BlobStore,
+  claimDue,
   type Db,
-  diff,
-  diffOrFinish,
   finalize,
+  heartbeatRuns,
   jdKey,
   listRuns,
   listSources,
+  nowSeconds,
   rebuildDuplicates,
   runsSearchSchema,
-  startRun,
   syncRun,
 } from "@tallo/db";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -36,6 +33,11 @@ const MAX_BLOB_BYTES = 25 * 1024 * 1024;
 const MAX_BATCH_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_BATCH_INFLATED_BYTES = MAX_BLOB_BYTES;
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
+/** The AWS canary's daily claim: a few due boards on the platforms whose listing carries every posting. */
+const claimSchema = z.object({
+  platforms: z.array(z.string().min(1).max(50)).min(1).max(10),
+  limit: z.number().int().min(1).max(50),
+});
 
 function fromBase64(text: string): Uint8Array {
   return Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0));
@@ -107,44 +109,30 @@ export function ingestRoutes({
 
   routes.get("/v1/sources", write, async (c) => c.json(await listSources(db)));
 
+  /** Lease due boards to the AWS canary; each claimed board is then collected through the run routes. */
+  routes.post("/v1/sources/claim", write, zValidator("json", claimSchema), async (c) => {
+    const { platforms, limit } = c.req.valid("json");
+    return c.json(await claimDue(db, Math.floor(Date.now() / 1000), limit, platforms));
+  });
+
   routes.get("/v1/runs", write, zValidator("query", runsSearchSchema), async (c) => {
     c.header("cache-control", "private, max-age=30");
     return c.json(await listRuns(db, c.req.valid("query")));
   });
 
-  routes.post("/v1/runs", write, zValidator("json", createRunSchema), async (c) => {
-    const { validator } = await startRun(db, c.req.valid("json"));
-    return c.json({ runId: c.req.valid("json").runId, validator }, 201);
-  });
-
-  /** Diff a started run (+ finalize when nothing changed, or for a 304 / failed listing). */
-  routes.post("/v1/runs/:id/sync", write, zValidator("json", syncRunSchema), async (c) =>
-    c.json(await syncRun(db, c.req.param("id"), c.req.valid("json"))),
+  /**
+   * Start a run after its board was listed: diff the listing and, when nothing changed (or for a 304 / failed
+   * listing), record the run finished in the same call. A changed board answers its changed ids. 409 while another
+   * live run holds the board or it is retiring.
+   */
+  routes.post("/v1/runs", write, zValidator("json", syncRunSchema), async (c) =>
+    c.json(await syncRun(db, c.req.valid("json"))),
   );
 
-  routes.post("/v1/runs/:id/diff", write, zValidator("json", diffSchema), async (c) =>
-    c.json({ changed: await diff(db, c.req.param("id"), c.req.valid("json").postings) }),
+  /** Renew the leases of every run a collector holds (one statement). Answers the runs no longer running. */
+  routes.post("/v1/runs/heartbeat", write, zValidator("json", heartbeatSchema), async (c) =>
+    c.json({ lost: await heartbeatRuns(db, c.req.valid("json").runIds) }),
   );
-
-  /** `diff`, plus the finalize when nothing changed: one call for an unchanged board. */
-  routes.post(
-    "/v1/runs/:id/diff-or-finish",
-    write,
-    zValidator("json", diffOrFinishSchema),
-    async (c) => {
-      const { postings, finish } = c.req.valid("json");
-      return c.json(await diffOrFinish(db, c.req.param("id"), postings, finish));
-    },
-  );
-
-  routes.post("/v1/blobs/check", write, zValidator("json", blobCheckSchema), async (c) => {
-    const missing = (
-      await Promise.all(
-        c.req.valid("json").hashes.map(async (h) => ((await blobs.has(jdKey(h))) ? null : h)),
-      )
-    ).filter(Boolean);
-    return c.json({ missing });
-  });
 
   /** Description blobs are addressed by the sha256 of their text; the address is verified. */
   routes.put("/v1/blobs/jd/:hash", write, zValidator("param", z.object({ hash })), async (c) => {
@@ -189,16 +177,7 @@ export function ingestRoutes({
 
   routes.post("/v1/runs/:id/jobs", write, zValidator("json", jobsBatchSchema), async (c) => {
     const { jobs, uploaded } = c.req.valid("json");
-    return c.json(
-      await applyJobs(
-        db,
-        blobs,
-        c.req.param("id"),
-        jobs,
-        undefined,
-        uploaded === undefined ? undefined : { uploaded },
-      ),
-    );
+    return c.json(await applyJobs(db, blobs, c.req.param("id"), jobs, nowSeconds(), { uploaded }));
   });
 
   routes.post("/v1/runs/:id/finalize", write, zValidator("json", finalizeSchema), async (c) =>

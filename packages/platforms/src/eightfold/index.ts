@@ -1,5 +1,7 @@
+import { isoAlpha2 } from "@tallo/catalog";
 import type { Issue, Json, JsonObject, Platform, RawPosting, WorkMode } from "@tallo/contracts";
 import { arr, id, isObject, num, obj, str } from "@tallo/contracts";
+import { XMLParser } from "fast-xml-parser";
 import {
   COMMON_WORK_MODES,
   describe,
@@ -8,19 +10,28 @@ import {
   PostingGone,
   SchemaError,
   workModeOf,
+  XML_ENTITIES,
 } from "../kit.ts";
 
 /**
- * Eightfold "PCSX" career sites (Microsoft, Starbucks, Qualcomm, Morgan Stanley, Ericsson). The listing pages the
- * public `search` API (10 rows a request) to its end; a posting's text comes from one `position_details` call, made
- * only for postings whose search-row fingerprint changed. The listing is complete only when the pages end and the
- * number of distinct posting ids equals the count reported on the first page exactly. A count change between pages,
- * a short/empty page, a repeated id, a malformed page or a failed/refused request leaves the listing incomplete with
- * an issue, so nothing closes; postings still read are applied.
+ * The ISO country code ending one of Eightfold's `standardizedLocations` (`Sydney, NSW, AU`, or a bare `AU`), read
+ * only from that exact shape and only when it is an assigned code. The site states it; nothing is parsed from prose.
  */
+function standardizedCountry(value: unknown): string | undefined {
+  const code = /^(?:[^,]+, [^,]+, )?([A-Z]{2})$/.exec(str(value) ?? "")?.[1];
+  return code === undefined ? undefined : isoAlpha2(code);
+}
 
-/** Rows per `/api/pcsx/search` page. */
-const PAGE = 10;
+/**
+ * Eightfold "PCSX" career sites (Microsoft, Starbucks, Qualcomm, Morgan Stanley, Ericsson). Their search API pages 10
+ * rows a request under a tight quota (Microsoft about 3 a minute, Qualcomm about 1 every 4 minutes after a burst), so
+ * paging it to the end cannot finish in a run (#392). The listing is the site's own sitemap, which names every open
+ * posting with its last change, plus the newest search page, which carries the reported count and the postings too new
+ * for the sitemap: two requests a board. It is complete only when the distinct ids equal that count exactly and the page
+ * overlaps the sitemap; a stale sitemap, a failed search or a malformed answer leaves it incomplete with an issue, so nothing closes. A posting's
+ * text comes from one `position_details` call (a superset of the search row), made only when its sitemap `lastmod`
+ * changed; a 404 there means the posting is gone.
+ */
 
 export interface EightfoldSite {
   /** Platform id (`microsoft`, `starbucks`). */
@@ -31,11 +42,32 @@ export interface EightfoldSite {
   host: string;
   /** The Eightfold domain, e.g. `microsoft.com`; the only valid source key. */
   domain: string;
-  /**
-   * Sort parameter sent to every `/api/pcsx/search` page (default `timestamp`). The API honours `timestamp` and
-   * `relevance`; other `sort_by` values and `sort_order` are ignored. An empty string omits it.
-   */
-  sort?: string;
+}
+
+/** The sitemap's `<url>` entries, parsed in linear time (no regex scan over untrusted XML). */
+const sitemapParser = new XMLParser({
+  processEntities: XML_ENTITIES,
+  parseTagValue: false,
+  parseAttributeValue: false,
+  trimValues: true,
+  isArray: (name) => name === "url",
+});
+/** A posting page: `/careers/job/<id>` or `/careers/job/<id>-<slug>`. */
+const JOB_PATH = /^\/careers\/job\/(\d{1,20})(?:-[^/]*)?$/;
+
+/** The postings a sitemap names on `host`, with their page link and last change, in sitemap order. */
+function sitemapEntries(xml: string, host: string): Map<string, { url: string; lastmod?: string }> {
+  const entries = new Map<string, { url: string; lastmod?: string }>();
+  for (const entry of arr(obj(obj(sitemapParser.parse(xml)).urlset).url)) {
+    const url = str(obj(entry).loc);
+    if (!url || !URL.canParse(url)) continue;
+    const parsed = new URL(url);
+    const postingId = parsed.hostname === host ? JOB_PATH.exec(parsed.pathname)?.[1] : undefined;
+    if (!postingId || entries.has(postingId)) continue;
+    const lastmod = str(obj(entry).lastmod);
+    entries.set(postingId, lastmod ? { url, lastmod } : { url });
+  }
+  return entries;
 }
 
 /** The data object of an Eightfold PCSX answer, whose envelope states its own status. */
@@ -73,14 +105,16 @@ export const WORK_MODES: Readonly<Record<string, WorkMode>> = {
 };
 
 /**
- * Source fields intentionally ignored: duplicate posting/relative links (`id`, `positionUrl`),
- * popularity/relevance counters (`stars`, `isHot`, `solrScore`), marketing widgets and duplicated
- * description highlights (`positionExtraDetails*`, `jdHighlight*`), and UI-only save/apply state
- * (`positionUserActions.isSaved`, `positionUserActions.applyAction.status`).
+ * Source fields intentionally ignored: duplicate posting/relative links (`id`, `positionUrl`, the sitemap's `url`),
+ * the sitemap's `lastmod` (it only decides whether the detail is fetched again), popularity/relevance counters
+ * (`stars`, `isHot`, `solrScore`), marketing widgets and duplicated description highlights (`positionExtraDetails*`,
+ * `jdHighlight*`), and UI-only save/apply state (`positionUserActions.isSaved`, `positionUserActions.applyAction.status`).
  */
 export const IGNORED_FIELDS = [
   "id",
   "positionUrl",
+  "url",
+  "lastmod",
   "stars",
   "isHot",
   "solrScore",
@@ -88,23 +122,6 @@ export const IGNORED_FIELDS = [
   "positionExtraDetails*",
   "positionUserActions.isSaved",
   "positionUserActions.applyAction.status",
-] as const;
-
-/** Search-row fields that are stable enough to decide whether a posting's detail must be fetched again. */
-const STABLE_ROW_FIELDS = [
-  "id",
-  "displayJobId",
-  "name",
-  "locations",
-  "standardizedLocations",
-  "postedTs",
-  "department",
-  "creationTs",
-  "workLocationOption",
-  "locationFlexibility",
-  "atsJobId",
-  "positionUrl",
-  "efcustomTextJobfuntionAdvancefilterpcs",
 ] as const;
 
 /** HTTP retry metadata carried by a failed search request, copied onto the recorded pagination issue. */
@@ -135,9 +152,9 @@ function failureMeta(error: unknown): Partial<Issue> & { breaker?: boolean } {
 export function eightfold(site: EightfoldSite): Platform {
   const { name } = site;
   const origin = `https://${site.host}`;
-  const sort = site.sort ?? "timestamp";
-  const searchUrl = (start: number): string =>
-    `${origin}/api/pcsx/search?domain=${site.domain}&query=&location=&start=${start}${sort ? `&sort_by=${encodeURIComponent(sort)}` : ""}`;
+  /** The newest page: its count is the site's own total, and its rows may be too new for the sitemap. */
+  const newestUrl = `${origin}/api/pcsx/search?domain=${site.domain}&query=&location=&start=0&sort_by=timestamp`;
+  const sitemapUrl = `${origin}/careers/sitemap.xml?domain=${site.domain}`;
 
   /** Only the site's own careers URL is linked. */
   const pageUrlOf = (value: unknown): string | undefined => {
@@ -153,7 +170,7 @@ export function eightfold(site: EightfoldSite): Platform {
 
   return {
     id: site.id,
-    version: 5,
+    version: 6,
     hosts: [site.host],
     validate(source) {
       if (source.key !== site.domain)
@@ -161,104 +178,78 @@ export function eightfold(site: EightfoldSite): Platform {
     },
 
     /**
-     * Page `/api/pcsx/search` from start=0 in 10-row pages until the reported total is reached. Complete only when
-     * the distinct id count equals the first page's count exactly and every page answered its expected size. A
-     * previous count change, short page or transport failure records an issue and returns incomplete immediately;
-     * postings already yielded are still applied by the engine, and an incomplete listing closes nothing.
+     * The sitemap, then the newest search page. Each posting's listing is its search row when the page had it, with
+     * the sitemap's `url` and `lastmod`. Complete only when the search answered, the distinct ids equal its count, and
+     * the page overlaps the sitemap (or holds the whole board). The overlap proves the sitemap lags by less than a
+     * page, so every posting it misses is on the page; without it, a stale sitemap that still names k closed postings
+     * and misses k older-than-the-page new ones would match the count and age open postings toward closure.
+     * A failed sitemap read throws (nothing is listed); a failed or malformed search page (the quota-bound request,
+     * read last so its refusal cannot block the sitemap) still lists the sitemap, incomplete. Newest postings come
+     * first, so a budget cut keeps them.
      */
     async *list(_source, ctx) {
-      const seen = new Set<string>();
+      const xml = (await ctx.http.getText(sitemapUrl)).data;
+      if (!xml.includes("<urlset")) throw new SchemaError(`${name} sitemap is not a urlset`);
+      const entries = sitemapEntries(xml, site.host);
       let total: number | undefined;
-      let complete = true;
-      for (let start = 0; ; start += PAGE) {
-        if (total !== undefined && start >= total) break;
-        let data: JsonObject;
-        try {
-          data = dataOf((await ctx.http.getJson(searchUrl(start))).data, `${name} search`);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          const meta = failureMeta(error);
-          ctx.record({
-            code: meta.breaker === true ? "blocked" : "pagination",
-            message: `${name} search request at start ${start} failed: ${message}`,
-            ...meta,
-          });
-          return { complete: false, emptyIsAuthoritative: false };
-        }
+      const rows = new Map<string, JsonObject>();
+      try {
+        const data = dataOf((await ctx.http.getJson(newestUrl)).data, `${name} search`);
         const count = num(data.count);
-        if (count === undefined || !Number.isSafeInteger(count) || count < 0) {
-          ctx.record({
-            code: "pagination",
-            message: `${name} search answer at start ${start} has no valid count`,
-          });
-          return { complete: false, emptyIsAuthoritative: false };
-        }
-        if (total === undefined) total = count;
-        else if (count !== total) {
-          ctx.record({
-            code: "pagination",
-            message: `${name} search count changed from ${total} to ${count} at start ${start}`,
-          });
-          return { complete: false, emptyIsAuthoritative: false };
-        }
-        if (!Array.isArray(data.positions) || !data.positions.every(isObject)) {
-          ctx.record({
-            code: "pagination",
-            message: `${name} search answer at start ${start} has no positions array`,
-          });
-          return { complete: false, emptyIsAuthoritative: false };
-        }
-        const positions = data.positions as JsonObject[];
-        const expected = Math.min(PAGE, total - start);
-        if (positions.length === 0) {
-          if (expected === 0 && seen.size === total) break;
-          ctx.record({
-            code: "pagination",
-            message: `${name} search ended at start ${start} of ${total}`,
-          });
-          return { complete: false, emptyIsAuthoritative: false };
-        }
-        if (positions.length !== expected) {
-          ctx.record({
-            code: "pagination",
-            message: `${name} search page at start ${start} returned ${positions.length} rows, expected ${expected} of ${total}`,
-          });
-          return { complete: false, emptyIsAuthoritative: false };
-        }
+        const positions = Array.isArray(data.positions) ? data.positions : undefined;
+        if (count === undefined || !Number.isSafeInteger(count) || count < 0 || !positions)
+          throw new SchemaError(`${name} search answer has no valid count or positions`);
         for (const row of positions) {
-          const postingId = id(row.id);
-          if (!postingId || !/^\d{1,20}$/.test(postingId)) {
-            ctx.record({
-              code: "pagination",
-              message: `${name} search row at start ${start} has no numeric id`,
-            });
-            return { complete: false, emptyIsAuthoritative: false };
-          }
-          if (seen.has(postingId)) {
-            complete = false;
-            ctx.record({
-              code: "pagination",
-              message: `${name} search repeated position ${postingId} at start ${start}`,
-            });
-            continue;
-          }
-          seen.add(postingId);
-          yield { id: postingId, listing: row } satisfies RawPosting;
-          if (seen.size >= ctx.maxPostings) {
-            ctx.record({ code: "budget", message: `Stopped at ${ctx.maxPostings} postings` });
-            return { complete: false, emptyIsAuthoritative: false };
-          }
+          const postingId = isObject(row) ? id(row.id) : undefined;
+          if (!postingId || !/^\d{1,20}$/.test(postingId))
+            throw new SchemaError(`${name} search row has no numeric id`);
+          rows.set(postingId, row as JsonObject);
+        }
+        total = count;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const meta = failureMeta(error);
+        ctx.record({
+          code: meta.breaker === true ? "blocked" : "pagination",
+          message: `${name} newest search page failed: ${message}`,
+          ...meta,
+        });
+        rows.clear();
+      }
+      const ids = [...new Set([...rows.keys(), ...entries.keys()])];
+      let listed = 0;
+      for (const postingId of ids) {
+        const entry = entries.get(postingId);
+        yield {
+          id: postingId,
+          listing: {
+            ...rows.get(postingId),
+            id: postingId,
+            ...(entry?.url ? { url: entry.url } : {}),
+            ...(entry?.lastmod ? { lastmod: entry.lastmod } : {}),
+          },
+        } satisfies RawPosting;
+        if (++listed >= ctx.maxPostings && listed < ids.length) {
+          ctx.record({ code: "budget", message: `Stopped at ${ctx.maxPostings} postings` });
+          return { complete: false, emptyIsAuthoritative: false };
         }
       }
-      if (total === undefined) throw new SchemaError(`${name} search returned no page`);
-      if (seen.size !== total) {
-        complete = false;
+      if (total === undefined) return { complete: false, emptyIsAuthoritative: false };
+      if (ids.length !== total) {
         ctx.record({
           code: "pagination",
-          message: `${name} search listed ${seen.size} distinct postings of ${total}`,
+          message: `${name} sitemap and newest search page list ${ids.length} distinct postings of ${total}`,
         });
+        return { complete: false, emptyIsAuthoritative: false };
       }
-      return { complete, emptyIsAuthoritative: false };
+      if (rows.size < total && ![...rows.keys()].some((postingId) => entries.has(postingId))) {
+        ctx.record({
+          code: "pagination",
+          message: `${name} sitemap names none of the newest search page's ${rows.size} postings: it may lag by more than a page`,
+        });
+        return { complete: false, emptyIsAuthoritative: false };
+      }
+      return { complete: true, emptyIsAuthoritative: false };
     },
 
     async detail(_source, posting, ctx) {
@@ -274,15 +265,13 @@ export function eightfold(site: EightfoldSite): Platform {
     },
 
     /**
-     * Search rows carry postedTs and creationTs (no dedicated updated timestamp). The fingerprint is an explicit
-     * allowlist of stable row fields, including both timestamps; ranking/counter fields (stars, solrScore, isHot)
-     * and unknown additions do not trigger a detail fetch. Description-only edits are not visible in search.
+     * The sitemap's `lastmod` is the posting's last change, description edits included, so it alone decides whether
+     * the detail is fetched again. A posting too new for the sitemap has none yet: it is fetched once more the day
+     * the sitemap names it.
      */
     fingerprint: (listing) => {
       const row = obj(listing);
-      const stable: JsonObject = {};
-      for (const key of STABLE_ROW_FIELDS) if (key in row) stable[key] = row[key] as Json;
-      return stable;
+      return { id: str(row.id) ?? null, lastmod: str(row.lastmod) ?? null };
     },
 
     map({ id: postingId, listing, detail }) {
@@ -331,7 +320,17 @@ export function eightfold(site: EightfoldSite): Platform {
         url,
         applyUrl: directApplyUrl ?? url,
         description: describe(j("jobDescription")),
-        locations: locations(places.map((value) => ({ text: value }))),
+        // `standardizedLocations` is the site's normalized form of `locations`, entry for entry; it carries the
+        // country code, so a place takes it only when both lists have the same length.
+        locations: locations(
+          places.map((value, i) => {
+            const countryCode =
+              standardized.length === places.length
+                ? standardizedCountry(standardized[i])
+                : undefined;
+            return { text: value, ...(countryCode ? { hints: { countryCode } } : {}) };
+          }),
+        ),
         workMode: workModeOf(j("workLocationOption"), WORK_MODES),
         department: str(j("department")),
         employmentType: employmentType ?? timeType,

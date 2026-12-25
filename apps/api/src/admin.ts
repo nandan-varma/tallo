@@ -2,7 +2,6 @@ import { zValidator } from "@hono/zod-validator";
 import { RETIRE_MAX_SOURCES, type SourceConfig } from "@tallo/contracts";
 import {
   type BlobStore,
-  collectStatus,
   type Db,
   drainBlobGc,
   maintenanceStatus,
@@ -14,12 +13,10 @@ import {
   retireSources,
   reviveSources,
   sweepJdOrphans,
-  sweepScratch,
 } from "@tallo/db";
 import { platformFor } from "@tallo/platforms";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { type CollectEnv, enqueueNamed } from "./collect.ts";
 
 const param = z.union([z.string(), z.number(), z.boolean()]);
 const sourceSchema = z.object({
@@ -35,10 +32,9 @@ const registerSchema = z.object({
   sources: z.array(sourceSchema).min(1).max(500),
   hot: z.array(z.string().min(3).max(200)).max(500).default([]),
 });
-const collectSchema = z.object({
+const reviveSchema = z.object({
   sources: z.array(z.string().min(3).max(200)).min(1).max(100),
 });
-const reviveSchema = collectSchema;
 /** An explicit `dryRun` is required: an operator must state whether the preview or the write is meant. */
 const retireSchema = z.object({
   sources: z.array(z.string().min(3).max(200)).min(1).max(RETIRE_MAX_SOURCES),
@@ -59,19 +55,17 @@ const maintenancePageSchema = z.object({
 });
 
 /**
- * Board registration and staged collection. Writes need the ingest token. Configs are trusted:
+ * Board registration, board state and maintenance. Writes need the ingest token. Configs are trusted:
  * they come from the reviewed `sources/` files, never from a URL, and every platform validates its own.
  */
 export function adminRoutes({
   db,
   blobs,
   write,
-  collect,
 }: {
   db: Db;
   blobs: BlobStore;
   write: MiddlewareHandler;
-  collect?: CollectEnv;
 }) {
   const routes = new Hono();
 
@@ -91,13 +85,6 @@ export function adminRoutes({
     return c.json(await registerSources(db, configs, new Set(hot)));
   });
 
-  routes.post("/v1/admin/collect", write, zValidator("json", collectSchema), async (c) => {
-    if (!collect) return c.json({ error: "Collection is not configured" }, 503);
-    const { sources } = c.req.valid("json");
-    const { enqueued } = await enqueueNamed(collect, sources);
-    return c.json({ requested: sources.length, enqueued });
-  });
-
   /** Clear a board's dead status and 404 streak, and make it due now. */
   routes.post("/v1/admin/sources/revive", write, zValidator("json", reviveSchema), async (c) => {
     const { sources } = c.req.valid("json");
@@ -110,13 +97,16 @@ export function adminRoutes({
   });
 
   /**
-   * Release boards whose collector process was stopped: their `running` runs become partial now (closing nothing, and
-   * counted as a failed run like the hourly reaper does) instead of holding the board for the 2 hour lease. Only for
-   * runs the operator knows are dead: a live run that is abandoned finishes into a run that is no longer running.
+   * Release boards whose collector process was stopped: their `running` runs become partial now (closing nothing)
+   * instead of holding the board for the 2 hour lease. A stop is the runner's doing, not the source's, so the board's
+   * failure count is left alone and it is due again at once. Only for runs the operator knows are dead: a live run
+   * that is abandoned finishes into a run that is no longer running.
    */
   routes.post("/v1/admin/runs/abandon", write, zValidator("json", reviveSchema), async (c) => {
     const { sources } = c.req.valid("json");
-    return c.json({ abandoned: await reapStaleRuns(db, undefined, { sources, leaseSeconds: 0 }) });
+    return c.json({
+      abandoned: await reapStaleRuns(db, undefined, { sources, leaseSeconds: 0, released: true }),
+    });
   });
 
   /**
@@ -126,11 +116,6 @@ export function adminRoutes({
   routes.post("/v1/admin/site-stats/refresh", write, async (c) => {
     const stats = await refreshSiteStats(db, undefined, { force: c.req.query("force") === "1" });
     return c.json({ asOf: stats.asOf, catalogAsOf: stats.catalogAsOf, openJobs: stats.openJobs });
-  });
-
-  routes.get("/v1/admin/collect/status", write, async (c) => {
-    const status = await collectStatus(db, Math.floor((collect?.now?.() ?? Date.now()) / 1000));
-    return c.json({ enabled: collect?.enabled ?? false, ...status });
   });
 
   /** Persisted hourly housekeeping summary and current maintenance backlogs. */
@@ -198,30 +183,6 @@ export function adminRoutes({
           cursor: cursor ?? null,
         }),
       );
-    },
-  );
-
-  /** One bounded `work/` scratch page; `dryRun` reports without deleting. */
-  routes.post(
-    "/v1/admin/maintenance/scratch",
-    write,
-    zValidator("json", maintenancePageSchema),
-    async (c) => {
-      const { dryRun, limit, cursor } = c.req.valid("json");
-      const result = await sweepScratch(db, blobs, undefined, {
-        dryRun,
-        cursor: cursor ?? null,
-        pages: 1,
-        persist: false,
-        pageSize: limit,
-      });
-      return c.json({
-        dryRun,
-        counts: { seen: result.seen, eligible: result.eligible, deleted: result.deleted },
-        bytes: result.bytes,
-        sampleKeys: result.sampleKeys,
-        nextCursor: result.nextCursor,
-      });
     },
   );
 

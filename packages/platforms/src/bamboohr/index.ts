@@ -1,4 +1,4 @@
-import type { Platform, SourceConfig } from "@tallo/contracts";
+import type { Platform, SourceConfig, WorkMode } from "@tallo/contracts";
 import { id, num, obj, str } from "@tallo/contracts";
 import { describe, locations, lookup, PostingGone, requireKey, rows, SchemaError } from "../kit.ts";
 
@@ -6,12 +6,18 @@ const HOST_SUFFIX = "bamboohr.com";
 export const requestHosts = (source: SourceConfig): string[] => [`${source.key}.${HOST_SUFFIX}`];
 const base = (key: string) => `https://${key}.${HOST_SUFFIX}/careers`;
 
+/**
+ * `locationType` codes as the careers page states them: `1` is shown as "(Remote)" and `2` as "(Hybrid)" after the
+ * place (checked live on several tenants, 2026-12-24). `0` shows nothing, so it states no work mode.
+ */
+export const LOCATION_TYPES: Readonly<Record<string, WorkMode>> = { "1": "remote", "2": "hybrid" };
+
 /** The tenant is a subdomain, so the key may not contain dots or underscores. */
 const KEY = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 
 export const bamboohr: Platform = {
   id: "bamboohr",
-  version: 3,
+  version: 4,
   hosts: ["*.bamboohr.com"],
   validate: (source) => requireKey(source, KEY),
 
@@ -68,7 +74,14 @@ export const bamboohr: Platform = {
     const region = locRegion ?? atsRegion ?? atsProvince;
     const country = locCountry ?? atsCountry;
     const place = [city, region, country].filter(Boolean).join(", ");
-    const remote = j("isRemote") === true;
+    const locationType = str(j("locationType"));
+    const stated =
+      locationType !== undefined && Object.hasOwn(LOCATION_TYPES, locationType)
+        ? LOCATION_TYPES[locationType]
+        : undefined;
+    const isRemote = j("isRemote") === true;
+    const workMode = stated ?? (isRemote ? "remote" : undefined);
+    const remote = workMode === "remote";
     return {
       postingId,
       title: str(j("jobOpeningName")) ?? "",
@@ -89,7 +102,7 @@ export const bamboohr: Platform = {
             ]
           : [],
       ),
-      workMode: remote ? "remote" : undefined,
+      workMode,
       department: str(j("departmentLabel")),
       employmentType: str(j("employmentStatusLabel")),
       postedAt: str(j("datePosted")),

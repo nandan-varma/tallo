@@ -36,7 +36,6 @@ export interface MaintenanceStatus {
   now: number;
   blobGc: { backlog: number; ready: number; delaySeconds: number };
   closedOver30d: number;
-  scratch: { cursor: string | null; seen: number; deleted: number };
   regroup: { checkedAt: number | null; ageSeconds: number | null; cursor: string | null };
   housekeeping: {
     startedAt: number;
@@ -107,11 +106,6 @@ export function createApi(
       limit?: number;
       cursor?: string | null;
     }) => Promise<MaintenancePage>;
-    maintenanceScratch: (body: {
-      dryRun: boolean;
-      limit?: number;
-      cursor?: string | null;
-    }) => Promise<MaintenancePage>;
   } = {
     ...ingest,
     dedupeRebuild: (full: boolean, after?: string) =>
@@ -141,8 +135,6 @@ export function createApi(
       client.post("v1/admin/maintenance/blob-gc", { json: body }).json<MaintenancePage>(),
     maintenanceJdOrphans: (body: { dryRun: boolean; limit?: number; cursor?: string | null }) =>
       client.post("v1/admin/maintenance/jd-orphans", { json: body }).json<MaintenancePage>(),
-    maintenanceScratch: (body: { dryRun: boolean; limit?: number; cursor?: string | null }) =>
-      client.post("v1/admin/maintenance/scratch", { json: body }).json<MaintenancePage>(),
   };
   return api;
 }

@@ -6,7 +6,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import type { BlobStore } from "../blobs.ts";
 import { jdKey } from "../blobs.ts";
 import type { Db } from "../db.ts";
-import { batch, chunks, jsonIds, nowSeconds } from "../db.ts";
+import { batch, chunks, jsonIds } from "../db.ts";
 import { IngestError } from "../ingest-error.ts";
 import { companies, jobs, runs, sources, titleTokens } from "../schema.ts";
 import { same } from "./internal.ts";
@@ -27,8 +27,8 @@ export async function applyJobs(
   blobs: BlobStore,
   runId: string,
   received: JobFacts[],
-  now = nowSeconds(),
-  options: { uploaded?: readonly string[] } = {},
+  now: number,
+  options: { uploaded: readonly string[] },
 ): Promise<ApplyResult> {
   // The run and its source share one point read: this route runs on every job batch and was two round trips.
   const [current] = await db
@@ -74,10 +74,9 @@ export async function applyJobs(
   // delete and repairs a missing referenced blob by clearing source_hash). So a hash referenced by
   // any row with source_hash != "" is present without an R2 HEAD, except while it is queued in
   // blob_gc: a queued hash may be an eligible GC target (or in-flight), so it is always checked.
-  // A caller that reports what it uploaded (`uploaded` is present, possibly empty) is trusted for
-  // those hashes; its other unreferenced hashes are missing without a HEAD (it uploads and re-sends).
-  // Without `uploaded` (older clients), unreferenced hashes keep the R2 HEAD check as before.
-  const uploaded = options.uploaded === undefined ? undefined : new Set(options.uploaded);
+  // The caller reports what it just uploaded (possibly nothing) and is trusted for those hashes; its other
+  // unreferenced hashes are missing without a HEAD (it uploads them and re-sends those jobs).
+  const uploaded = new Set(options.uploaded);
   // Both checks are index seeks on one JSON id list; one statement instead of two round trips.
   const states = await db.select({ kind: sql<string>`kind`, hash: sql<string>`hash` }).from(
     sql`(SELECT 'gc' AS kind, hash FROM blob_gc WHERE hash IN ${jsonIds(hashes)}
@@ -91,13 +90,13 @@ export async function applyJobs(
   const safe = new Set<string>();
   const check: string[] = [];
   for (const hash of hashes) {
-    if (!queued.has(hash) && (referenced.has(hash) || uploaded?.has(hash))) {
+    if (!queued.has(hash) && (referenced.has(hash) || uploaded.has(hash))) {
       present.add(hash);
       // Only a live row reference is durable protection from GC: an upload alone is not, because a
       // drain that selected an old queue row before the upload can still delete the new object and
       // drop that row after its re-check. Uploaded-only rows keep the post-batch re-check below.
       if (referenced.has(hash)) safe.add(hash);
-    } else if (queued.has(hash) || uploaded === undefined) {
+    } else if (queued.has(hash)) {
       check.push(hash);
     }
   }

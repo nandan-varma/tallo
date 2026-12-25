@@ -2,8 +2,8 @@ import { prepareJob, slug } from "@tallo/catalog";
 import type { JobFacts, MappedJob, SourceConfig } from "@tallo/contracts";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyJobs, finalize, jdKey, memoryBlobs, schema, startRun } from "../src/index.ts";
-import { testDb } from "../src/testing.ts";
+import { applyJobs, finalize, jdKey, memoryBlobs, schema } from "../src/index.ts";
+import { startRun, testDb } from "../src/testing.ts";
 
 const T = Math.floor(Date.now() / 1000);
 let db: ReturnType<typeof testDb>;
@@ -58,7 +58,9 @@ describe("applyJobs without the wire schema (Worker path)", () => {
         locations: Array.from({ length: 400 }, (_, i) => ({ text: `L${i}` })),
       },
     };
-    const result = await applyJobs(db, blobs, runId, [good, long], T);
+    const result = await applyJobs(db, blobs, runId, [good, long], T, {
+      uploaded: [good.jdHash, long.jdHash],
+    });
     expect(result.applied).toBe(2);
     expect(result.invalid).toEqual([]);
     expect(result.bounded).toHaveLength(1);
@@ -81,6 +83,7 @@ describe("applyJobs without the wire schema (Worker path)", () => {
       runId,
       [good, { ...good, postingId: "p".repeat(600) }],
       T,
+      { uploaded: [good.jdHash] },
     );
     expect(result.applied).toBe(1);
     expect(result.invalid).toHaveLength(1);
@@ -93,8 +96,10 @@ describe("non-Latin company slugs", () => {
     const a = sourceOf("株式会社テスト", "jp-a");
     const b = sourceOf("株式会社サンプル", "jp-b");
     const c = sourceOf("®©", "marks");
-    for (const s of [a, b, c])
-      await applyJobs(db, blobs, await start(s), await prepared(s, ["1"]), T);
+    for (const s of [a, b, c]) {
+      const jobs = await prepared(s, ["1"]);
+      await applyJobs(db, blobs, await start(s), jobs, T, { uploaded: jobs.map((j) => j.jdHash) });
+    }
     const slugs = (await db.select().from(schema.jobs)).map((j) => j.companySlug).sort();
     expect(new Set(slugs).size).toBe(3);
     expect(slugs).not.toContain("");
@@ -119,7 +124,7 @@ describe("applyJobs on a run that is no longer running", () => {
       issues: [],
       boardNotFound: false,
     });
-    await expect(applyJobs(db, blobs, runId, jobs, T + 2)).rejects.toMatchObject({
+    await expect(applyJobs(db, blobs, runId, jobs, T + 2, { uploaded: [] })).rejects.toMatchObject({
       status: 409,
       message: "Run is not running",
     });

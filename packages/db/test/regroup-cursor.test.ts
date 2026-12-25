@@ -297,7 +297,7 @@ describe("regroup cursor", () => {
     })}`;
 
   it.each([
-    ["a legacy plain key", "K-old", 409],
+    ["a plain key", "K-old", 409],
     ["empty JSON", "i1:", 409],
     ["a missing field", "i1:{}", 409],
     ["a future pass", token({ at: NOW + 1 }), 409],

@@ -5,6 +5,7 @@ import { arr, isObject, obj, str } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
 import { WORK_MODES as AMAZON_MODES } from "../src/amazon/index.ts";
 import { WORK_MODES as ASHBY_MODES } from "../src/ashby/index.ts";
+import { LOCATION_TYPES as BAMBOOHR_MODES } from "../src/bamboohr/index.ts";
 import { WORK_MODES as BREEZY_MODES } from "../src/breezy/index.ts";
 import { WORK_MODES as EIGHTFOLD_MODES } from "../src/eightfold/index.ts";
 import { WORK_MODES as GEM_MODES } from "../src/gem/index.ts";
@@ -203,6 +204,12 @@ function modeEvidence(entry: FixtureCase): ModeEvidence {
       };
     case "pinpoint":
       return { values: listing.workplace_type, vocab: PINPOINT_MODES };
+    case "bamboohr":
+      return {
+        values: obj(detail.jobOpening).locationType ?? listing.locationType,
+        vocab: BAMBOOHR_MODES,
+        ...(listing.isRemote === true ? { structured: "remote" as const } : {}),
+      };
     case "amazon":
       return { values: amazonTypes(), vocab: AMAZON_MODES };
     case "jobvite":

@@ -1,14 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  deadSources,
-  dueSources,
-  formatDead,
-  LOCAL_EGRESS_STALE_HOURS,
-  localEgressSources,
-  parseShard,
-  type SourceState,
-  shardOf,
-} from "../src/due.ts";
+import { deadSources, dueSources, formatDead, type SourceState } from "../src/due.ts";
 
 const configured = [
   { id: "greenhouse:acme", platform: "greenhouse" },
@@ -113,6 +104,7 @@ describe("deadSources and formatDead", () => {
     id,
     company: id.toUpperCase(),
     status,
+    listingValidator: null,
     consecutiveFailures: failures,
     lastRunAt,
     lastCompleteRunAt: null,
@@ -224,67 +216,5 @@ describe("server failure back-off", () => {
     expect(dueAt(rows({ lastStatus: "partial", nextDueAt: now + 3600 }), board.id)).toEqual([
       board,
     ]);
-  });
-});
-
-describe("localEgressSources", () => {
-  const boards: { id: string; platform: string; params: Record<string, string> }[] = [
-    { id: "workday:abb", platform: "workday", params: { wd: "wd3", egress: "local" } },
-    { id: "workday:plain", platform: "workday", params: { wd: "wd1" } },
-    { id: "greenhouse:acme", platform: "greenhouse", params: {} },
-    { id: "workday:other", platform: "workday", params: { wd: "wd5", egress: "cloud" } },
-  ];
-
-  it("keeps only boards with params.egress set to local", () => {
-    expect(ids(localEgressSources(boards))).toEqual(["workday:abb"]);
-  });
-
-  it("is empty when no board needs the Mac's egress", () => {
-    expect(localEgressSources(boards.slice(1))).toEqual([]);
-  });
-
-  it("feeds dueSources: only local boards are due, on the weekly cutoff", () => {
-    const now = 10_000_000;
-    const state = new Map<string, Pick<SourceState, "status" | "lastCompleteRunAt">>([
-      ["workday:abb", { status: "active", lastCompleteRunAt: now - 3 * 86_400 }],
-    ]);
-    const cutoff = now - LOCAL_EGRESS_STALE_HOURS * 3600;
-    // Completed 3 days ago: inside the weekly window, so not due yet.
-    expect(dueSources(localEgressSources(boards), state, { cutoff, now })).toEqual([]);
-    // Completed 8 days ago: due.
-    state.set("workday:abb", { status: "active", lastCompleteRunAt: now - 8 * 86_400 });
-    expect(ids(dueSources(localEgressSources(boards), state, { cutoff, now }))).toEqual([
-      "workday:abb",
-    ]);
-  });
-
-  it("never selects a cloud board, even when it is due", () => {
-    expect(ids(dueSources(localEgressSources(boards), new Map(), { cutoff: 1 }))).toEqual([
-      "workday:abb",
-    ]);
-  });
-});
-
-describe("shards", () => {
-  it("parses i/n and refuses anything else", () => {
-    expect(parseShard("3/16")).toEqual({ index: 3, count: 16 });
-    expect(parseShard("0/1")).toEqual({ index: 0, count: 1 });
-    for (const bad of ["16/16", "1", "a/b", "1/0", "-1/4"])
-      expect(typeof parseShard(bad)).toBe("string");
-  });
-
-  it("puts every board in exactly one shard, the same one every time", () => {
-    const ids = Array.from({ length: 500 }, (_, i) => `workday:tenant${i}/site`);
-    const count = 7;
-    const slices = Array.from({ length: count }, (_, index) =>
-      dueSources(
-        ids.map((id) => ({ id, platform: "workday" })),
-        new Map(),
-        { cutoff: 1, shard: { index, count } },
-      ).map((s) => s.id),
-    );
-    expect(slices.flat().sort()).toEqual([...ids].sort());
-    for (const slice of slices) expect(slice.length).toBeGreaterThan(30);
-    expect(shardOf("workday:a/b", count)).toBe(shardOf("workday:a/b", count));
   });
 });

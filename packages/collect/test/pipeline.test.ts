@@ -8,7 +8,6 @@ import {
   type EngineOptions,
   type Ingest,
   inThreadCpu,
-  memoryScratch,
 } from "../src/index.ts";
 
 const fx = (name: string) =>
@@ -22,7 +21,7 @@ const source: SourceConfig = {
 };
 const log = { info() {}, warn() {}, error() {} };
 const POSTINGS = 250;
-const meta = { runId: "run-pipeline-001", runnerId: "test", version: "t" };
+const meta = { runId: "run-pipeline-001", runnerId: "test", version: "t", validator: null };
 
 /** A BambooHR board of POSTINGS postings (a thin list, a detail each); detail requests are recorded and answered after a tick. */
 function board() {
@@ -47,38 +46,9 @@ function ingestFor(events: string[], over: Partial<Ingest> = {}) {
   const applied: number[] = [];
   const finalized: { listingComplete: boolean; seenIds: string[] }[] = [];
   const ingest: Ingest = {
-    startRun: async () => ({ validator: null }),
-    async diffOrFinish(runId, postings, finish) {
-      const changed = await this.diff(runId, postings);
-      return changed.length
-        ? { changed }
-        : {
-            changed,
-            finalized: await this.finalize(runId, {
-              ...finish,
-              seenIds: postings.map((p) => p.id),
-            }),
-          };
-    },
-    async syncRun(runId, input) {
-      if (input.postings) {
-        const changed = await this.diff(runId, input.postings);
-        if (changed.length) return { changed };
-        return {
-          changed,
-          finalized: await this.finalize(runId, {
-            ...input.finish,
-            seenIds: input.postings.map((p) => p.id),
-          }),
-        };
-      }
-      return {
-        changed: [],
-        finalized: await this.finalize(runId, { ...input.finish, seenIds: [] }),
-      };
-    },
-    diff: async (_r, postings) => postings.map((p) => p.id),
-    missingBlobs: async (hashes) => hashes,
+    // Every listed posting is new: the run opens and its details are fetched.
+    syncRun: async ({ postings }) => ({ changed: (postings ?? []).map((p) => p.id) }),
+    hold: () => () => {},
     putJd: async () => undefined,
     applyJobs: async (_r, jobs: JobFacts[]) => {
       events.push("apply");
@@ -96,7 +66,6 @@ function ingestFor(events: string[], over: Partial<Ingest> = {}) {
 
 const engine = (ingest: Ingest, fetchFake: typeof fetch, cpu?: Cpu): EngineOptions => ({
   ingest,
-  scratch: memoryScratch(),
   log,
   fetch: fetchFake,
   limiter: createHostLimiter({ perHostConcurrency: 4 }),

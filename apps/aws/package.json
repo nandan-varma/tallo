@@ -6,21 +6,12 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run test",
-    "e2e": "node test/local-e2e.ts"
+    "test": "vitest run test"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.1197.0",
-    "@aws-sdk/client-s3": "^3.1197.0",
-    "@aws-sdk/client-sqs": "^3.1197.0",
     "@aws-sdk/client-ssm": "^3.1197.0",
-    "@aws-sdk/lib-dynamodb": "^3.1197.0",
     "@tallo/collect": "workspace:*",
-    "@tallo/contracts": "workspace:*",
-    "@tallo/http": "workspace:*",
-    "@tallo/platforms": "workspace:*",
-    "hyparquet": "^1.35.3",
-    "hyparquet-writer": "^0.18.12"
+    "@tallo/contracts": "workspace:*"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

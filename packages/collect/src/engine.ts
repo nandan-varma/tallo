@@ -10,8 +10,10 @@ import type {
   Listing,
   RawPosting,
   SourceConfig,
-  StartedRun,
+  SyncResult,
+  SyncRun,
 } from "@tallo/contracts";
+import { MAX_LISTED } from "@tallo/contracts";
 import { createHttp, failureOf, type HostLimiter, HttpError } from "@tallo/http";
 import { PostingGone, platformFor, SchemaError } from "@tallo/platforms";
 import PQueue from "p-queue";
@@ -29,40 +31,24 @@ import {
 } from "./timings.ts";
 
 /**
- * The write side of ingest. The runner implements it over HTTP; the Worker implements it over the
- * D1 and R2 bindings. Both call the same `packages/db` ingest functions on the server side.
+ * The write side of ingest, implemented over HTTP (`createHttpIngest`) by the Mac runner and the AWS canary. The
+ * server side of every call is a `packages/db` ingest function.
  */
 export interface Ingest {
-  startRun(run: CreateRun): Promise<StartedRun>;
-  diff(runId: string, postings: { id: string; hash: string }[]): Promise<string[]>;
   /**
-   * Diff, and when no posting changed also finalize with `finish` (as `finalize` would, plus the diffed ids
-   * as `seenIds`). Required on both adapters; large listings use the separate diff endpoint.
+   * Start a run once its board was listed. An unchanged board (or one with nothing to diff: a 304 or a failed
+   * listing) is recorded finished in this one call; a changed board opens a running run and answers its changed ids,
+   * finished later with `finalize`.
    */
-  diffOrFinish(
-    runId: string,
-    postings: { id: string; hash: string }[],
-    finish: Omit<Finalize, "seenIds">,
-  ): Promise<{ changed: string[]; finalized?: FinalizeResult }>;
+  syncRun(input: SyncRun): Promise<SyncResult>;
   /**
-   * Diff a started run and, when nothing changed (or with no postings to diff: a 304 or failed listing),
-   * finalize it. A changed board answers its changed ids; finish it with `finalize`.
+   * Keep an open run's lease until the returned release is called: the hourly reaper only closes runs whose collector
+   * went silent. `onLapse` hears of a failed renewal or a run the server no longer has running.
    */
-  syncRun(
-    runId: string,
-    input: { finish: Omit<Finalize, "seenIds">; postings?: { id: string; hash: string }[] },
-  ): Promise<{ changed: string[]; finalized?: FinalizeResult }>;
-  missingBlobs(hashes: string[]): Promise<string[]>;
+  hold(runId: string, onLapse: (reason: string) => void): () => void;
   putJd(hash: string, gz: Uint8Array): Promise<unknown>;
-  applyJobs(runId: string, jobs: JobFacts[], uploaded?: string[]): Promise<ApplyResult>;
+  applyJobs(runId: string, jobs: JobFacts[], uploaded: string[]): Promise<ApplyResult>;
   finalize(runId: string, body: Finalize): Promise<FinalizeResult>;
-}
-
-/** Short-lived bytes that carry work between slices (R2 in the Worker, a Map in the runner). */
-export interface Scratch {
-  put(key: string, bytes: Uint8Array): Promise<void>;
-  get(key: string): Promise<Uint8Array | null>;
-  delete(key: string): Promise<void>;
 }
 
 export interface Log {
@@ -73,7 +59,6 @@ export interface Log {
 
 export interface EngineOptions {
   ingest: Ingest;
-  scratch: Scratch;
   log: Log;
   /** Per-host limiter shared across sources. Default: a private one that honors each platform's policy. */
   limiter?: HostLimiter;
@@ -82,77 +67,36 @@ export interface EngineOptions {
   /** Injected in tests: backoff before a retry, so failure paths do not sleep. */
   retryDelay?: (attempt: number) => number;
   maxPostings?: number;
-  /** Epoch seconds. Injected in tests and by the Worker; default: the wall clock. */
+  /** Epoch seconds. Injected in tests; default: the wall clock. */
   now?: () => number;
   /** Parallel detail fetches. Default: the platform's policy concurrency. */
   detailConcurrency?: number;
   /** Where hashing, map and prepare run. Default: this thread. The runner passes a thread pool. */
   cpu?: Cpu;
-  /** Largest response body a request may return. Default: the HTTP client's (64 MB). The Worker lowers it. */
+  /** Largest response body a request may return. Default: the HTTP client's (64 MB). */
   maxResponseBytes?: number;
-  /** Where to add timings. Set by `collectSource`; the Worker's sliced path leaves it unset and pays nothing. */
+  /** Where to add timings. Default: a fresh meter whose snapshot is returned on the outcome. */
   meter?: TimingMeter;
   /**
-   * Wall-clock budget of one board run, measured from its start. Once spent, no new detail posting starts; the run
-   * finalizes partial (listingComplete:false) keeping applied postings, so a long first sync resumes on the next
-   * run. Default `BOARD_BUDGET_MS`. The sliced Worker/AWS paths use their own slice budgets.
+   * Wall-clock span after which a run yields its slot: no new listing page or detail starts, and the run finalizes
+   * partial keeping every applied posting. A run that applied postings after a complete listing is `progressed`
+   * and the next run continues it at once. Default `MAX_RUN_MS`; the AWS canary passes what its Lambda has left.
    */
-  boardBudgetMs?: number;
+  maxRunMs?: number;
   /**
-   * Optional evidence sink for every changed posting after map and prepare (the AWS data lake uses it
-   * to write lossless raw postings + facts without changing the ingest behaviour). Must not throw.
+   * Source requests one run may make. Reaching it stops the run like the time limit, but never as progress: a run
+   * that needs far more requests than its work explains is a loop or a changed source, not a slow board. Unset: the
+   * listing has no cap (`maxPostings` and the time limit bound it) and the details phase may make
+   * `DETAIL_REQUESTS_PER_POSTING` per changed posting.
    */
-  onPrepared?: (source: SourceConfig, entry: PreparedEvidence) => void;
+  maxRequests?: number;
 }
-
-/** One changed posting's raw JSON and catalog facts, handed to `onPrepared`. */
-export interface PreparedEvidence {
-  postingId: string;
-  hash: string;
-  raw: string;
-  facts: JobFacts;
-}
-
-/** What `begin` decided: the listing, the diff and the work that remains. Immutable once written. */
-export interface Plan {
-  runId: string;
-  source: SourceConfig;
-  runnerId: string;
-  version: string;
-  startedAt: number;
-  listed: number;
-  seenIds: string[];
-  listing: Listing;
-  changed: { posting: RawPosting; hash: string }[];
-}
-
-/** Counters and results carried from one slice to the next. Small enough for a queue message. */
-export interface Progress {
-  /** Index into `plan.changed` of the next posting to fetch. */
-  offset: number;
-  requests: number;
-  issues: Issue[];
-  detailsComplete: boolean;
-  /** Listings whose posting the source no longer has: dropped from `seenIds`, so the posting closes as absent. */
-  gone: string[];
-}
-
-/**
- * What `advance` returns: the progress counters for the next slice or `complete`, plus whether a host
- * breaker refused the detail phase and how many postings were actually applied by this slice.
- */
-export type Advanced = Progress & {
-  /** The host breaker refused the detail phase; callers finalize a partial run and do not enqueue a slice. */
-  refused?: boolean;
-  /** Postings actually applied to the catalog by this slice. */
-  applied: number;
-};
 
 export type Outcome = Finalize & {
   changed: number;
-  /** Where the time went; set by `collectSource` (the runner), absent on the Worker's sliced path. */
+  /** Where the time went. */
   timings?: Timings;
-  /** The runner stopped details at the board wall-time budget; the sweep continues the same board next. */
+  /** The run yielded at its time limit after progress; the sweep continues the same board next. */
   stoppedByBudget?: true;
   /** The server reported this run was already reaped/finished; the outcome is a retryable failure. */
   notApplied?: true;
@@ -160,50 +104,67 @@ export type Outcome = Finalize & {
 
 /** Issues kept on the run row. */
 export const ISSUE_CAP = 50;
+/** A run yields its slot after six hours; the server reaps a silent run after 30 minutes (`SCHEDULE.leaseSeconds`). */
+export const MAX_RUN_MS = 6 * 3_600_000;
+/** Lease renewal interval: a sixth of the server's 30-minute lease, so a missed beat or two never loses it. */
+export const HEARTBEAT_MS = 5 * 60_000;
 
-/** Postings with a bounded field reported per slice: enough to see the pattern, not enough to hide other issues. */
+/**
+ * Requests the details phase may make per changed posting before the run stops at its cap. A detail is one or two
+ * requests (inline retries are not counted), so only a loop or a changed source reaches it.
+ */
+export const DETAIL_REQUESTS_PER_POSTING = 10;
+
+/** Postings with a bounded field reported per run: enough to see the pattern, not enough to hide other issues. */
 const MAX_BOUND_REPORTS = 5;
 const BATCH = 100;
-/** One board run's default wall-clock budget: 90 minutes, inside the server's 2 h run lease with margin. */
-export const BOARD_BUDGET_MS = 90 * 60_000;
+const HASH_CHUNK = 200;
+/** Upload batches waiting behind the one being applied; bounds memory while details keep fetching. */
+const MAX_QUEUED = 2;
+
 const clock = (options: { now?: () => number }) => options.now?.() ?? Math.floor(Date.now() / 1000);
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-export const emptyProgress = (): Progress => ({
-  offset: 0,
-  requests: 0,
-  issues: [],
-  detailsComplete: true,
-  gone: [],
-});
 
 /**
  * The stored validator is only good for the code that produced the data it vouches for: a changed
  * platform `map` or catalog rule must re-fetch everything (CLAUDE.md rule 7), so the versions are
  * part of it. A validator from other versions is simply not sent.
  */
-/** The most postings the diff routes take (the wire schema caps a diff body). */
-const DIFF_MAX = 50_000;
-
 const validatorTag = (platform: { version: number }) => `${platform.version}.${PREPARE_VERSION}|`;
 const rawValidator = (stored: string | null, platform: { version: number }) =>
   stored?.startsWith(validatorTag(platform))
     ? stored.slice(validatorTag(platform).length)
     : undefined;
 
-export const planKey = (runId: string) => `work/${runId}/plan.json`;
+/** Why a run stopped before its work was done. */
+type Stop = "budget" | "cap" | "refused";
 
-export async function savePlan(scratch: Scratch, plan: Plan): Promise<void> {
-  await scratch.put(planKey(plan.runId), new TextEncoder().encode(JSON.stringify(plan)));
+/** Source requests made by a run so far, and the cap they may reach (none while listing, unless set). */
+interface Counter {
+  requests: number;
+  cap?: number;
 }
 
-export async function loadPlan(scratch: Scratch, runId: string): Promise<Plan> {
-  const bytes = await scratch.get(planKey(runId));
-  if (!bytes) throw new Error(`No plan stored for run ${runId}`);
-  return JSON.parse(new TextDecoder().decode(bytes)) as Plan;
+/** The per-run limits, checked before each listing page and each detail starts. */
+function limits(options: EngineOptions, startedAt: number, counter: Counter) {
+  const deadlineMs = startedAt * 1000 + (options.maxRunMs ?? MAX_RUN_MS);
+  return (): Stop | undefined => {
+    if (counter.cap !== undefined && counter.requests >= counter.cap) return "cap";
+    if (clock(options) * 1000 >= deadlineMs) return "budget";
+    return undefined;
+  };
 }
 
-function httpFor(source: SourceConfig, options: EngineOptions, counter: { requests: number }) {
+/**
+ * The request cap is `budget`: the sweep does not retry the board this pass. A listing cut at the time limit is a
+ * `pagination` gap the next attempt may page through; details cut at the time limit add no issue (they continue).
+ */
+const capIssue = (counter: Counter, phase: string): Issue => ({
+  code: "budget",
+  message: `${phase} stopped at the request cap (${counter.cap} requests)`,
+});
+
+function httpFor(source: SourceConfig, options: EngineOptions, counter: Counter) {
   const platform = platformFor(source);
   const { meter } = options;
   return createHttp({
@@ -233,7 +194,6 @@ function httpFor(source: SourceConfig, options: EngineOptions, counter: { reques
 
 function lapsedOutcome(body: Finalize, result: FinalizeResult, changed: number): Outcome {
   const outcome: Outcome = { ...body, changed };
-  // Older APIs omit `applied`; only an explicit false means this finalize was a no-op.
   if (result.applied === false && result.status === "partial") {
     return {
       ...outcome,
@@ -251,80 +211,83 @@ function lapsedOutcome(body: Finalize, result: FinalizeResult, changed: number):
       ].slice(0, ISSUE_CAP),
     };
   }
-  // New APIs report whether they accepted the progressing-partial claim; older APIs omit it, keeping local intent.
   return result.progressed === undefined ? outcome : { ...outcome, progressed: result.progressed };
 }
 
-/** Write the run's final body, closing it. Defaults describe a failed run: nothing complete, nothing inferred. */
-async function finishRun(
-  ingest: Ingest,
-  runId: string,
-  body: Finalize,
-  changed = 0,
-): Promise<Outcome> {
-  const result = await ingest.finalize(runId, body);
-  return lapsedOutcome(body, result, changed);
+/** A finalize body for a run that proves nothing: no complete listing, no closures, no validator. */
+const failedBody = (requests: number, finishedAt: number, issues: Issue[]): Finalize => ({
+  seenIds: [],
+  listingComplete: false,
+  detailsComplete: false,
+  emptyIsAuthoritative: false,
+  requests,
+  finishedAt,
+  issues: issues.slice(0, ISSUE_CAP),
+  boardNotFound: false,
+  notModified: false,
+});
+
+/**
+ * Record a run with no listing to diff (304, failed or stopped listing) in the one call that starts it. Only a replay
+ * of a start whose answer was lost can find the run open; it is finalized the same way.
+ */
+async function finishOneShot(ingest: Ingest, run: CreateRun, body: Finalize): Promise<Outcome> {
+  const { seenIds: _seen, ...finish } = body;
+  const result = await ingest.syncRun({ run, finish });
+  return lapsedOutcome(body, result.finalized ?? (await ingest.finalize(run.runId, body)), 0);
 }
 
-/** Close an already-started run with no listing to diff (304, failed listing, listing budget stop). */
-async function finishOneShot(ingest: Ingest, runId: string, body: Finalize): Promise<Outcome> {
-  const { seenIds: _seen, ...finish } = body;
-  const result = await ingest.syncRun(runId, { finish });
-  if (!result.finalized) throw new Error("syncRun did not finalize a run with no postings");
-  return lapsedOutcome(body, result.finalized, 0);
+/** What the listing and diff left to do: the postings whose details must be fetched and applied. */
+interface Plan {
+  runId: string;
+  source: SourceConfig;
+  listed: number;
+  seenIds: string[];
+  listing: Listing;
+  changed: { posting: RawPosting; hash: string }[];
+}
+
+/** Details-phase results. `offset` counts the changed postings started; they are always a prefix. */
+interface Details {
+  offset: number;
+  issues: Issue[];
+  detailsComplete: boolean;
+  /** Listings whose posting the source no longer has: dropped from `seenIds`, so the posting closes as absent. */
+  gone: string[];
+  applied: number;
+  stop?: Stop;
 }
 
 /**
- * Start the run and list the board. Returns the plan (listing and diff) with fresh progress, or,
- * when the listing failed, the finished outcome: a failed run never closes anything.
+ * List the board and diff it. Returns the plan, or the finished outcome when the listing failed, stopped, answered
+ * 304 or changed nothing: a run that did not list completely never closes anything.
  */
-export async function begin(
+async function listAndDiff(
   options: EngineOptions,
-  meta: {
-    runId: string;
-    source: SourceConfig;
-    runnerId: string;
-    version: string;
-    startedAt: number;
-    /** Absolute deadline in ms; defaults to the board budget from now (for the sliced callers). */
-    deadlineMs?: number;
-  },
-): Promise<{ plan: Plan; progress: Progress } | { finished: Outcome }> {
+  run: CreateRun,
+  validator: string | undefined,
+  counter: Counter,
+  issues: Issue[],
+  stopped: () => Stop | undefined,
+): Promise<{ plan: Plan } | { finished: Outcome }> {
   const { ingest, log } = options;
-  const { runId, source } = meta;
-  const deadlineMs =
-    meta.deadlineMs ?? clock(options) * 1000 + (options.boardBudgetMs ?? BOARD_BUDGET_MS);
+  const { source } = run;
   const platform = platformFor(source);
-  const counter = { requests: 0 };
-  const issues: Issue[] = [];
-  const http = httpFor(source, options, counter);
-  const create: CreateRun = {
-    runId,
-    source,
-    runnerId: meta.runnerId,
-    collectorVersion: meta.version,
-    startedAt: meta.startedAt,
-  };
-  // Always create the running run (lease, busy 409, reaper) before listing; its stored validator is the
-  // one used for the conditional listing request.
-  const started = await ingest.startRun(create);
-  const validator = rawValidator(started?.validator ?? null, platform);
   const ctx: CollectContext = {
-    http,
-    maxPostings: options.maxPostings ?? 200_000,
+    http: httpFor(source, options, counter),
+    maxPostings: options.maxPostings ?? MAX_LISTED,
     record: (issue) => void issues.push(issue),
     ...(validator ? { validator } : {}),
   };
 
-  // 1. List. Any failure is a failed run: nothing is inferred about closures.
   const listed: RawPosting[] = [];
   let listing: Listing = { complete: false, emptyIsAuthoritative: false };
-  let listingStoppedByBudget = false;
+  let stop: Stop | undefined;
   try {
     const gen = platform.list(source, ctx);
     for (;;) {
-      if (clock(options) * 1000 >= deadlineMs) {
-        listingStoppedByBudget = true;
+      stop = stopped();
+      if (stop) {
         await gen.return({ complete: false, emptyIsAuthoritative: false });
         break;
       }
@@ -351,46 +314,35 @@ export async function begin(
       ...failureOf(error),
     });
     log.warn({ source: source.id, error: String(error) }, "listing failed");
-    // A 404 on the first request means the board does not exist; repeated ones mark it dead.
-    // A 404 later in pagination is a failed run on a board that exists, so it must not count.
-    // `requests` counts HTTP hops (retries of one hop are not counted), so any earlier request
-    // makes this false. That is the safe direction: a board is only marked dead on a 404 that
-    // was the very first request.
+    // A 404 on the very first request means the board does not exist; repeated ones mark it dead. A 404
+    // later in pagination is a failed run on a board that exists, so it must not count. `requests` counts
+    // HTTP hops, so any earlier request makes this false: the safe direction.
     const boardNotFound =
       error instanceof HttpError && counter.requests === 1 && error.status === 404;
-    const finished = await finishOneShot(ingest, runId, {
-      seenIds: [],
-      listingComplete: false,
-      detailsComplete: false,
-      emptyIsAuthoritative: false,
-      requests: counter.requests,
-      finishedAt: clock(options),
-      issues: issues.slice(0, ISSUE_CAP),
-      boardNotFound,
-      notModified: false,
-      validator: null,
-    });
-    return { finished };
+    return {
+      finished: await finishOneShot(ingest, run, {
+        ...failedBody(counter.requests, clock(options), issues),
+        boardNotFound,
+        validator: null,
+      }),
+    };
   }
 
-  if (listingStoppedByBudget) {
-    issues.push({
-      code: "pagination",
-      message: `Listing stopped at the board time budget after ${listed.length} postings`,
-    });
-    const finished = await finishOneShot(ingest, runId, {
-      seenIds: [],
-      listingComplete: false,
-      detailsComplete: false,
-      emptyIsAuthoritative: false,
-      requests: counter.requests,
-      finishedAt: clock(options),
-      issues: issues.slice(0, ISSUE_CAP),
-      boardNotFound: false,
-      notModified: false,
-      validator: null,
-    });
-    return { finished };
+  if (stop) {
+    issues.push(
+      stop === "cap"
+        ? capIssue(counter, `Listing after ${listed.length} postings`)
+        : {
+            code: "pagination",
+            message: `Listing stopped at the run time limit after ${listed.length} postings`,
+          },
+    );
+    return {
+      finished: await finishOneShot(ingest, run, {
+        ...failedBody(counter.requests, clock(options), issues),
+        validator: null,
+      }),
+    };
   }
 
   // A 304 is only legal for a validator we sent. It lists nothing and changes nothing: no diff, no details.
@@ -402,26 +354,21 @@ export async function begin(
         message: "Listing answered 304 to a validator that was not sent",
       });
     } else {
-      const finished = await finishOneShot(ingest, runId, {
-        seenIds: [],
-        listingComplete: listing.complete,
-        detailsComplete: true,
-        emptyIsAuthoritative: listing.emptyIsAuthoritative,
-        requests: counter.requests,
-        finishedAt: clock(options),
-        issues: issues.slice(0, ISSUE_CAP),
-        boardNotFound: false,
-        notModified: true,
-        validator: listing.validator ? `${validatorTag(platform)}${listing.validator}` : null,
-      });
-      return { finished };
+      return {
+        finished: await finishOneShot(ingest, run, {
+          ...failedBody(counter.requests, clock(options), issues),
+          listingComplete: listing.complete,
+          detailsComplete: true,
+          emptyIsAuthoritative: listing.emptyIsAuthoritative,
+          notModified: true,
+          validator: listing.validator ? `${validatorTag(platform)}${listing.validator}` : null,
+        }),
+      };
     }
   }
 
-  // 2. Which postings are new or changed? The fingerprint ignores volatile fields.
+  // Which postings are new or changed? The fingerprint ignores volatile fields.
   const cpu = options.cpu ?? inThreadCpu;
-  const hashes = new Map<string, string>();
-  const HASH_CHUNK = 200;
   const chunks: RawPosting[][] = [];
   for (let i = 0; i < listed.length; i += HASH_CHUNK) chunks.push(listed.slice(i, i + HASH_CHUNK));
   const hashed = await Promise.all(
@@ -432,6 +379,7 @@ export async function begin(
       ),
     ),
   );
+  const hashes = new Map<string, string>();
   for (const [c, chunk] of chunks.entries())
     for (const [i, posting] of chunk.entries()) hashes.set(posting.id, hashed[c]![i]!);
   const postings = listed.map((p) => ({ id: p.id, hash: hashes.get(p.id)! }));
@@ -447,86 +395,64 @@ export async function begin(
     notModified: false,
     validator: listing.validator ? `${validatorTag(platform)}${listing.validator}` : null,
   };
-  let changedIds: Set<string>;
-  if (postings.length <= DIFF_MAX) {
-    const result = await ingest.syncRun(runId, { postings, finish });
-    changedIds = new Set(result.changed);
-    if (result.finalized) {
-      log.info(
-        { source: source.id, listed: listed.length, changed: 0, requests: counter.requests },
-        "synced",
-      );
-      return {
-        finished: lapsedOutcome(
-          { ...finish, seenIds: postings.map((p) => p.id) },
-          result.finalized,
-          0,
-        ),
-      };
-    }
-  } else changedIds = new Set(await ingest.diff(runId, postings));
-  const changed = listed
-    .filter((p) => changedIds.has(p.id))
-    .map((posting) => ({ posting, hash: hashes.get(posting.id)! }));
-
-  const plan: Plan = {
-    runId,
-    source,
-    runnerId: meta.runnerId,
-    version: meta.version,
-    startedAt: meta.startedAt,
-    listed: listed.length,
-    seenIds: listed.map((p) => p.id),
-    listing,
-    changed,
-  };
+  const result = await ingest.syncRun({ run, postings, finish });
+  if (result.finalized) {
+    log.info(
+      { source: source.id, listed: listed.length, changed: 0, requests: counter.requests },
+      "synced",
+    );
+    return {
+      finished: lapsedOutcome(
+        { ...finish, seenIds: postings.map((p) => p.id) },
+        result.finalized,
+        0,
+      ),
+    };
+  }
+  const changedIds = new Set(result.changed);
   return {
-    plan,
-    progress: {
-      ...emptyProgress(),
-      requests: counter.requests,
-      issues: issues.slice(0, ISSUE_CAP),
+    plan: {
+      runId: run.runId,
+      source,
+      listed: listed.length,
+      seenIds: listed.map((p) => p.id),
+      listing,
+      changed: listed
+        .filter((p) => changedIds.has(p.id))
+        .map((posting) => ({ posting, hash: hashes.get(posting.id)! })),
     },
   };
 }
 
 /**
- * Fetch, map and prepare the changed postings from `progress.offset`, then upload their
- * descriptions and apply the jobs. `stop` is checked before each
- * posting starts: once it returns true no new posting starts, and the returned offset says where
- * the next slice resumes. Postings are started in order, so the started ones are a prefix.
- * Throws when the upload or apply fails; the caller leaves the run running (the reaper closes it).
+ * Fetch, map and prepare the changed postings, then upload their descriptions and apply the jobs in batches, so
+ * uploading overlaps fetching. `stopped` is checked before each posting starts: once it answers, no new posting
+ * starts. A host breaker refusal stops the rest the same way. Throws when an upload or apply fails.
  */
-export async function advance(
+async function fetchDetails(
   options: EngineOptions,
   plan: Plan,
-  progress: Progress,
-  stop: () => boolean = () => false,
-): Promise<Advanced> {
+  counter: Counter,
+  issues: Issue[],
+  stopped: () => Stop | undefined,
+): Promise<Details> {
   const { ingest } = options;
   const platform = platformFor(plan.source);
-  const counter = { requests: progress.requests };
-  const issues = [...progress.issues];
-  const gone = [...progress.gone];
-  let detailsComplete = progress.detailsComplete;
-  const http = httpFor(plan.source, options, counter);
+  const gone: string[] = [];
+  let detailsComplete = true;
   const ctx: CollectContext = {
-    http,
-    maxPostings: options.maxPostings ?? 200_000,
+    http: httpFor(plan.source, options, counter),
+    maxPostings: options.maxPostings ?? MAX_LISTED,
     record: (issue) => void issues.push(issue),
   };
-
-  // 3. Details only for changed postings, then map and prepare (on the cpu hook).
-  // 4. Upload and apply as postings are ready, in batches, so uploading overlaps fetching.
   const cpu = options.cpu ?? inThreadCpu;
   const ready: { facts: JobFacts; jd: Uint8Array }[] = [];
   const uploads = new PQueue({ concurrency: 8 });
   // Batches are applied one at a time, in order; at most MAX_QUEUED wait, which bounds memory.
   let applying: Promise<void> = Promise.resolve();
   let queued = 0;
-  let appliedJobs = 0;
+  let applied = 0;
   let failure: { error: unknown } | undefined;
-  const MAX_QUEUED = 2;
   const send = async (batch: { facts: JobFacts; jd: Uint8Array }[]) => {
     // Apply first: the server skips and reports the postings whose description it does not hold, so a
     // description it already has costs no existence check. Only the missing ones are uploaded and re-sent.
@@ -554,7 +480,7 @@ export async function advance(
         ...result.invalid.filter((b) => !invalid.some((i) => i.postingId === b.postingId)),
       );
     }
-    appliedJobs += nowApplied;
+    applied += nowApplied;
     for (const bad of invalid) {
       detailsComplete = false;
       issues.push({ code: "schema", message: bad.reason.slice(0, 500), postingId: bad.postingId });
@@ -579,20 +505,16 @@ export async function advance(
   let started = 0;
   let finished = 0;
   let boundedReports = 0;
-  /** A host breaker or refusal stopped the remaining details: finish fast instead of queuing through the host gap. */
-  let refused = false;
-  const beat = createHeartbeat(
-    options.log,
-    { source: plan.source.id },
-    plan.changed.length - progress.offset,
-  );
+  let stop: Stop | undefined;
+  const beat = createHeartbeat(options.log, { source: plan.source.id }, plan.changed.length);
   const queue = new PQueue({
     concurrency: options.detailConcurrency ?? policyFor(platform.id).concurrency,
   });
   await Promise.all(
-    plan.changed.slice(progress.offset).map(({ posting, hash }) =>
+    plan.changed.map(({ posting, hash }) =>
       queue.add(async () => {
-        if (stop() || failure || refused) return;
+        stop ??= stopped();
+        if (stop || failure) return;
         started++;
         try {
           const full = platform.detail
@@ -604,15 +526,6 @@ export async function advance(
               }
             : posting;
           const done = await cpu.prepare(plan.source, full, hash);
-          // Raw evidence is only serialized for a consumer such as the AWS lake; ordinary ingest skips it.
-          if (options.onPrepared) {
-            options.onPrepared(plan.source, {
-              postingId: posting.id,
-              hash,
-              raw: JSON.stringify(full),
-              facts: done.facts,
-            });
-          }
           ready.push({ facts: done.facts, jd: done.jd });
           // A bounded field is not a failed posting: report the first few, never fail the batch.
           if (done.notes?.length && boundedReports++ < MAX_BOUND_REPORTS)
@@ -630,13 +543,14 @@ export async function advance(
           } else {
             detailsComplete = false;
             const failed = failureOf(error);
+            // A host breaker or refusal stops the remaining details: finish fast instead of queuing through the gap.
             if (
               failed.breaker === true ||
               (error instanceof HttpError &&
                 error.kind === "blocked" &&
                 failed.retryAfterMs !== undefined)
             )
-              refused = true;
+              stop ??= "refused";
             issues.push({
               code: "detail",
               message: message(error),
@@ -653,112 +567,101 @@ export async function advance(
   if (ready.length) await enqueue(ready.splice(0));
   await applying;
   if (failure) throw failure.error;
-
-  const offset = progress.offset + started;
   return {
-    offset,
-    requests: counter.requests,
-    issues: issues.slice(0, ISSUE_CAP),
+    offset: started,
+    issues,
     detailsComplete,
     gone,
-    applied: appliedJobs,
-    ...(refused ? { refused: true } : {}),
+    applied,
+    // A refusal always stops the run, even on the last posting; a limit only matters if it left postings unstarted.
+    ...(stop === "refused" || (stop && started < plan.changed.length) ? { stop } : {}),
   };
 }
 
-export async function complete(
+/** Finalize after every changed posting was attempted: the only path that can close postings. */
+async function complete(
   options: EngineOptions,
   plan: Plan,
-  progress: Advanced,
-  { planStored = true }: { planStored?: boolean } = {},
+  details: Details,
+  counter: Counter,
 ): Promise<Outcome> {
-  if (progress.offset < plan.changed.length)
-    throw new Error(`Run ${plan.runId} has ${plan.changed.length - progress.offset} postings left`);
-  const gone = new Set(progress.gone);
+  const gone = new Set(details.gone);
   const body: Finalize = {
     seenIds: gone.size ? plan.seenIds.filter((id) => !gone.has(id)) : plan.seenIds,
     listingComplete: plan.listing.complete,
-    detailsComplete: progress.detailsComplete,
+    detailsComplete: details.detailsComplete,
     emptyIsAuthoritative: plan.listing.emptyIsAuthoritative,
-    requests: progress.requests,
+    requests: counter.requests,
     finishedAt: clock(options),
-    issues: progress.issues.slice(0, ISSUE_CAP),
+    issues: details.issues.slice(0, ISSUE_CAP),
     boardNotFound: false,
     notModified: plan.listing.notModified === true,
     validator: plan.listing.validator
       ? `${validatorTag(platformFor(plan.source))}${plan.listing.validator}`
       : null,
   };
-  const outcome = await finishRun(options.ingest, plan.runId, body, plan.changed.length);
-  if (planStored) await options.scratch.delete(planKey(plan.runId));
+  const result = await options.ingest.finalize(plan.runId, body);
   options.log.info(
     {
       source: plan.source.id,
       listed: plan.listed,
       changed: plan.changed.length,
-      detailsComplete: progress.detailsComplete,
-      requests: progress.requests,
+      detailsComplete: details.detailsComplete,
+      requests: counter.requests,
       ...(options.meter ? { timings: snapshot(options.meter) } : {}),
     },
     "synced",
   );
-  return outcome;
+  return lapsedOutcome(body, result, plan.changed.length);
 }
 
 /**
- * Close a run as partial because a host breaker refused the detail phase or the board's time budget ran out.
- * Never closes jobs (no listing completeness, no seen ids); keeps the applied postings and deletes the saved plan.
- * Callers (the Mac runner, the Worker and AWS) all use this path.
+ * Finalize a run whose details stopped early. It never closes jobs (no listing completeness, no seen ids) and keeps
+ * every applied posting. Yielding at the time limit after applying postings from a complete listing is `progressed`:
+ * the next run continues at once instead of backing off.
  */
-export async function finishPartial(
+async function finishStopped(
   options: EngineOptions,
   plan: Plan,
-  progress: Advanced,
-  {
-    planStored = true,
-    reason = "refused",
-    progressed = false,
-  }: { planStored?: boolean; reason?: "refused" | "budget"; progressed?: boolean } = {},
+  details: Details & { stop: Stop },
+  counter: Counter,
 ): Promise<Outcome> {
-  const issues = [...progress.issues];
-  const advanced = reason === "budget" && progressed && plan.listing.complete;
-  const outcome = await finishRun(options.ingest, plan.runId, {
-    seenIds: [],
-    listingComplete: false,
-    detailsComplete: false,
-    emptyIsAuthoritative: false,
-    requests: progress.requests,
-    finishedAt: clock(options),
-    issues: issues.slice(0, ISSUE_CAP),
-    boardNotFound: false,
-    notModified: false,
-    ...(advanced ? { progressed: true } : {}),
-  });
-  if (planStored) await options.scratch.delete(planKey(plan.runId));
-  options.log.info(
+  const progressed = details.stop === "budget" && details.applied > 0 && plan.listing.complete;
+  const issues =
+    details.stop === "cap" ? [...details.issues, capIssue(counter, "Details")] : details.issues;
+  const body: Finalize = {
+    ...failedBody(counter.requests, clock(options), issues),
+    ...(progressed ? { progressed: true } : {}),
+  };
+  const outcome = lapsedOutcome(body, await options.ingest.finalize(plan.runId, body), 0);
+  options.log.warn(
     {
       source: plan.source.id,
       listed: plan.listed,
       changed: plan.changed.length,
-      detailsComplete: false,
-      partialReason: reason,
-      requests: progress.requests,
+      started: details.offset,
+      applied: details.applied,
+      stop: details.stop,
+      progressed,
+      requests: counter.requests,
       ...(options.meter ? { timings: snapshot(options.meter) } : {}),
     },
-    reason === "budget" ? "partial after board time budget" : "partial after host refusal",
+    "detail phase stopped early",
   );
-  return advanced && outcome.progressed === true && !outcome.notApplied
+  return progressed && outcome.progressed === true && !outcome.notApplied
     ? { ...outcome, stoppedByBudget: true }
     : outcome;
 }
 
 /**
- * One source, one run, start to finish in this process (the runner's path). The Worker drives
- * begin, advance and complete across invocations instead.
+ * One source, one run, start to finish: list, start the run with its diff (an unchanged board ends there), fetch
+ * details for what changed under the run's lease, upload, finalize. Every path records the run; only a complete
+ * listing with every detail attempted may close postings. `validator` is the one the board stored (from the source
+ * list or the claim): a listing may answer 304 to it.
  */
 export async function collectSource(
   source: SourceConfig,
-  meta: { runId: string; runnerId: string; version: string },
+  meta: RunMeta,
   base: EngineOptions,
 ): Promise<Outcome> {
   const meter = base.meter ?? newMeter();
@@ -772,60 +675,62 @@ export async function collectSource(
   return { ...outcome, timings: snapshot(meter) };
 }
 
+export interface RunMeta {
+  runId: string;
+  runnerId: string;
+  version: string;
+  validator: string | null;
+}
+
 async function collectMetered(
   source: SourceConfig,
-  meta: { runId: string; runnerId: string; version: string },
+  meta: RunMeta,
   options: EngineOptions,
 ): Promise<Outcome> {
   const startedAt = clock(options);
-  const deadlineMs = startedAt * 1000 + (options.boardBudgetMs ?? BOARD_BUDGET_MS);
-  const begun = await begin(options, { ...meta, source, startedAt, deadlineMs });
-  if ("finished" in begun) return begun.finished;
-  const { plan } = begun;
+  const counter: Counter = {
+    requests: 0,
+    ...(options.maxRequests === undefined ? {} : { cap: options.maxRequests }),
+  };
+  const issues: Issue[] = [];
+  const stopped = limits(options, startedAt, counter);
+  const create: CreateRun = {
+    runId: meta.runId,
+    source,
+    runnerId: meta.runnerId,
+    collectorVersion: meta.version,
+    startedAt,
+  };
+  const listed = await listAndDiff(
+    options,
+    create,
+    rawValidator(meta.validator, platformFor(source)),
+    counter,
+    issues,
+    stopped,
+  );
+  if ("finished" in listed) return listed.finished;
+  const { plan } = listed;
+  const release = options.ingest.hold(meta.runId, (reason) =>
+    options.log.warn({ source: source.id, runId: meta.runId, reason }, "lease lapsed"),
+  );
   try {
-    const progress = await advance(
-      options,
-      plan,
-      begun.progress,
-      () => clock(options) * 1000 >= deadlineMs,
-    );
-    if (progress.refused || progress.offset < plan.changed.length) {
-      // A refusal or the board time budget stopped the detail phase early (or left postings unstarted). Close as
-      // a partial run (never closing jobs) so applied postings persist and the next attempt resumes the rest.
-      const reason = progress.refused ? "refused" : "budget";
-      const progressed = progress.applied > 0;
-      options.log.warn(
-        {
-          source: source.id,
-          offset: progress.offset,
-          changed: plan.changed.length,
-          reason,
-          progressed,
-        },
-        "detail phase stopped early",
-      );
-      return finishPartial(options, plan, progress, {
-        planStored: false,
-        reason,
-        progressed,
-      });
-    }
-    return await complete(options, plan, progress, { planStored: false });
-  } catch (error) {
-    options.log.error({ source: source.id, error: String(error) }, "upload failed");
-    return finishRun(options.ingest, plan.runId, {
-      seenIds: [],
-      listingComplete: false,
-      detailsComplete: false,
-      emptyIsAuthoritative: false,
-      requests: begun.progress.requests,
-      finishedAt: clock(options),
-      issues: [
-        ...begun.progress.issues,
+    counter.cap ??= counter.requests + DETAIL_REQUESTS_PER_POSTING * plan.changed.length;
+    let details: Details;
+    try {
+      details = await fetchDetails(options, plan, counter, issues, stopped);
+    } catch (error) {
+      options.log.error({ source: source.id, error: String(error) }, "upload failed");
+      const body = failedBody(counter.requests, clock(options), [
+        ...issues,
         { code: "http" as const, message: `Upload failed: ${message(error)}`, ...failureOf(error) },
-      ].slice(0, ISSUE_CAP),
-      boardNotFound: false,
-      notModified: false,
-    });
+      ]);
+      return lapsedOutcome(body, await options.ingest.finalize(plan.runId, body), 0);
+    }
+    if (details.stop)
+      return await finishStopped(options, plan, { ...details, stop: details.stop }, counter);
+    return await complete(options, plan, details, counter);
+  } finally {
+    release();
   }
 }

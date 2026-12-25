@@ -2,13 +2,10 @@ import type { MappedJob } from "./job.ts";
 import type { Json } from "./json.ts";
 
 /**
- * A board only the Mac runner can reach (`params.egress: "local"`). Some platforms redirect requests
- * from the cloud's egress off their allowlist while answering the Mac normally, so the Worker never
- * claims these boards. The runner collects them as before.
+ * `params.egress: "local"` marks a board only the Mac can reach (its site refuses or redirects cloud addresses), so
+ * the AWS canary's claim never hands it out.
  */
 export const LOCAL_EGRESS = "local";
-export const needsLocalEgress = (source: Pick<SourceConfig, "params">): boolean =>
-  source.params.egress === LOCAL_EGRESS;
 
 /** One configured recruiting surface (a board). Trusted configuration, never user input. */
 export interface SourceConfig {

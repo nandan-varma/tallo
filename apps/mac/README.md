@@ -16,9 +16,10 @@ board about 1,450), so the app never runs one just to run. It plans from `plan.j
 (`sweep start --dry-run`, one query to Tallo's own API, no job board touched) writes: for every lane, how many boards
 a pass would take at each hour from two days ago to two days ahead, by the runner's own rules. Settings > Schedule:
 
-- A board is refreshed once it is older than its interval: 24 hours on light lanes (Greenhouse, Lever, Ashby,
-  SmartRecruiters, small ATSs), 48 hours on heavy ones (Workday, Oracle and iCIMS, big employers' own sites). These
-  are the runner's `--stale-hours` and `--heavy-stale-hours`; a board is never collected sooner.
+- A board is refreshed once it is older than its interval: 24 hours by default on both light lanes (Greenhouse,
+  Lever, Ashby, SmartRecruiters, small ATSs) and heavy ones (Workday, Oracle and iCIMS, big employers' own sites);
+  heavy lanes can be set to wait longer. These are the runner's `--stale-hours` and `--heavy-stale-hours`; a board
+  is never collected sooner. The server decides when a board is due (every board is due daily).
 - A pass starts once 200 boards are due, or once a due board has waited 12 hours, and never sooner than 30 minutes
   after the last pass. Between passes the status line says when the next starts and why.
 - A board whose last run failed waits out the server's back-off (1, 3, 6 hours, then a day) instead of being retried
@@ -36,8 +37,9 @@ a notification goes out then (Tallo hides a board's postings after 14 days witho
 age in the middle, a segment per age group), the phase with one short value line and round glass Pause/Resume/Start and
 Stop/Refresh controls plus the Auto chip for Keep refreshing. Below are a compact problem banner with its fix, the
 current pass (or the next pass as one row) and the lanes as two-column tiles: working lanes first, idle lanes dimmed,
-failed/stuck counts as orange badges. Tapping a lane opens its detail page (Collect, Hold, Boards at once, in-flight
-boards, last error, requests and rate limits) inside the popover; the Activity page holds the event log. The footer has
+and an orange badge only for new failures above the lane's seen baseline or live failed/stuck boards. Tapping a lane
+opens its detail page (Collect, Hold, Boards at once, in-flight boards, requests and rate limits, failing boards with
+Mark as Seen, and the last error while a pass runs) inside the popover; the Activity page holds the event log. The footer has
 icon-only Boards, Activity, Settings, More and Quit buttons. Explanations live in tooltips and VoiceOver.
 
 Where the numbers come from, with no extra queries: the runner writes `freshness.json` (aggregates, overall and per
@@ -65,7 +67,9 @@ Boards on a platform no lane collects (a few, at the time of writing) are counte
   now if a pass runs; Skip never runs it. They are saved in `boards.json` (`{"pinned": [...], "skipped": [...]}`), which the runner
   reads at the start of a pass and again with the control file every 3 seconds. Pin orders boards, it never makes a fresh board due.
   The run button collects one board now (`tallo sync --source <id>`) and shows how it went.
-- The row budget (Settings > Sweep) is `budget.maxRowsWritten` in the control file.
+- Lane tuning set by hand in `control.json` (concurrency, ceiling, per host, gap) is listed in Settings > Runner >
+  Lane tuning, where Reset and Reset All remove it so the next pass starts from what the runner has learned.
+- The row budget (Settings > Schedule) is `budget.maxRowsWritten` in the control file.
 
 ## Running in the background
 

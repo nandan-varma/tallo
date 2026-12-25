@@ -1,4 +1,18 @@
-import { DEAD_AFTER_NOT_FOUND_RUNS, type Finalize, type RunOutcome } from "@tallo/contracts";
+import {
+  DEAD_AFTER_NOT_FOUND_RUNS,
+  type Finalize,
+  type RunOutcome,
+  SCHEDULE,
+} from "@tallo/contracts";
+import { type SQL, sql } from "drizzle-orm";
+import { runs } from "../schema.ts";
+
+/**
+ * A running run is live while its collector was heard from (start or heartbeat) within the lease and it started
+ * less than `runMaxSeconds` ago. The busy check, the start race and the reaper all use this one rule.
+ */
+export const live = (now: number, leaseSeconds: number = SCHEDULE.leaseSeconds): SQL =>
+  sql`coalesce(${runs.heartbeatAt}, ${runs.startedAt}) > ${now - leaseSeconds} AND ${runs.startedAt} > ${now - SCHEDULE.runMaxSeconds}`;
 
 /** Hashes per retirement reference lookup: larger is fewer D1 round trips, still a small SQL text. */
 export const RETIRE_HASH_CHUNK = 500;

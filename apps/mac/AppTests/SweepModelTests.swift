@@ -222,7 +222,7 @@ struct SweepModelTests {
     let hours = 4
     let counts = (0...(2 * hours)).map { i in i < hours ? 0 : (i >= hours + 3 ? (later ?? dueNow) : dueNow) }
     let json = """
-      {"updatedAt":"\(ISO8601DateFormatter().string(from: .now))","staleHours":24,"heavyStaleHours":48,"hours":\(hours),
+      {"updatedAt":"\(ISO8601DateFormatter().string(from: .now))","staleHours":24,"heavyStaleHours":24,"hours":\(hours),
        "lanes":{"greenhouse":{"heavy":false,"dueAt":\(counts),"waitedAt":\(counts.indices.map { max(0, $0 - hours) })}}}
       """
     try Data(json.utf8).write(to: rig.paths.plan)
@@ -381,6 +381,55 @@ struct SweepModelTests {
     rig.model.setBudget(8_000_000)
     #expect(rig.model.budget == 8_000_000)
     #expect(try rig.control.maxRowsWritten() == 8_000_000)
+  }
+
+  private func writeLaneFailing(_ rig: Rig, _ counts: [String: Int]) throws {
+    let updated = ISO8601DateFormatter().string(from: .now)
+    let lanes = counts.map { name, failing in
+      "\"\(name)\":{\"total\":100,\"failing\":\(failing),\"buckets\":{}}"
+    }.joined(separator: ",")
+    let json = "{\"updatedAt\":\"\(updated)\",\"total\":100,\"failing\":\(counts.values.reduce(0, +)),\"lanes\":{\(lanes)}}"
+    try Data(json.utf8).write(to: rig.paths.freshness)
+  }
+
+  @Test func knownFailuresStayQuietAndTheBaselineLowersWhenTheyDrop() async throws {
+    let rig = try rig()
+    try writeLaneFailing(rig, ["workday": 41])
+    await rig.model.refresh()
+    #expect(rig.model.freshness?.lanes["workday"]?.failing == 41)
+    #expect(rig.model.settings.seenFailing["workday"] == nil)
+    rig.model.markLaneSeen("workday")
+    #expect(rig.model.settings.seenFailing["workday"] == 41)
+    // Fewer failures lower the baseline automatically, so a later rise counts as new.
+    try writeLaneFailing(rig, ["workday": 30])
+    await rig.model.refresh()
+    #expect(rig.model.settings.seenFailing["workday"] == 30)
+    try writeLaneFailing(rig, ["workday": 35])
+    await rig.model.refresh()
+    #expect(rig.model.settings.seenFailing["workday"] == 30)
+  }
+
+  @Test func resettingLaneTuningRemovesOnlyTuningAndStamps() async throws {
+    let rig = try rig()
+    let now = Date(timeIntervalSince1970: 100)
+    try rig.control.set(["lanes", "workday", "enabled"], to: true, now: now)
+    try rig.control.set(["lanes", "workday", "concurrency"], to: 8, now: now)
+    try rig.control.set(["lanes", "workday", "ceiling"], to: 8, now: now)
+    try rig.control.set(["lanes", "workday", "perHost"], to: 2, now: now)
+    try rig.control.set(["lanes", "workday", "gapMs"], to: 250, now: now)
+    try rig.control.set(["lanes", "oracle-icims", "perHost"], to: 2, now: now)
+    await rig.model.refresh()
+    #expect(rig.model.laneControls["workday"]?.hasTuning == true)
+    rig.model.resetLaneTuning("workday")
+    #expect(rig.model.laneControls["workday"] == .init(enabled: true))
+    #expect(rig.model.laneControls["oracle-icims"]?.perHost == 2)
+    let stamps = try #require(try rig.control.read()["_stamps"] as? [String: Any])
+    #expect(stamps["lanes.workday.enabled"] != nil)
+    #expect(stamps["lanes.workday.concurrency"] == nil)
+    #expect(stamps["lanes.workday.gapMs"] == nil)
+    rig.model.resetAllLaneTuning()
+    #expect(rig.model.laneControls.values.allSatisfy { !$0.hasTuning })
+    #expect(rig.model.laneControls["workday"]?.enabled == true)
   }
 
   @Test func pinningAndSkippingAreSavedForTheRunner() async throws {

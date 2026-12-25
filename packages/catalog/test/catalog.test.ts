@@ -44,6 +44,16 @@ describe("sourceLocation", () => {
     expect(code("IND")).toBe("IN");
     expect(code("Viet Nam")).toBe("VN");
     expect(code("Laos")).toBe("LA");
+    // A trailing dot is stripped before the lookup, so dotted abbreviations resolve with or without it.
+    for (const us of ["U.S.", "U.S", "U.S.A.", "U.S.A"]) expect(code(us)).toBe("US");
+    expect(code("U.K.")).toBe("GB");
+    expect(code("Italia")).toBe("IT");
+    expect(code("Korea (Republic of)")).toBe("KR");
+    expect(code("Bosnia & Herzegovina")).toBe("BA");
+    expect(code("Taiwan, China")).toBe("TW");
+    // Regions and misspellings are not countries: nothing is guessed.
+    expect(code("European Union")).toBeUndefined();
+    expect(code("United Kingdon")).toBeUndefined();
     expect(code("Remote")).toBeUndefined();
     expect(code("ZZZ")).toBeUndefined();
   });

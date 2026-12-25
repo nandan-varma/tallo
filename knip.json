@@ -7,7 +7,7 @@
   },
   "workspaces": {
     "apps/aws": {
-      "entry": ["src/dispatcher.ts", "src/worker.ts", "src/compactor.ts"]
+      "entry": ["src/canary.ts"]
     },
     "apps/web": {
       "entry": ["src/components/ui/*.tsx"]

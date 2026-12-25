@@ -64,7 +64,7 @@ async function retireTotals(db: Db, sourceIds: string[]) {
   };
 }
 
-/** One bounded page (≤1,000 jobs) of a retirement that is over the legacy cap. */
+/** One bounded page (≤1,000 jobs) of a retirement over `RETIRE_MAX_ROWS`. */
 async function retirePage(db: Db, sourceIds: string[], now: number): Promise<RetirePageResult> {
   const rows = await db
     .select({ id: jobs.id, jdHash: jobs.jdHash, key: jobs.dedupeKey })

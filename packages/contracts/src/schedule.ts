@@ -4,17 +4,17 @@
  */
 
 /**
- * Every active board is collected daily. `hot` (sources/hot.json) is a priority label (a newly hot board is due
- * immediately); `rare` is a legacy stored value kept so the schema needs no migration. All tiers use the same day.
+ * Every active board is collected daily. `hot` (sources/hot.json) is a priority label: a newly hot board is due
+ * immediately. Both tiers use the same day.
  */
-export const TIERS = ["hot", "normal", "rare"] as const;
+export const TIERS = ["hot", "normal"] as const;
 export type Tier = (typeof TIERS)[number];
 
 const HOUR = 3600;
 const DAY = 86400;
 
 export const SCHEDULE = {
-  interval: { hot: DAY, normal: DAY, rare: DAY },
+  interval: { hot: DAY, normal: DAY },
   /** A board seen dead (repeated 404s) is checked rarely: it may come back. */
   deadInterval: 30 * DAY,
   /**
@@ -37,8 +37,13 @@ export const SCHEDULE = {
    * completed, its first run) is within this window; after that it is an ordinary failed partial.
    */
   continueWindow: 7 * DAY,
-  /** Claim window for a board handed to a collector. A dead collector frees the board after this. */
+  /**
+   * Lease of a claim and of a running run. A run renews it with heartbeats; one not heard from for this long is
+   * reaped, so a dead collector frees the board within the lease.
+   */
   leaseSeconds: 30 * 60,
+  /** A running run is reaped after this long even if it keeps beating: collectors yield after six hours. */
+  runMaxSeconds: 8 * HOUR,
 } as const;
 
 /** How a finished run ended, as far as scheduling is concerned. */

@@ -1,20 +1,20 @@
 import {
   type ApplyResult,
   applyResultSchema,
-  type CreateRun,
   type Finalize,
   type FinalizeResult,
   JD_BATCH_MAX,
   type JobFacts,
   jdBatchResultSchema,
-  type StartedRun,
+  type SyncResult,
+  type SyncRun,
 } from "@tallo/contracts";
 import ky, { type BeforeRetryState, HTTPError } from "ky";
-import type { Ingest } from "./engine.ts";
+import { HEARTBEAT_MS, type Ingest } from "./engine.ts";
 
 /**
  * HTTP error from the Tallo ingest API. Keeps the status, response (for Retry-After) and parsed body
- * (`data`, e.g. `{ error }`) so the runner and the Worker can classify it like a fetch/ky error.
+ * (`data`, e.g. `{ error }`) so callers can classify it like a fetch/ky error.
  */
 export class IngestHttpError extends Error {
   readonly status: number;
@@ -39,6 +39,52 @@ export interface HttpIngestOptions {
   /** Overrides the default backoff sleep. Attempt is zero-based. */
   retryDelay?: (attempt: number) => Promise<void> | void;
   timeoutMs?: number;
+  /** How often held runs renew their leases. Default `HEARTBEAT_MS`. */
+  heartbeatMs?: number;
+}
+
+/**
+ * `hold` for every run in flight, renewed together: one request each `everyMs` however many boards are open. The
+ * timer runs only while a run is held, and never keeps the process alive. A failed beat, or a run the server no
+ * longer has running, is reported to that run's `onLapse`; the next beat may still land.
+ */
+export function leaseKeeper(
+  send: (runIds: string[]) => Promise<string[]>,
+  everyMs: number,
+): Ingest["hold"] {
+  const held = new Map<string, (reason: string) => void>();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const beat = () => {
+    const ids = [...held.keys()];
+    send(ids).then(
+      (lost) => {
+        // Said once: a lost run stays lost, so it is no longer renewed.
+        for (const id of lost) {
+          held.get(id)?.(
+            "the server no longer holds the run (finished, reaped or its lease lapsed)",
+          );
+          held.delete(id);
+        }
+      },
+      (error) => {
+        for (const id of ids) held.get(id)?.(`heartbeat failed: ${String(error)}`);
+      },
+    );
+  };
+  return (runId, onLapse) => {
+    held.set(runId, onLapse);
+    if (timer === undefined) {
+      timer = setInterval(beat, everyMs);
+      timer.unref?.();
+    }
+    return () => {
+      held.delete(runId);
+      if (held.size === 0 && timer !== undefined) {
+        clearInterval(timer);
+        timer = undefined;
+      }
+    };
+  };
 }
 
 /** A description at least this large is uploaded on its own; batches stay well under the API's body cap. */
@@ -121,7 +167,7 @@ function errorText(data: unknown): string {
   }
 }
 
-/** The Tallo ingest protocol over HTTP, shared by the Mac runner and the AWS Worker. */
+/** The Tallo ingest protocol over HTTP, shared by the Mac runner and the AWS canary. */
 export function createHttpIngest(options: HttpIngestOptions): Ingest {
   const base = options.baseUrl.replace(/\/$/, "");
   const retryDelay = options.retryDelay;
@@ -170,40 +216,12 @@ export function createHttpIngest(options: HttpIngestOptions): Ingest {
   };
 
   return {
-    startRun: (run: CreateRun): Promise<StartedRun> => postJson("v1/runs", run),
+    syncRun: (input: SyncRun) => postJson<SyncResult>("v1/runs", input),
 
-    diff: (runId: string, postings: { id: string; hash: string }[]) =>
-      postJson<{ changed: string[] }>(`v1/runs/${runId}/diff`, { postings }).then((r) => r.changed),
-
-    diffOrFinish: (
-      runId: string,
-      postings: { id: string; hash: string }[],
-      finish: Omit<Finalize, "seenIds">,
-    ) =>
-      postJson<{ changed: string[]; finalized?: FinalizeResult }>(
-        `v1/runs/${runId}/diff-or-finish`,
-        { postings, finish },
-      ),
-
-    syncRun: (
-      runId: string,
-      input: { finish: Omit<Finalize, "seenIds">; postings?: { id: string; hash: string }[] },
-    ) =>
-      postJson<{ changed: string[]; finalized?: FinalizeResult }>(`v1/runs/${runId}/sync`, {
-        finish: input.finish,
-        ...(input.postings === undefined ? {} : { postings: input.postings }),
-      }),
-
-    missingBlobs: async (hashes: string[]) => {
-      const missing: string[] = [];
-      for (let i = 0; i < hashes.length; i += 500) {
-        const result = await postJson<{ missing: string[] }>("v1/blobs/check", {
-          hashes: hashes.slice(i, i + 500),
-        });
-        missing.push(...result.missing);
-      }
-      return missing;
-    },
+    hold: leaseKeeper(
+      (runIds) => postJson<{ lost: string[] }>("v1/runs/heartbeat", { runIds }).then((r) => r.lost),
+      options.heartbeatMs ?? HEARTBEAT_MS,
+    ),
 
     putJd: jdBatcher(
       (blobs) =>
@@ -224,17 +242,8 @@ export function createHttpIngest(options: HttpIngestOptions): Ingest {
           .then(() => undefined),
     ),
 
-    applyJobs: async (
-      runId: string,
-      jobs: JobFacts[],
-      uploaded?: string[],
-    ): Promise<ApplyResult> => {
-      const body = await postJson<unknown>(`v1/runs/${runId}/jobs`, {
-        jobs,
-        ...(uploaded === undefined ? {} : { uploaded }),
-      });
-      return applyResultSchema.parse(body);
-    },
+    applyJobs: async (runId: string, jobs: JobFacts[], uploaded: string[]): Promise<ApplyResult> =>
+      applyResultSchema.parse(await postJson<unknown>(`v1/runs/${runId}/jobs`, { jobs, uploaded })),
 
     finalize: (runId: string, body: Finalize) =>
       postJson<FinalizeResult>(`v1/runs/${runId}/finalize`, body),

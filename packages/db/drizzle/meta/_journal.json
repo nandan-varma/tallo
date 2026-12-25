@@ -218,6 +218,27 @@
       "when": 1798155759719,
       "tag": "0030_naive_hercules",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1798166961707,
+      "tag": "0031_run_heartbeat_drop_scratch",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1798168013616,
+      "tag": "0032_sources_tier_normal",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1798168013840,
+      "tag": "0033_sources_rare_to_normal",
+      "breakpoints": true
     }
   ]
 }

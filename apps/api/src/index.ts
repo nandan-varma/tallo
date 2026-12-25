@@ -1,4 +1,3 @@
-import type { CollectMessage } from "@tallo/collect";
 import {
   drainBlobGc,
   meterD1,
@@ -10,24 +9,11 @@ import {
   repairSchedule,
   saveHousekeepingRun,
   schema,
-  sweepScratch,
 } from "@tallo/db";
 import { drizzle } from "drizzle-orm/d1";
 import { createApp } from "./app.ts";
-import {
-  type CollectEnv,
-  DEFAULT_BATCH,
-  DEFAULT_SLICE_MS,
-  DEFAULT_SLICE_SUBREQUESTS,
-  enqueueDue,
-  handleCollect,
-} from "./collect.ts";
-import { COLLECT_CRON, collectTickEnabled } from "./crons.ts";
-import type { HostGate } from "./host-gate.ts";
 import { housekeeping } from "./housekeeping.ts";
 import { r2 } from "./r2.ts";
-
-export { HostGate } from "./host-gate.ts";
 
 export interface Env {
   DB: D1Database;
@@ -36,43 +22,11 @@ export interface Env {
   AWS_INGEST_TOKEN?: string;
   /** Host the public reads are refused on: the API's public custom domain. Unset: allowed (tests, local dev). */
   READS_BLOCKED_HOST?: string;
-  COLLECT: Queue<CollectMessage>;
-  HOST_GATE: DurableObjectNamespace<HostGate>;
-  /** Kill switch. Anything other than "1" means the cron enqueues nothing. */
-  COLLECT_ENABLED?: string;
-  /** Boards claimed per cron tick. */
-  COLLECT_BATCH?: string;
-  /** Subrequest budget per queue invocation before it hands off a slice. */
-  COLLECT_SLICE_SUBREQUESTS?: string;
-  /** Wall-time budget per queue invocation (ms) before it hands off a slice. */
-  COLLECT_SLICE_MS?: string;
 }
 
-/** Defaults apply only when absent; malformed production settings must be visible. */
 /** The /status snapshot is recomputed every 4h (its page is cached 12h, JSON 1h; liveness fails past 6h); the catalog count weekly. 15m of margin keeps an early tick on every fourth hour. */
 const SITE_STATS_REFRESH_SECONDS = 4 * 3600 - 900;
 const SITE_STATS_CATALOG_SECONDS = 7 * 24 * 3600;
-
-const intVar = (raw: string | undefined, fallback: number): number => {
-  if (raw === undefined) return fallback;
-  const n = Number(raw);
-  if (!Number.isInteger(n) || n < 1) throw new Error(`Invalid integer setting: ${raw}`);
-  return n;
-};
-
-const collectEnv = (env: Env): CollectEnv => ({
-  db: drizzle(env.DB, { schema }),
-  blobs: r2(env.BLOBS),
-  queue: env.COLLECT,
-  reserve: (host, gapMs, count) =>
-    env.HOST_GATE.get(env.HOST_GATE.idFromName(host)).reserve(gapMs, count),
-  enabled: env.COLLECT_ENABLED === "1",
-  sliceSubrequests: intVar(env.COLLECT_SLICE_SUBREQUESTS, DEFAULT_SLICE_SUBREQUESTS),
-  sliceMs: intVar(env.COLLECT_SLICE_MS, DEFAULT_SLICE_MS),
-  version: "worker-1",
-  // Workers Logs only keeps errors; cloud collection outcomes are visible in run rows and maintenance/status.
-  log: () => {},
-});
 
 const deps = (env: Env) => ({
   db: drizzle(meterD1(env.DB), { schema }),
@@ -80,7 +34,6 @@ const deps = (env: Env) => ({
   ingestToken: env.INGEST_TOKEN,
   awsIngestToken: env.AWS_INGEST_TOKEN,
   readsBlockedHost: env.READS_BLOCKED_HOST,
-  collect: collectEnv(env),
 });
 
 // The env object is stable for the life of an isolate, so build the app once per env.
@@ -96,18 +49,11 @@ const appFor = (env: Env) => {
 export default {
   fetch: (request, env, ctx) => appFor(env).fetch(request, env, ctx),
   /**
-   * The five-minute cron claims due boards and enqueues them while COLLECT_ENABLED is "1"; when it
-   * is off the tick returns before reading any binding or setting. The hourly one does housekeeping:
-   * mark runs abandoned by a killed collector as partial, purge closed jobs and drain blob GC, prune
-   * old runs, sweep scratch, regroup duplicate postings, repair stranded schedules and store /status
-   * (the snapshot itself refreshes every 4h, the catalog recount weekly).
+   * Hourly housekeeping: mark runs whose collector went silent as partial, purge closed jobs and drain blob GC,
+   * prune old runs, regroup duplicate postings, repair stranded schedules and store /status (the snapshot itself
+   * refreshes every 4h, the catalog recount weekly).
    */
-  async scheduled(event: ScheduledController, env: Env) {
-    if (event.cron === COLLECT_CRON) {
-      if (!collectTickEnabled(env)) return;
-      await enqueueDue(collectEnv(env), intVar(env.COLLECT_BATCH, DEFAULT_BATCH));
-      return;
-    }
+  async scheduled(_event: ScheduledController, env: Env) {
     const { db, blobs } = deps(env);
     await housekeeping(
       {
@@ -117,7 +63,6 @@ export default {
         purgeClosed: (limit) => purgeClosed(db, undefined, undefined, limit),
         blobGc: (limit) => drainBlobGc(db, blobs, undefined, { limit }),
         pruneRuns: () => pruneRuns(db),
-        scratchGc: (pages) => sweepScratch(db, blobs, undefined, { pages }),
         regroupPage: (after) => rebuildDuplicates(db, undefined, { after }),
       },
       (event) => console.error(JSON.stringify({ job: "hourly", ...event })),
@@ -137,23 +82,4 @@ export default {
       ),
     );
   },
-  /** One board per invocation (batch size 1). A failed message is retried, then dead-lettered. */
-  async queue(batch: MessageBatch<CollectMessage>, env: Env) {
-    const collect = collectEnv(env);
-    for (const message of batch.messages) {
-      try {
-        await handleCollect(message.body, collect);
-        message.ack();
-      } catch (error) {
-        console.error(
-          JSON.stringify({
-            source: message.body.sourceId,
-            outcome: "error",
-            error: (error instanceof Error ? error.message : String(error)).slice(0, 300),
-          }),
-        );
-        message.retry();
-      }
-    }
-  },
-} satisfies ExportedHandler<Env, CollectMessage>;
+} satisfies ExportedHandler<Env>;

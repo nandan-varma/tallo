@@ -8,7 +8,13 @@ import { platforms, requestHosts } from "@tallo/platforms";
 import { afterEach, describe, expect, it } from "vitest";
 import { estimateCost, guardedFetch, planSweep, withErrorText } from "../src/sweep/board.ts";
 import { classifyError, classifyOutcome } from "../src/sweep/classify.ts";
-import { type RunBoard, Sweep, sweepPaths, type Timing } from "../src/sweep/controller.ts";
+import {
+  LONG_BOARD_MS,
+  type RunBoard,
+  Sweep,
+  sweepPaths,
+  type Timing,
+} from "../src/sweep/controller.ts";
 import { boardGroup, Lane, TUNING, type Tuning } from "../src/sweep/lane.ts";
 import { formatStatus, setControl } from "../src/sweep/report.ts";
 import { LANES, type LaneDef, readEdits } from "../src/sweep/settings.ts";
@@ -820,7 +826,7 @@ describe("409 busy", () => {
     );
     await t.sweep.run();
     expect(t.lane("a").stuck).toBe(1);
-    expect(readFileSync(t.paths.events, "utf8")).toMatch(/held by another run for over 2 h/);
+    expect(readFileSync(t.paths.events, "utf8")).toMatch(/stuck \(held by another run for over/);
   });
 
   it("backs off from 2 min to a 15 min cap, jittered", () => {
@@ -939,7 +945,7 @@ describe("sweep", () => {
     ).toEqual({ kind: "retryable", reason: "HTTP 429", retryAfterMs: 5000 });
   });
 
-  it("caps consecutive budget continuations per board in one sweep", async () => {
+  it("continues a progressing board without spending attempts until it completes", async () => {
     let calls = 0;
     const t = setup(
       [def("a", 1)],
@@ -947,21 +953,80 @@ describe("sweep", () => {
       async () => {
         calls++;
         return {
-          outcome: outcome({
-            listingComplete: false,
-            detailsComplete: false,
-            stoppedByBudget: true,
-            progressed: true,
-          }),
+          outcome:
+            calls < 6
+              ? outcome({
+                  listingComplete: false,
+                  detailsComplete: false,
+                  stoppedByBudget: true,
+                  progressed: true,
+                })
+              : outcome(),
           cost: { rows: 1, r2Puts: 0 },
         };
       },
       { tuning: { ...tuning, maxAttempts: 2, deferBaseMs: 5, deferCapMs: 10 } },
     );
     expect(await t.sweep.run()).toBe("finished");
-    expect(calls).toBe(14);
-    expect(t.lane("a").stuck).toBe(1);
-    expect(readFileSync(t.paths.events, "utf8")).toMatch(/continuation limit reached/);
+    expect(calls).toBe(6);
+    expect(t.lane("a").stuck).toBe(0);
+    expect(t.lane("a").done).toBe(1);
+  });
+
+  it("a long board past the first stops holding a lane slot, up to twice the concurrency", async () => {
+    let now = 1_000_000;
+    const timing: Timing = { ...fast, sleptAfterMs: 2 * LONG_BOARD_MS };
+    const started: string[] = [];
+    const release = new Map<string, () => void>();
+    const t = setup(
+      [def("a", 2)],
+      { a: ["l1", "l2", "s1", "s2", "s3"] },
+      async (source) => {
+        started.push(source.key);
+        if (!source.key.startsWith("l")) return ok;
+        return new Promise<typeof ok>((resolve) => release.set(source.key, () => resolve(ok)));
+      },
+      { now: () => now, timing },
+    );
+    const run = t.sweep.run();
+    await until(() => started.length === 2);
+    await sleep(20);
+    // Both slots are held by boards that are still young: nothing else starts.
+    expect(started).toEqual(["l1", "l2"]);
+    now += LONG_BOARD_MS;
+    // Both are long now: the first keeps its slot, the second frees one, so the small boards flow through it.
+    await until(() => started.length === 5);
+    expect(t.lane("a").inFlight.size).toBe(2);
+    for (const done of release.values()) done();
+    expect(await run).toBe("finished");
+  });
+
+  it("never runs more than twice a lane's concurrency, however many boards are long", async () => {
+    let now = 1_000_000;
+    const timing: Timing = { ...fast, sleptAfterMs: 4 * LONG_BOARD_MS };
+    const release: (() => void)[] = [];
+    const t = setup(
+      [def("a", 2)],
+      { a: ["l1", "l2", "l3", "l4", "l5"] },
+      async () => new Promise<typeof ok>((resolve) => release.push(() => resolve(ok))),
+      { now: () => now, timing },
+    );
+    const run = t.sweep.run();
+    await until(() => release.length === 2);
+    now += LONG_BOARD_MS;
+    // Two long boards hold one slot: a third starts.
+    await until(() => release.length === 3);
+    now += LONG_BOARD_MS;
+    // Three long boards still hold one slot: a fourth starts, and the lane is at twice its concurrency.
+    await until(() => release.length === 4);
+    now += LONG_BOARD_MS;
+    await sleep(30);
+    expect(release).toHaveLength(4);
+    expect(t.lane("a").inFlight.size).toBe(4);
+    for (const done of release.splice(0)) done();
+    await until(() => release.length === 1);
+    release[0]!();
+    expect(await run).toBe("finished");
   });
 
   it("spends attempts on budget stops without progress", async () => {
@@ -1491,6 +1556,7 @@ describe("sweep", () => {
     );
     const done = t.sweep.run();
     await until(() => started === 3);
+    expect(t.sweep.inFlightIds()).toHaveLength(3);
     t.control({ global: { stop: true } });
     expect(await done).toBe("stopped");
     expect(started).toBe(3);

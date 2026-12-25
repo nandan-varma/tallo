@@ -29,21 +29,60 @@ public struct ControlFile: Sendable {
     try write(file)
   }
 
+  /// Removes one value and its stamp, by its path, so the runner goes back to what it has learned. Empty lane
+  /// entries left behind are dropped; every other key stays. A path that is not there changes nothing.
+  public func remove(_ path: [String]) throws {
+    guard !path.isEmpty else { return }
+    var file = try read()
+    var changed = Self.remove(path, from: &file)
+    if var stamps = file["_stamps"] as? [String: Any] {
+      if stamps.removeValue(forKey: path.joined(separator: ".")) != nil {
+        changed = true
+        if stamps.isEmpty { file.removeValue(forKey: "_stamps") } else { file["_stamps"] = stamps }
+      }
+    }
+    if changed { try write(file) }
+  }
+
   /// What a lane is ordered to do, as far as the file says. A lane the file does not mention is unchanged.
   public struct LaneControl: Equatable, Sendable {
     public var enabled: Bool?
     public var paused: Bool?
     public var concurrency: Int?
-    public init(enabled: Bool? = nil, paused: Bool? = nil, concurrency: Int? = nil) {
+    public var ceiling: Int?
+    public var perHost: Int?
+    public var perHostCeiling: Int?
+    public var gapMs: Int?
+    public init(
+      enabled: Bool? = nil, paused: Bool? = nil, concurrency: Int? = nil, ceiling: Int? = nil, perHost: Int? = nil,
+      perHostCeiling: Int? = nil, gapMs: Int? = nil
+    ) {
       (self.enabled, self.paused, self.concurrency) = (enabled, paused, concurrency)
+      (self.ceiling, self.perHost, self.perHostCeiling, self.gapMs) = (ceiling, perHost, perHostCeiling, gapMs)
     }
+
+    /// Hand-set performance keys: the ones Settings > Lanes can reset. `enabled` and `paused` stay on the lane page.
+    public var tuningKeys: [String] {
+      var keys: [String] = []
+      if concurrency != nil { keys.append("concurrency") }
+      if ceiling != nil { keys.append("ceiling") }
+      if perHost != nil { keys.append("perHost") }
+      if perHostCeiling != nil { keys.append("perHostCeiling") }
+      if gapMs != nil { keys.append("gapMs") }
+      return keys
+    }
+
+    public var hasTuning: Bool { !tuningKeys.isEmpty }
   }
 
   /// The lane orders in the file. They outlive a pass: the runner applies them again when the next one starts.
   public func lanes() throws -> [String: LaneControl] {
     guard let lanes = try read()["lanes"] as? [String: [String: Any]] else { return [:] }
     return lanes.mapValues {
-      LaneControl(enabled: $0["enabled"] as? Bool, paused: $0["paused"] as? Bool, concurrency: $0["concurrency"] as? Int)
+      LaneControl(
+        enabled: $0["enabled"] as? Bool, paused: $0["paused"] as? Bool, concurrency: $0["concurrency"] as? Int,
+        ceiling: $0["ceiling"] as? Int, perHost: $0["perHost"] as? Int, perHostCeiling: $0["perHostCeiling"] as? Int,
+        gapMs: $0["gapMs"] as? Int)
     }
   }
 
@@ -78,5 +117,17 @@ public struct ControlFile: Sendable {
     var child = object[head] as? [String: Any] ?? [:]
     insert(value, at: Array(path.dropFirst()), in: &child)
     object[head] = child
+  }
+
+  private static func remove(_ path: [String], from object: inout [String: Any]) -> Bool {
+    guard let head = path.first else { return false }
+    if path.count == 1 {
+      return object.removeValue(forKey: head) != nil
+    }
+    guard var child = object[head] as? [String: Any] else { return false }
+    let changed = remove(Array(path.dropFirst()), from: &child)
+    guard changed else { return false }
+    if child.isEmpty { object.removeValue(forKey: head) } else { object[head] = child }
+    return true
   }
 }

@@ -567,7 +567,7 @@ describe("workday", () => {
     // The unidentified row is one of the three the board reported, so nothing is missing.
     expect(result.complete).toBe(true);
     expect(issues).toEqual([
-      { code: "schema", message: "Workday posting without externalPath skipped" },
+      { code: "schema", message: "Workday postings without externalPath skipped: 1" },
     ]);
   });
 
@@ -578,7 +578,9 @@ describe("workday", () => {
     const { items, result } = await drain(workday.list(accenture, ctx));
     expect(items.map((i) => i.id)).toHaveLength(2);
     expect(result.complete).toBe(true);
-    expect(issues.map((i) => i.message)).toEqual(["Workday posting without externalPath skipped"]);
+    expect(issues.map((i) => i.message)).toEqual([
+      "Workday postings without externalPath skipped: 1",
+    ]);
   });
 
   it("counts a row without externalPath once, however many pages repeat it", async () => {
@@ -593,6 +595,21 @@ describe("workday", () => {
     expect(items).toHaveLength(38);
     expect(result.complete).toBe(true);
     expect(issues.filter((i) => i.message.includes("externalPath"))).toHaveLength(1);
+  });
+
+  it("reports all distinct unidentified rows once per listing with their count", async () => {
+    const unidentified = Array.from({ length: 60 }, (_, i) => ({ bulletFields: [`U${i}`] }));
+    const all = [...Array.from({ length: 3 }, (_, i) => row(i)), ...unidentified];
+    const { ctx, issues } = fakeCtx((_u, body) => {
+      const offset = obj(body).offset as number;
+      return { total: 63, jobPostings: all.slice(offset, offset + 20), facets: [] };
+    });
+    const { items, result } = await drain(workday.list(src, ctx));
+    expect(items).toHaveLength(3);
+    expect(result.complete).toBe(true);
+    expect(issues).toEqual([
+      { code: "schema", message: "Workday postings without externalPath skipped: 60" },
+    ]);
   });
 
   it("still reports a real shortfall when duplicate pages hide missing postings", async () => {
@@ -903,6 +920,108 @@ describe("workday", () => {
     expect(rootOffsets).toHaveLength(100);
     expect(items).toHaveLength(2040);
     expect(result.complete).toBe(true);
+  });
+
+  it("prefers an exact facet partition over a larger overlapping facet", async () => {
+    const all = Array.from({ length: 2050 }, (_, i) => row(i));
+    const applied: string[] = [];
+    const facets = [
+      {
+        facetParameter: "locationMainGroup",
+        values: [
+          { id: "a", count: 1600 },
+          { id: "b", count: 1400 },
+        ],
+      },
+      {
+        facetParameter: "jobFamilyGroup",
+        values: [
+          { id: "x", count: 1000 },
+          { id: "y", count: 1050 },
+        ],
+      },
+    ];
+    const { ctx } = fakeCtx((_u, body) => {
+      const { offset, appliedFacets } = obj(body) as {
+        offset: number;
+        appliedFacets: Record<string, string[]>;
+      };
+      const location = appliedFacets.locationMainGroup?.[0];
+      if (location) {
+        applied.push(`location:${location}`);
+        const base = location === "a" ? 0 : 600;
+        const count = location === "a" ? 1600 : 1400;
+        return {
+          total: count,
+          jobPostings: all.slice(base + offset, base + offset + 20),
+          facets: [],
+        };
+      }
+      const family = appliedFacets.jobFamilyGroup?.[0];
+      if (family) {
+        applied.push(`family:${family}`);
+        const base = family === "x" ? 0 : 1000;
+        const count = family === "x" ? 1000 : 1050;
+        return {
+          total: count,
+          jobPostings: all.slice(base + offset, base + offset + 20),
+          facets: [],
+        };
+      }
+      return {
+        total: 2050,
+        jobPostings: all.slice(offset, offset + 20),
+        facets,
+      };
+    });
+    const { items, result } = await drain(workday.list(src, ctx));
+    expect(applied).toEqual(expect.arrayContaining(["family:x", "family:y"]));
+    expect(applied.some((entry) => entry.startsWith("location:"))).toBe(false);
+    expect(new Set(items.map((i) => i.id)).size).toBe(2050);
+    expect(items).toHaveLength(2050);
+    expect(items.some((i) => i.id === "/job/x/2049")).toBe(true);
+    expect(result.complete).toBe(true);
+  });
+
+  it("falls back to the largest facet when no facet partitions the total exactly", async () => {
+    const all = Array.from({ length: 2050 }, (_, i) => row(i));
+    const applied: string[] = [];
+    const facets = [
+      {
+        facetParameter: "locationMainGroup",
+        values: [
+          { id: "a", count: 1600 },
+          { id: "b", count: 1400 },
+        ],
+      },
+    ];
+    const { ctx, issues } = fakeCtx((_u, body) => {
+      const { offset, appliedFacets } = obj(body) as {
+        offset: number;
+        appliedFacets: Record<string, string[]>;
+      };
+      const location = appliedFacets.locationMainGroup?.[0];
+      if (location) {
+        applied.push(location);
+        const base = location === "a" ? 0 : 600;
+        const count = location === "a" ? 1600 : 1400;
+        return {
+          total: count,
+          jobPostings: all.slice(base + offset, base + offset + 20),
+          facets: [],
+        };
+      }
+      return { total: 2050, jobPostings: all.slice(offset, offset + 20), facets };
+    });
+    const { items, result } = await drain(workday.list(src, ctx));
+    expect(applied).toEqual(expect.arrayContaining(["a", "b"]));
+    // The overlapping facet covers 0..1999 between its leaves; the remaining 50 are never reachable.
+    expect(items).toHaveLength(2000);
+    expect(result.complete).toBe(false);
+    expect(issues).toContainEqual({
+      code: "pagination",
+      message: "Workday listing has 2000 jobs, fewer than reported 2050",
+    });
   });
 
   it("reports an unsplittable capped slice as incomplete and never reads past the 2,000 window", async () => {

@@ -15,10 +15,9 @@ import {
   pruneRuns,
   retireSources,
   schema,
-  startRun,
   sweepJdOrphans,
-  sweepScratch,
 } from "@tallo/db";
+import { startRun } from "@tallo/db/testing";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -65,7 +64,6 @@ beforeEach(async () => {
       "blob_gc",
       "runs",
       "sources",
-      "scratch_state",
       "housekeeping_runs",
       "regroup_state",
       "regroup_progress",
@@ -147,37 +145,36 @@ it("starts and finalizes a run on a real D1 binding", async () => {
     });
   const now = Math.floor(Date.now() / 1000);
   const runId = "run-d1-real";
-
-  const started = await call("/v1/runs", {
-    runId,
-    source,
-    runnerId: "mac",
-    collectorVersion: "t",
-    startedAt: now,
-  });
-  expect(started.status).toBe(201);
-  // A second start of a live source is refused, not a 500.
-  const busy = await call("/v1/runs", {
-    runId: "run-d1-second",
-    source,
-    runnerId: "mac",
-    collectorVersion: "t",
-    startedAt: now,
-  });
-  expect(busy.status).toBe(409);
-
-  const finalized = await call(`/v1/runs/${runId}/finalize`, {
-    seenIds: [],
+  const finish = {
     listingComplete: true,
     detailsComplete: true,
     emptyIsAuthoritative: true,
     requests: 1,
     finishedAt: now + 1,
     issues: [],
-  });
+  };
+  const start = (id: string, postings: { id: string; hash: string }[]) =>
+    call("/v1/runs", {
+      run: { runId: id, source, runnerId: "mac", collectorVersion: "t", startedAt: now },
+      finish,
+      postings,
+    });
+
+  const started = await start(runId, [{ id: "1", hash: hash("a") }]);
+  expect(started.status).toBe(200);
+  expect(await started.json()).toEqual({ changed: ["1"] });
+  // A second start of a held board is refused, not a 500, and records nothing.
+  expect((await start("run-d1-second", [])).status).toBe(409);
+
+  const finalized = await call(`/v1/runs/${runId}/finalize`, { ...finish, seenIds: [] });
   expect(finalized.status).toBe(200);
   const [row] = await db.select().from(schema.runs).where(eq(schema.runs.id, runId));
   expect(row?.status).toBe("complete");
+
+  // The board is free again: an unchanged listing is recorded finished in the one call that starts it.
+  const unchanged = await start("run-d1-third", []);
+  expect(await unchanged.json()).toMatchObject({ changed: [], finalized: { status: "complete" } });
+  expect(await db.select().from(schema.runs)).toHaveLength(2);
 });
 
 it("lets exactly one of two concurrent starts claim a source", async () => {
@@ -188,17 +185,28 @@ it("lets exactly one of two concurrent starts claim a source", async () => {
       method: "POST",
       headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
       body: JSON.stringify({
-        runId,
-        source: { ...source, id: "greenhouse:race", key: "race" },
-        runnerId: "mac",
-        collectorVersion: "t",
-        startedAt: Math.floor(Date.now() / 1000),
+        run: {
+          runId,
+          source: { ...source, id: "greenhouse:race", key: "race" },
+          runnerId: "mac",
+          collectorVersion: "t",
+          startedAt: Math.floor(Date.now() / 1000),
+        },
+        finish: {
+          listingComplete: true,
+          detailsComplete: true,
+          emptyIsAuthoritative: false,
+          requests: 1,
+          finishedAt: Math.floor(Date.now() / 1000),
+          issues: [],
+        },
+        postings: [{ id: "1", hash: hash("a") }],
       }),
     });
   const statuses = (await Promise.all([start("run-race-a"), start("run-race-b")])).map(
     (r) => r.status,
   );
-  expect(statuses.sort()).toEqual([201, 409]);
+  expect(statuses.sort()).toEqual([200, 409]);
   const rows = await db
     .select()
     .from(schema.runs)
@@ -478,62 +486,6 @@ it("sweeps jd orphans through real D1 and the R2 wrapper", async () => {
   expect(jd.counts).toMatchObject({ seen: 2, referenced: 1, orphans: 1, queued: 1 });
   expect(await blobs.has(jdKey(orphanJd))).toBe(true);
   expect((await db.select().from(schema.blobGc)).map((row) => row.hash)).toEqual([orphanJd]);
-});
-
-it("sweeps scratch pages with a persisted cursor on real D1", async () => {
-  const { db, blobs } = metered();
-  const now = Math.floor(Date.now() / 1000);
-  await db.insert(schema.runs).values([
-    {
-      id: "run-a",
-      sourceId: "greenhouse:acme",
-      runnerId: "mac",
-      collectorVersion: "t",
-      startedAt: now - 3 * DAY,
-      status: "complete",
-    },
-    {
-      id: "run-b",
-      sourceId: "greenhouse:acme",
-      runnerId: "mac",
-      collectorVersion: "t",
-      startedAt: now - 3 * DAY,
-      status: "complete",
-    },
-    {
-      id: "run-live",
-      sourceId: "greenhouse:acme",
-      runnerId: "mac",
-      collectorVersion: "t",
-      startedAt: now - 100,
-      status: "running",
-    },
-  ]);
-  await blobs.put("work/run-a/plan.json", new Uint8Array(3));
-  await blobs.put("work/run-b/plan.json", new Uint8Array(4));
-  await blobs.put("work/run-live/plan.json", new Uint8Array(5));
-  const later = now + 2 * DAY;
-
-  const first = await sweepScratch(db, blobs, later, { pages: 1, pageSize: 1 });
-  expect(first).toMatchObject({ seen: 1, eligible: 1, deleted: 1, pages: 1 });
-  expect(first.nextCursor).not.toBeNull();
-  expect(await blobs.has("work/run-a/plan.json")).toBe(false);
-  expect(await db.select().from(schema.scratchState)).toEqual([
-    { id: 1, cursor: first.nextCursor },
-  ]);
-
-  const second = await sweepScratch(db, blobs, later, { pages: 1, pageSize: 1 });
-  expect(second).toMatchObject({ seen: 1, eligible: 1, deleted: 1 });
-  expect(second.nextCursor).not.toBeNull();
-  expect(await blobs.has("work/run-b/plan.json")).toBe(false);
-  expect(await db.select().from(schema.scratchState)).toEqual([
-    { id: 1, cursor: second.nextCursor },
-  ]);
-
-  const third = await sweepScratch(db, blobs, later, { pages: 1, pageSize: 1 });
-  expect(third).toMatchObject({ seen: 1, eligible: 0, deleted: 0, nextCursor: null });
-  expect(await blobs.has("work/run-live/plan.json")).toBe(true);
-  expect(await db.select().from(schema.scratchState)).toHaveLength(0);
 });
 
 it("applyJobs looks up blob_gc and valid references with json_each on real D1", async () => {

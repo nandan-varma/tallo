@@ -170,7 +170,7 @@ struct RefreshPolicyTests {
   private func plan(_ dueAt: [Int], age: TimeInterval = 60, lanes: [String: [Int]]? = nil) -> DuePlan {
     let all = lanes ?? ["greenhouse": dueAt]
     return DuePlan(
-      updatedAt: now.addingTimeInterval(-age), staleHours: 24, heavyStaleHours: 48, hours: 4,
+      updatedAt: now.addingTimeInterval(-age), staleHours: 24, heavyStaleHours: 24, hours: 4,
       lanes: all.mapValues { DuePlan.Lane(dueAt: $0, waitedAt: waits($0), heavy: false) })
   }
 
@@ -237,7 +237,7 @@ struct RefreshPolicyTests {
   @Test func restsOutTheCooldownAfterAPass() {
     let ended = now.addingTimeInterval(-600)
     let fresh = DuePlan(
-      updatedAt: now.addingTimeInterval(-60), staleHours: 24, heavyStaleHours: 48, hours: 4,
+      updatedAt: now.addingTimeInterval(-60), staleHours: 24, heavyStaleHours: 24, hours: 4,
       lanes: ["greenhouse": .init(dueAt: [0, 0, 0, 0, 500, 500, 500, 500, 500], heavy: false)])
     #expect(decide(ended: ended, plan: fresh) == .wait(until: ended.addingTimeInterval(1800), why: .cooldown))
     #expect(decide(ended: ended, plan: nil) == .wait(until: ended.addingTimeInterval(1800), why: .cooldown))

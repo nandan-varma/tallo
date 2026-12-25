@@ -4,7 +4,6 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   applyJobs,
-  diff,
   drainBlobGc,
   finalize,
   jdKey,
@@ -13,9 +12,9 @@ import {
   reapStaleRuns,
   schema,
   staleRunsQuery,
-  startRun,
+  syncRun,
 } from "../src/index.ts";
-import { queryPlan, testDb } from "../src/testing.ts";
+import { queryPlan, startRun, testDb } from "../src/testing.ts";
 
 const source: SourceConfig = {
   id: "smartrecruiters:acme",
@@ -49,6 +48,7 @@ const fin = (seenIds: string[], over = {}) => ({
   finishedAt: 1,
   issues: [],
   boardNotFound: false,
+  notModified: false,
   ...over,
 });
 const start = async (now = T + 1000) => {
@@ -71,6 +71,7 @@ async function ingest(runId: string, jobs: MappedJob[], now = T + 1000) {
     runId,
     prepared.map((p) => p.facts),
     now,
+    { uploaded: prepared.map((p) => p.facts.jdHash) },
   );
 }
 const board = async () =>
@@ -160,7 +161,7 @@ describe("purge versus applyJobs blob reuse", () => {
     const run = await start(T + 1000);
     const [p] = await prepare([mapped("1")]);
     await blobs.put(jdKey(p!.facts.jdHash), p!.jd);
-    await applyJobs(db, blobs, run, [p!.facts], T + 1000);
+    await applyJobs(db, blobs, run, [p!.facts], T + 1000, { uploaded: [p!.facts.jdHash] });
     await db.update(schema.jobs).set({ closedAt: T });
     return p!;
   };
@@ -206,10 +207,26 @@ describe("purge versus applyJobs blob reuse", () => {
       }
       return had;
     };
-    const result = await applyJobs(db, blobs, run, [p!.facts], T + 1000);
+    const result = await applyJobs(db, blobs, run, [p!.facts], T + 1000, { uploaded: [] });
     expect(result.missingBlobs).toEqual([p!.facts.jdHash]);
-    // The posting is sent again by the next diff, so the runner re-uploads its description.
-    expect(await diff(db, run, [{ id: "1", hash: p!.facts.sourceHash }])).toEqual(["1"]);
+    // No row stores it, so the next run's diff lists the posting again and the runner re-uploads its description.
+    await finalize(db, run, { ...fin(["1"]), listingComplete: false });
+    const next = await syncRun(
+      db,
+      {
+        run: {
+          runId: "run-next",
+          source,
+          runnerId: "mac",
+          collectorVersion: "t",
+          startedAt: T + 2000,
+        },
+        postings: [{ id: "1", hash: p!.facts.sourceHash }],
+        finish: (({ seenIds: _s, ...rest }) => rest)(fin([])),
+      },
+      T + 2000,
+    );
+    expect(next.changed).toEqual(["1"]);
   });
 
   it("applyJobs reports nothing when the blob is still there", async () => {
@@ -261,10 +278,10 @@ describe("reapStaleRuns atomicity", () => {
 });
 
 describe("runs_running_idx", () => {
-  it("the lease scan seeks the partial index instead of scanning runs", async () => {
+  it("the lease scan reads only the partial index of running runs, never the runs table", async () => {
     const d = testDb();
     const plan = (await queryPlan(d, staleRunsQuery(d, T))).join("\n");
     expect(plan).toContain("USING INDEX runs_running_idx");
-    expect(plan).not.toMatch(/SCAN runs\b/);
+    expect(plan).not.toMatch(/SCAN runs(?! USING INDEX runs_running_idx)/);
   });
 });

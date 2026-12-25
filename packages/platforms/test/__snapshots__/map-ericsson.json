@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "jobs": [
     {
       "postingId": "563121775879328",
@@ -9,52 +9,67 @@
       "description": "Grow with us!\n\nAbout this opportunity:\n\nAre you an experienced network engineer who enjoys working on complex IP infrastructure in a real customer environment? We are looking for a Network automation engineer IP-infra to strengthen our team in Maastricht. In this role, you will work across the full lifecycle of IP network solutions: from design and lab validation to integration, implementation, and final acceptance. You will join a skilled team of telecom and IT professionals, work with modern technologies, and help deliver reliable, high-impact network solutions for our customers.\n\nWhat you will do?\n\nAs a Network Automation Engineer IP-INFRA, you will:\n\n- Design, implement, and maintain and automat network solutions within IP infrastructure environments.\n- Translate high-level and low-level designs into robust implementation plans and technical configurations.\n- Develop and maintain network automation frameworks using Python, Ansible, and modern API-driven technologies.\n- Build, configure, and maintain lab environments for testing, validation, and proof-of-concept activities.\n- Execute network changes in compliance with change management and operational excellence practices.\n- Analyze network performance, conduct capacity planning, and identify opportunities for optimization.\n- Support deployment and operations teams with advanced technical expertise and troubleshooting.\n- Lead technical discussions with customers and provide guidance on architecture, automation strategies, and technology choices.\n- Develop technical documentation, solution designs, presentations, and customer proposals.\n- Drive continuous improvement initiatives and contribute to knowledge sharing across teams.\n\nWhat We Are Looking For?\n\nYou recognize yourself in the following profile:\n\n- Bachelor’s degree in computer science, Telecommunications, Engineering, or a related technical field.\n- Relevant Cisco certifications (CCNP, CCDP, DevNet, or equivalent) or willingness to obtain them.\n- Minimum 5 years of experience in IP networking, infrastructure engineering, or network automation.\n- Proven experience developing automation solutions using Python and Ansible.\n- Experience working with automation frameworks, APIs, and modern DevOps methodologies.\n- Strong hands-on experience with network design, implementation, migration, and operational support.\n- Experience working in complex Service Provider, Enterprise, or Data Center environments.\n- Strong analytical mindset with a structured and detail-oriented approach to solving complex problems.\n- Excellent communication skills and the ability to engage with technical and non-technical stakeholders.\n- Fluency in English.\n- Dutch language skills are considered a strong advantage.\n\nWhat we offer?\n\n- A technology-driven international organization with a strong focus on innovation\n- Access to training, courses, and opportunities to obtain certifications, including Cisco certifications\n- Flexible working hours and a hybrid way of working between home and the office\n- International career opportunities\n- Professional expert groups and communities\n- A diverse and inclusive workplace where different perspectives are valued and everyone is encouraged to contribute.\n\nThis role requires relocation to Maastricht, Netherlands.\n\nWhy join Ericsson? At Ericsson, you´ll have an outstanding opportunity. The chance to use your skills and imagination to push the boundaries of what´s possible. To build solutions never seen before to some of the world’s toughest problems. You´ll be challenged, but you won’t be alone. You´ll be joining a team of diverse innovators, all driven to go beyond the status quo to craft what comes next.\n\nWhat happens once you apply?Click Here to find all you need to know about what our typical hiring process looks like.Encouraging a diverse and inclusive organization is core to our values at Ericsson, that's why we champion it in everything we do. We truly believe that by collaborating with people with different experiences we drive innovation, which is essential for our future growth. We encourage people from all backgrounds to apply and realize their full potential as part of our Ericsson team. Ericsson is proud to be an Equal Opportunity Employer. learn more.\n\nPrimary country and city: Netherlands (NL) || Maastricht\n\nReq ID: 784644",
       "locations": [
         {
+          "countryCode": "RO",
           "primary": true,
           "text": "Timisoara,Timisoara,Romania"
         },
         {
+          "countryCode": "PL",
           "text": "Poznan,Poznan,Poland"
         },
         {
+          "countryCode": "DE",
           "text": "Bonn,North Rhine Westphalia,Germany"
         },
         {
+          "countryCode": "PL",
           "text": "Warszawa,Warszawa,Poland"
         },
         {
+          "countryCode": "FR",
           "text": "Boulogne,Île-de-France,France"
         },
         {
+          "countryCode": "ES",
           "text": "Cuenca,Castilla la Mancha,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Ciudad Real,Castilla la Mancha,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Albacete,Castilla la Mancha,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Zamora,Castilla Leon,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Valladolid,Castilla Leon,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Burgos,Castilla Leon,Spain"
         },
         {
           "text": "Budapest,Budapest,Hungary"
         },
         {
+          "countryCode": "RO",
           "text": "Bucharest,Bucharest,Romania"
         },
         {
+          "countryCode": "DE",
           "text": "Dresden,Saxons,Germany"
         },
         {
+          "countryCode": "DE",
           "text": "Kaiserslautern,Rhinland-Palatinate,Germany"
         },
         {
+          "countryCode": "ES",
           "text": "Vigo,Galicia,Spain"
         },
         {
@@ -64,84 +79,106 @@
           "text": "Valencia,Comunidad Valenciana,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Castellon,Comunidad Valenciana,Spain"
         },
         {
           "text": "Caceres,Comunidad Valenciana,Spain"
         },
         {
+          "countryCode": "PT",
           "text": "Coimbra,Coimbra,Portugal"
         },
         {
           "text": "Vizcaya,Basque Country,Spain"
         },
         {
+          "countryCode": "DE",
           "text": "Bruchsal,Baden Württemberg,Germany"
         },
         {
+          "countryCode": "ES",
           "text": "Zaragoza,Aragon,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Cordova,Andalusia,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Cadiz,Andalusia,Spain"
         },
         {
           "text": "Arhus,Aarhus,Denmark"
         },
         {
+          "countryCode": "ES",
           "text": "Alicante,Comunidad Valenciana,Spain"
         },
         {
+          "countryCode": "DE",
           "text": "Berlin,Berlin,Germany"
         },
         {
           "text": "Ibiza,Balearic Islands,Spain"
         },
         {
+          "countryCode": "DE",
           "text": "Allmersbach,Baden Württemberg,Germany"
         },
         {
+          "countryCode": "ES",
           "text": "Huesca,Aragon,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Jaen,Andalusia,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Huelva,Andalusia,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Almeria,Andalusia,Spain"
         },
         {
           "text": "Aarhus,Aarhus,Denmark"
         },
         {
+          "countryCode": "DE",
           "text": "Herzogenrath,North Rhine Westphalia,Germany"
         },
         {
+          "countryCode": "DE",
           "text": "Düsseldorf,North Rhine Westphalia,Germany"
         },
         {
+          "countryCode": "DE",
           "text": "Aachen,North Rhine Westphalia,Germany"
         },
         {
+          "countryCode": "CZ",
           "text": "Prague,Prague,Czech Republic"
         },
         {
+          "countryCode": "PT",
           "text": "Porto,Porto,Portugal"
         },
         {
+          "countryCode": "DE",
           "text": "Osnabrueck,Lower Saxony,Germany"
         },
         {
+          "countryCode": "PT",
           "text": "Paco Arcos,Lisboa,Portugal"
         },
         {
+          "countryCode": "FR",
           "text": "Massy Palaiseau,Île-de-France,France"
         },
         {
+          "countryCode": "ES",
           "text": "Palencia,Castilla Leon,Spain"
         },
         {
@@ -151,6 +188,7 @@
           "text": "Struer,Struer,Denmark"
         },
         {
+          "countryCode": "DE",
           "text": "Magdeburg,Saxony-Anhalt,Germany"
         },
         {
@@ -160,51 +198,67 @@
           "text": "Navarra,Navarra,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Madrid,Madrid,Spain"
         },
         {
+          "countryCode": "PT",
           "text": "Lisbon,Lisboa,Portugal"
         },
         {
+          "countryCode": "NL",
           "text": "Maastricht,Limburg,Netherlands"
         },
         {
+          "countryCode": "FR",
           "text": "Paris,Île-de-France,France"
         },
         {
+          "countryCode": "ES",
           "text": "Soria,Castilla Leon,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Avila,Castilla Leon,Spain"
         },
         {
+          "countryCode": "FR",
           "text": "Lannion,Bretagne,France"
         },
         {
+          "countryCode": "PT",
           "text": "Évora,Évora,Portugal"
         },
         {
+          "countryCode": "DE",
           "text": "Erfurt,Thuringia,Germany"
         },
         {
+          "countryCode": "DE",
           "text": "Leipzig,Saxons,Germany"
         },
         {
+          "countryCode": "PT",
           "text": "Funchal,Madeira Island,Portugal"
         },
         {
+          "countryCode": "DE",
           "text": "Hannover,Lower Saxony,Germany"
         },
         {
+          "countryCode": "ES",
           "text": "Logrono,La Rioja,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Lerida,Catalonia,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Gerona,Catalonia,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Leon,Castilla Leon,Spain"
         },
         {
@@ -214,93 +268,120 @@
           "text": "Gran Canaria,Canary Islands,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Palma de Mallorca,Balearic Islands,Spain"
         },
         {
           "text": "Menorca,Balearic Islands,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Oviedo,Asturias,Spain"
         },
         {
+          "countryCode": "PL",
           "text": "Kraków,Kraków,Poland"
         },
         {
+          "countryCode": "FR",
           "text": "Grenoble,Isère,France"
         },
         {
+          "countryCode": "PL",
           "text": "Gdańsk,Gdańsk,Poland"
         },
         {
+          "countryCode": "PL",
           "text": "Łódź,Łódź,Poland"
         },
         {
           "text": "Badajoz,Comunidad Valenciana,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Madrid,Comunidad de Madrid,Spain"
         },
         {
+          "countryCode": "DE",
           "text": "Munich,Bavaria,Germany"
         },
         {
+          "countryCode": "DE",
           "text": "Stuttgart,Baden Württemberg,Germany"
         },
         {
+          "countryCode": "DE",
           "text": "Backnang,Baden Württemberg,Germany"
         },
         {
+          "countryCode": "ES",
           "text": "Malaga,Andalusia,Spain"
         },
         {
+          "countryCode": "DE",
           "text": "Frankfurt/Main,Hesse,Germany"
         },
         {
+          "countryCode": "DE",
           "text": "Hamburg,Hamburg,Germany"
         },
         {
+          "countryCode": "ES",
           "text": "La Corunia,Galicia,Spain"
         },
         {
           "text": "Faro,Faro,Portugal"
         },
         {
+          "countryCode": "ES",
           "text": "Granada,Andalusia,Spain"
         },
         {
+          "countryCode": "DE",
           "text": "Radeberg,Saxons,Germany"
         },
         {
+          "countryCode": "DE",
           "text": "Schwerin,Mecklenburg West Pomerania,Germany"
         },
         {
+          "countryCode": "ES",
           "text": "Tarragona,Catalonia,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Segovia,Castilla Leon,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Salamanca,Castilla Leon,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Santander,Cantabria,Spain"
         },
         {
+          "countryCode": "ES",
           "text": "Santa Cruz de Tenerife,Canary Islands,Spain"
         },
         {
+          "countryCode": "FR",
           "text": "Rennes,Bretagne,France"
         },
         {
+          "countryCode": "ES",
           "text": "Barcelona,Catalonia,Spain"
         },
         {
+          "countryCode": "DE",
           "text": "Rosenheim,Bavaria,Germany"
         },
         {
+          "countryCode": "DE",
           "text": "Regensburg,Bavaria,Germany"
         },
         {
+          "countryCode": "ES",
           "text": "Seville,Andalusia,Spain"
         }
       ],

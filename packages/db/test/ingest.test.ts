@@ -4,10 +4,9 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   applyJobs,
-  diff,
-  diffOrFinish,
   drainBlobGc,
   finalize,
+  heartbeatRuns,
   jdKey,
   listSources,
   memoryBlobs,
@@ -15,9 +14,9 @@ import {
   reapStaleRuns,
   reviveSources,
   schema,
-  startRun,
+  syncRun,
 } from "../src/index.ts";
-import { getJob, inspectJobs, testDb } from "../src/testing.ts";
+import { getJob, inspectJobs, startRun, testDb } from "../src/testing.ts";
 
 const source: SourceConfig = {
   id: "greenhouse:acme",
@@ -52,16 +51,21 @@ const fin = (seenIds: string[], over = {}) => ({
   finishedAt: 1,
   issues: [],
   boardNotFound: false,
+  notModified: false,
   ...over,
 });
+const runOf = (now = T + 1000) => ({
+  runId: `run-${String(++n).padStart(6, "0")}`,
+  source,
+  runnerId: "mac",
+  collectorVersion: "t",
+  startedAt: now,
+});
+/** A run in its details phase, as a changed board leaves it. */
 const start = async (now = T + 1000) => {
-  const runId = `run-${String(++n).padStart(6, "0")}`;
-  await startRun(
-    db,
-    { runId, source, runnerId: "mac", collectorVersion: "t", startedAt: now },
-    now,
-  );
-  return runId;
+  const run = runOf(now);
+  await startRun(db, run, now);
+  return run.runId;
 };
 /** Prepare, upload blobs, apply: what the runner does. */
 async function ingest(runId: string, jobs: MappedJob[], hash = "a".repeat(64), now = T + 1000) {
@@ -73,6 +77,7 @@ async function ingest(runId: string, jobs: MappedJob[], hash = "a".repeat(64), n
     runId,
     prepared.map((p) => p.facts),
     now,
+    { uploaded: prepared.map((p) => p.facts.jdHash) },
   );
 }
 
@@ -93,42 +98,16 @@ describe("ingest", () => {
     expect((await inspectJobs(db, { q: "nonexistent", limit: 10 })).jobs).toHaveLength(0);
   });
 
-  it("diff returns only new or changed postings", async () => {
-    const run = await start();
-    await ingest(run, [mapped("1")], "a".repeat(64));
-    await finalize(db, run, fin(["1"]));
-    const second = await start(T + 2000);
-    expect(
-      await diff(db, second, [
-        { id: "1", hash: "a".repeat(64) },
-        { id: "2", hash: "b".repeat(64) },
-      ]),
-    ).toEqual(["2"]);
-    expect(await diff(db, second, [{ id: "1", hash: "c".repeat(64) }])).toEqual(["1"]);
-  });
-
   it("skips jobs whose JD blob is missing and reports the hash", async () => {
     const run = await start();
     const [p] = [await prepareJob(mapped("1"), source, "a".repeat(64))];
-    const result = await applyJobs(db, blobs, run, [p!.facts], T + 1000);
+    const result = await applyJobs(db, blobs, run, [p!.facts], T + 1000, { uploaded: [] });
     expect(result).toEqual({
       applied: 0,
       invalid: [],
       bounded: [],
       missingBlobs: [p!.facts.jdHash],
     });
-  });
-
-  it("refuses a second concurrent run for the same source, but is idempotent per run id", async () => {
-    const run = await start();
-    await expect(start()).rejects.toMatchObject({ status: 409 });
-    await expect(
-      startRun(
-        db,
-        { runId: run, source, runnerId: "mac", collectorVersion: "t", startedAt: T + 1000 },
-        T + 1000,
-      ),
-    ).resolves.toEqual({ validator: null });
   });
 
   it("lists every job the source gave, whatever its place or kind of work", async () => {
@@ -158,31 +137,103 @@ describe("ingest", () => {
   });
 });
 
-describe("diffOrFinish", () => {
+describe("syncRun", () => {
   const { seenIds: _s, ...finish } = fin([]);
   const row = async (id: string) =>
     (await db.select().from(schema.runs).where(eq(schema.runs.id, id)))[0]!;
-
-  it("returns the diff alone while postings changed: the run stays open", async () => {
-    const run = await start();
-    const result = await diffOrFinish(db, run, [{ id: "1", hash: "a".repeat(64) }], finish);
-    expect(result).toEqual({ changed: ["1"] });
-    expect((await row(run)).status).toBe("running");
-  });
-
-  it("finalizes exactly like finalize when nothing changed, and a replay is idempotent", async () => {
+  const sync = (
+    run: ReturnType<typeof runOf>,
+    postings: { id: string; hash: string }[],
+    body: typeof finish,
+    now = run.startedAt,
+  ) => syncRun(db, { run, postings, finish: body }, now);
+  const listedOnce = async () => {
     const first = await start();
     await ingest(first, [mapped("1")], "a".repeat(64));
     await finalize(db, first, fin(["1"]));
-    const run = await start(T + 2000);
+    return first;
+  };
+
+  it("answers only new or changed postings and leaves the run open for them", async () => {
+    await listedOnce();
+    const run = runOf(T + 2000);
+    const result = await sync(
+      run,
+      [
+        { id: "1", hash: "a".repeat(64) },
+        { id: "2", hash: "b".repeat(64) },
+      ],
+      finish,
+    );
+    expect(result).toEqual({ changed: ["2"] });
+    expect((await row(run.runId)).status).toBe("running");
+    // A replay (its answer was lost) opens nothing new and answers the same ids.
+    expect(await sync(run, [{ id: "2", hash: "b".repeat(64) }], finish)).toEqual({
+      changed: ["2"],
+    });
+    expect(await db.select().from(schema.runs)).toHaveLength(2);
+  });
+
+  it("records the run finished, exactly like finalize, when nothing changed; a replay is idempotent", async () => {
+    await listedOnce();
+    const run = runOf(T + 2000);
     const posting = [{ id: "1", hash: "a".repeat(64) }];
-    const result = await diffOrFinish(db, run, posting, finish, T + 2000);
+    const result = await sync(run, posting, finish);
     expect(result.changed).toEqual([]);
     expect(result.finalized).toMatchObject({ status: "complete", closed: 0 });
-    expect((await row(run)).status).toBe("complete");
-    expect(await diffOrFinish(db, run, posting, finish, T + 2000)).toEqual({
+    expect(await row(run.runId)).toMatchObject({
+      status: "complete",
+      runnerId: "mac",
+      collectorVersion: "t",
+      startedAt: T + 2000,
+      heartbeatAt: null,
+      finishedAt: 1,
+      requests: 1,
+      seen: 1,
+      added: 0,
+      changed: 0,
+      closed: 0,
+      reopened: 0,
+      issues: [],
+    });
+    expect(await sync(run, posting, finish)).toEqual({
       ...result,
       finalized: { ...result.finalized!, applied: false },
+    });
+    expect(await db.select().from(schema.runs)).toHaveLength(2);
+  });
+
+  it("refuses to start while a live run holds the board, and an unchanged board writes nothing", async () => {
+    const first = await listedOnce();
+    const holder = await start(T + 2000);
+    const before = await db.select().from(schema.sources);
+    await expect(
+      sync(runOf(T + 2100), [{ id: "1", hash: "a".repeat(64) }], finish),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      sync(runOf(T + 2100), [{ id: "1", hash: "b".repeat(64) }], finish),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await db.select().from(schema.sources)).toEqual(before);
+    expect((await db.select().from(schema.runs)).map((r) => r.id).sort()).toEqual(
+      [holder, first].sort(),
+    );
+  });
+
+  it("refuses a retiring board", async () => {
+    await listedOnce();
+    await db.update(schema.sources).set({ status: "retiring" });
+    await expect(sync(runOf(T + 2000), [], finish)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("registers a new board and records its first run in the same batch", async () => {
+    const run = runOf(T + 2000);
+    const result = await sync(run, [], { ...finish, emptyIsAuthoritative: true });
+    expect(result.finalized).toMatchObject({ status: "complete", applied: true });
+    expect((await listSources(db))[0]).toMatchObject({
+      id: source.id,
+      company: "Acme Corp",
+      lastRunAt: T + 2000,
+      lastStatus: "complete",
     });
   });
 
@@ -191,14 +242,10 @@ describe("diffOrFinish", () => {
     await ingest(first, [mapped("1"), mapped("2")], "a".repeat(64));
     await finalize(db, first, fin(["1", "2"]));
     for (const now of [T + 2000, T + 3000, T + 4000]) {
-      const run = await start(now);
-      const result = await diffOrFinish(
-        db,
-        run,
-        [{ id: "1", hash: "a".repeat(64) }],
-        { ...finish, listingComplete: false },
-        now,
-      );
+      const result = await sync(runOf(now), [{ id: "1", hash: "a".repeat(64) }], {
+        ...finish,
+        listingComplete: false,
+      });
       expect(result.finalized).toMatchObject({ status: "partial", closureApplied: false });
     }
     expect((await inspectJobs(db, { limit: 50 })).jobs).toHaveLength(2);
@@ -209,8 +256,8 @@ describe("diffOrFinish", () => {
     await ingest(first, [mapped("1"), mapped("2")], "a".repeat(64));
     await finalize(db, first, fin(["1", "2"]));
     const posting = [{ id: "1", hash: "a".repeat(64) }];
-    const a = await diffOrFinish(db, await start(T + 2000), posting, finish, T + 2000);
-    const b = await diffOrFinish(db, await start(T + 3000), posting, finish, T + 3000);
+    const a = await sync(runOf(T + 2000), posting, finish);
+    const b = await sync(runOf(T + 3000), posting, finish);
     expect([a.finalized?.closed, b.finalized?.closed]).toEqual([0, 1]);
   });
 });
@@ -453,7 +500,7 @@ describe("getJob", () => {
 });
 
 describe("stuck runs", () => {
-  it("abandons a named board's running run at once, and leaves other boards' runs alone", async () => {
+  it("releases a named board's run at once with stopped, keeps failureCount and is due now", async () => {
     const mine = await start(T + 1000);
     const other = "other-run";
     await startRun(
@@ -467,11 +514,32 @@ describe("stuck runs", () => {
       },
       T + 1000,
     );
+    // A stop is the runner's doing: an existing failure back-off stays where it was.
+    await db
+      .update(schema.sources)
+      .set({ failureCount: 2 })
+      .where(eq(schema.sources.id, source.id));
     // Not past the lease, so the hourly reaper would not touch either run; the operator names one board.
     expect(await reapStaleRuns(db, T + 1100)).toBe(0);
-    expect(await reapStaleRuns(db, T + 1100, { sources: [source.id], leaseSeconds: 0 })).toBe(1);
+    expect(
+      await reapStaleRuns(db, T + 1100, {
+        sources: [source.id],
+        leaseSeconds: 0,
+        released: true,
+      }),
+    ).toBe(1);
     const [row] = await db.select().from(schema.runs).where(eq(schema.runs.id, mine));
     expect(row).toMatchObject({ status: "partial", closed: null });
+    expect(row?.issues).toEqual([
+      { code: "stopped", message: "Collector process stopped before finalize" },
+    ]);
+    const [board] = await db.select().from(schema.sources).where(eq(schema.sources.id, source.id));
+    expect(board).toMatchObject({
+      failureCount: 2,
+      lastStatus: "partial",
+      status: "active",
+      nextDueAt: T + 1100,
+    });
     const [still] = await db.select().from(schema.runs).where(eq(schema.runs.id, other));
     expect(still?.status).toBe("running");
   });
@@ -495,6 +563,64 @@ describe("stuck runs", () => {
       [null, 0],
       [null, 0],
     ]);
+  });
+
+  it("a beating run keeps its lease and the board; a silent one is reaped after the lease", async () => {
+    const run = await start(T);
+    // Beats every 25 minutes keep a three-hour run alive and its board busy.
+    let last = T;
+    for (let at = T + 1500; at <= T + 3 * 3600; at += 1500) {
+      expect(await heartbeatRuns(db, [run], at)).toEqual([]);
+      expect(await reapStaleRuns(db, at + 60)).toBe(0);
+      last = at;
+    }
+    await expect(
+      startRun(
+        db,
+        { runId: "rival", source, runnerId: "t", collectorVersion: "t", startedAt: last },
+        last,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    // Silent for the lease (30 minutes): reaped, and the board is free again.
+    expect(await reapStaleRuns(db, last + 1799)).toBe(0);
+    expect(await reapStaleRuns(db, last + 1801)).toBe(1);
+    expect(await heartbeatRuns(db, [run], last + 1900)).toEqual([run]);
+  });
+
+  it("one heartbeat renews every run a collector holds and names the ones it lost", async () => {
+    const mine = await start(T);
+    const other = runOf(T);
+    await startRun(db, { ...other, source: { ...source, id: "greenhouse:b", key: "b" } }, T);
+    await finalize(db, mine, fin([], { listingComplete: false }), T + 10);
+    expect(await heartbeatRuns(db, [mine, other.runId, "never-started"], T + 600)).toEqual([
+      mine,
+      "never-started",
+    ]);
+    const rows = await db.select().from(schema.runs);
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.heartbeatAt]))).toEqual({
+      [mine]: T,
+      [other.runId]: T + 600,
+    });
+  });
+
+  it("a lapsed run is not renewed before the reaper reaches it, so a rival start keeps the board", async () => {
+    const run = await start(T);
+    // Silent past the lease, not yet reaped: another collector may start the board.
+    const rival = runOf(T + 1801);
+    await startRun(db, { ...rival, runId: "rival" }, T + 1801);
+    expect(await heartbeatRuns(db, [run], T + 1802)).toEqual([run]);
+    const rows = await db.select().from(schema.runs);
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.heartbeatAt]))).toEqual({
+      [run]: T,
+      rival: T + 1801,
+    });
+  });
+
+  it("a run is reaped after the absolute maximum even while it keeps beating", async () => {
+    const run = await start(T);
+    for (let at = T + 1500; at < T + 8 * 3600; at += 1500) await heartbeatRuns(db, [run], at);
+    expect(await reapStaleRuns(db, T + 8 * 3600 - 1)).toBe(0);
+    expect(await reapStaleRuns(db, T + 8 * 3600)).toBe(1);
   });
 
   it("a reaped run counts as a failed run: failure_count grows and the board backs off", async () => {
@@ -581,6 +707,33 @@ describe("stuck runs", () => {
         outcome: "partial",
         finishedAt: reapAt,
         failures: 1,
+        neverListed: row!.lastListedAt == null,
+      }),
+    );
+  });
+
+  it("a released abandon leaves a dead board's status, failureCount and dead interval alone", async () => {
+    await start(T + 2000);
+    await db
+      .update(schema.sources)
+      .set({ status: "dead", failureCount: 3 })
+      .where(eq(schema.sources.id, source.id));
+    const releaseAt = T + 2100;
+    expect(
+      await reapStaleRuns(db, releaseAt, {
+        sources: [source.id],
+        leaseSeconds: 0,
+        released: true,
+      }),
+    ).toBe(1);
+    const [row] = await db.select().from(schema.sources).where(eq(schema.sources.id, source.id));
+    expect(row).toMatchObject({ status: "dead", failureCount: 3, lastStatus: "partial" });
+    expect(row!.nextDueAt).toBe(
+      nextDueAt({
+        tier: row!.tier,
+        outcome: "dead",
+        finishedAt: releaseAt,
+        failures: 3,
         neverListed: row!.lastListedAt == null,
       }),
     );

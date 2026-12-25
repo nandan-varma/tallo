@@ -120,8 +120,21 @@ const duration = (ms: number) =>
   ms >= 3_600_000 ? `${Math.round(ms / 3_600_000)} h` : minutes(ms);
 const boardName = (id: string) => id.slice(id.indexOf(":") + 1);
 
-/** Most consecutive wall-time-budget continuations a board may chain in one sweep before it costs an attempt. */
-export const MAX_CONTINUATIONS = 12;
+/** Slots a lane's boards hold: every board in flight, except long ones past the first (`LONG_BOARD_MS`). */
+function slotsHeld(lane: Lane, now: number): number {
+  let long = 0;
+  for (const startedAt of lane.inFlight.values()) if (now - startedAt >= LONG_BOARD_MS) long++;
+  return lane.inFlight.size - Math.max(0, long - 1);
+}
+
+/**
+ * A board in flight this long is long. Beyond the first in its lane, a long board stops holding one of the lane's
+ * slots (and the sweep's), so a few multi-hour boards cannot starve the thousands of small ones. Requests stay
+ * paced: the per-host and lane limiters bound them, not the slot count.
+ */
+export const LONG_BOARD_MS = 20 * 60_000;
+/** However many long boards a lane has, it never has more than this many times its concurrency in flight. */
+const LONG_BOARD_LANE_FACTOR = 2;
 
 /** The in-process adaptive controller: lanes, deferral, global guard, cost meter, control file, status. */
 export class Sweep {
@@ -154,8 +167,6 @@ export class Sweep {
   private lastErrorLog = "";
   /** Boards another run holds (409 busy): when the first 409 came and how many retries since. */
   private held = new Map<string, { since: number; n: number }>();
-  /** Consecutive budget continuations used by each board in this sweep. */
-  private continuations = new Map<string, number>();
   private laneTimings = new Map<string, LaneTimings>();
   private lastBottleneckAt = 0;
   private lastStatusAt = 0;
@@ -250,6 +261,11 @@ export class Sweep {
     return this.lanes.reduce((n, l) => n + l.inFlight.size, 0);
   }
 
+  /** Board ids currently in flight, so a forced exit can release their runs. */
+  inFlightIds(): string[] {
+    return this.lanes.flatMap((l) => [...l.inFlight.keys()]);
+  }
+
   /**
    * A tick gap over `sleptAfterMs` means the process was frozen (Mac sleep, SIGSTOP). The calls in flight
    * during that gap failed because of the freeze, not the board: mark them so their retry costs no attempt,
@@ -321,14 +337,15 @@ export class Sweep {
       now < Math.max(this.startsPausedUntil, this.wakeSettleUntil)
     )
       return;
-    const share = (lane: Lane) => lane.inFlight.size / Math.max(1, lane.settings.concurrency);
+    const share = (lane: Lane) => slotsHeld(lane, now) / Math.max(1, lane.settings.concurrency);
     for (let started = true; started; ) {
       started = false;
       for (const lane of [...this.lanes].sort((a, b) => share(a) - share(b))) {
         const s = lane.settings;
-        if (this.inFlight() >= this.capacity) return;
+        if (this.lanes.reduce((n, l) => n + slotsHeld(l, now), 0) >= this.capacity) return;
         if (!s.enabled || s.paused || now < lane.cooldownUntil) continue;
-        if (lane.inFlight.size >= s.concurrency) continue;
+        if (slotsHeld(lane, now) >= s.concurrency) continue;
+        if (lane.inFlight.size >= LONG_BOARD_LANE_FACTOR * s.concurrency) continue;
         const next = lane.take(now);
         if (!next) continue;
         this.start(lane, next.source, next.attempts);
@@ -470,7 +487,6 @@ export class Sweep {
     }
     if (verdict.kind === "retryable") {
       if (interrupted) {
-        this.continuations.delete(source.id);
         this.retryInterrupted(lane, source, attempts, verdict, now, "interrupted by sleep");
         return;
       }
@@ -478,48 +494,33 @@ export class Sweep {
       // attempt so a server that keeps answering this way cannot loop the board. One lapsed by sleep is
       // `interrupted` above and costs nothing.
       if (verdict.busy) {
-        this.continuations.delete(source.id);
         this.deferBusy(lane, source, attempts, verdict, now);
         this.checkBudget();
         this.pump();
         return;
       }
       if (this.global.paused) {
-        this.continuations.delete(source.id);
         this.retryInterrupted(lane, source, attempts, verdict, now, "interrupted by pause");
         return;
       }
-      // A board that hit its wall-time budget continues in another run without spending an attempt (a long
-      // first sync takes several runs); requeue it at once so it resumes as soon as its lane has a slot.
-      // The chain is capped so a board that never makes progress cannot loop forever in one sweep.
-      let capped = false;
+      // A run that yielded at its time limit after applying postings continues in another run without spending an
+      // attempt; requeue it at once so it resumes as soon as its lane has a slot. Every continuation applied
+      // postings, which no longer diff as changed, so the chain shrinks and ends.
       if (verdict.continuous && verdict.retryAfterMs === undefined) {
-        const continued = this.continuations.get(source.id) ?? 0;
-        if (continued < MAX_CONTINUATIONS) {
-          this.continuations.set(source.id, continued + 1);
-          this.held.delete(source.id);
-          lane.deferred.push({ source, attempts, notBefore: now, reason: verdict.reason });
-          this.checkBudget();
-          this.pump();
-          return;
-        }
-        capped = true;
-        this.event(
-          `${lane.name}: ${name} continuation limit reached, treating the budget stop as an ordinary attempt`,
-        );
+        this.held.delete(source.id);
+        lane.deferred.push({ source, attempts, notBefore: now, reason: verdict.reason });
+        this.checkBudget();
+        this.pump();
+        return;
       }
-      // Only a non-continuous verdict resets the chain; once capped, the counter stays for the rest of the sweep.
-      if (!capped) this.continuations.delete(source.id);
     }
     this.held.delete(source.id);
     if (verdict.kind === "ok") {
-      this.continuations.delete(source.id);
       this.mark(source.id, "complete", new Date(now).toISOString());
       lane.done++;
       lane.completions.push(now);
       if (clean) lane.onClean(now);
     } else if (verdict.kind === "permanent") {
-      this.continuations.delete(source.id);
       this.mark(source.id, "failed");
       lane.failedPermanent++;
       lane.note(`${name}: ${verdict.reason}`);
@@ -577,8 +578,9 @@ export class Sweep {
   }
 
   /**
-   * A 409 means another run holds the board, and the hold ages out after RUN_LEASE_SECONDS. It is not a
-   * failed attempt: retry on a slow backoff until the lease must have expired, then give up.
+   * A 409 means another run holds the board. It is not a failed attempt: retry on a slow backoff for
+   * `busyMaxMs`, long enough for a dead holder's lease to lapse (30 silent minutes) or the canary to finish. A holder
+   * still renewing its lease after that is collecting the board itself, so this pass leaves it.
    */
   private deferBusy(
     lane: Lane,
@@ -596,7 +598,10 @@ export class Sweep {
     if (left <= 0) {
       this.held.delete(source.id);
       lane.stuck++;
-      this.event(`${lane.name}: ${name} stuck (held by another run for over 2 h)`, "warn");
+      this.event(
+        `${lane.name}: ${name} stuck (held by another run for over ${minutes(this.tuning.busyMaxMs)})`,
+        "warn",
+      );
       return;
     }
     if (first)

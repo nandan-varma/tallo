@@ -90,4 +90,61 @@ struct LaneControlTests {
     try file.setPaused(true)
     #expect(try file.lanes().isEmpty)
   }
+
+  @Test func readsLaneTuningKeys() throws {
+    let file = temporaryFile()
+    let now = Date(timeIntervalSince1970: 100)
+    try file.set(["lanes", "workday", "enabled"], to: true, now: now)
+    try file.set(["lanes", "workday", "concurrency"], to: 8, now: now)
+    try file.set(["lanes", "workday", "ceiling"], to: 8, now: now)
+    try file.set(["lanes", "workday", "perHost"], to: 2, now: now)
+    try file.set(["lanes", "workday", "perHostCeiling"], to: 4, now: now)
+    try file.set(["lanes", "workday", "gapMs"], to: 250, now: now)
+    let control = try #require(try file.lanes()["workday"])
+    #expect(
+      control == .init(
+        enabled: true, paused: nil, concurrency: 8, ceiling: 8, perHost: 2, perHostCeiling: 4, gapMs: 250))
+    #expect(control.tuningKeys == ["concurrency", "ceiling", "perHost", "perHostCeiling", "gapMs"])
+  }
+
+  @Test func removeDropsTheValueAndStampButKeepsEnabledAndOtherLanes() throws {
+    let file = temporaryFile()
+    let now = Date(timeIntervalSince1970: 100)
+    try file.set(["lanes", "workday", "enabled"], to: true, now: now)
+    try file.set(["lanes", "workday", "concurrency"], to: 8, now: now)
+    try file.set(["lanes", "workday", "ceiling"], to: 8, now: now)
+    try file.set(["lanes", "workday", "perHost"], to: 2, now: now)
+    try file.set(["lanes", "workday", "gapMs"], to: 250, now: now)
+    try file.set(["lanes", "microsoft", "gapMs"], to: 2000, now: now)
+    try file.set(["budget", "maxRowsWritten"], to: 8_000_000, now: now)
+    for key in ["concurrency", "ceiling", "perHost", "gapMs"] {
+      try file.remove(["lanes", "workday", key])
+    }
+    try file.remove(["lanes", "microsoft", "gapMs"])
+    let content = try file.read()
+    let lanes = try #require(content["lanes"] as? [String: Any])
+    let workday = try #require(lanes["workday"] as? [String: Any])
+    #expect(workday["enabled"] as? Bool == true)
+    #expect(workday["concurrency"] == nil && workday["ceiling"] == nil)
+    #expect(workday["perHost"] == nil && workday["gapMs"] == nil)
+    #expect(lanes["microsoft"] == nil)
+    #expect(try file.maxRowsWritten() == 8_000_000)
+    let stamps = try #require(content["_stamps"] as? [String: Any])
+    #expect(stamps["lanes.workday.enabled"] as? Int == 100_000)
+    #expect(stamps["lanes.workday.concurrency"] == nil)
+    #expect(stamps["lanes.workday.ceiling"] == nil)
+    #expect(stamps["lanes.workday.perHost"] == nil)
+    #expect(stamps["lanes.workday.gapMs"] == nil)
+    #expect(stamps["lanes.microsoft.gapMs"] == nil)
+    #expect(stamps["budget.maxRowsWritten"] as? Int == 100_000)
+  }
+
+  @Test func removingAMissingPathChangesNothing() throws {
+    let file = temporaryFile()
+    try file.remove(["lanes", "workday", "gapMs"])
+    #expect(!FileManager.default.fileExists(atPath: file.url.path))
+    try file.set(["lanes", "workday", "enabled"], to: true, now: Date(timeIntervalSince1970: 5))
+    try file.remove(["lanes", "workday", "gapMs"])
+    #expect((try file.read()["lanes"] as? [String: Any])?["workday"] != nil)
+  }
 }

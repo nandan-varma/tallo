@@ -1,5 +1,5 @@
 import { gzip, prepareJob, sha256 } from "@tallo/catalog";
-import { memoryBlobs, schema } from "@tallo/db";
+import { jdKey, memoryBlobs, schema } from "@tallo/db";
 import { testDb } from "@tallo/db/testing";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
@@ -28,10 +28,37 @@ function setup() {
       },
       ...(init.json ? { body: JSON.stringify(init.json) } : {}),
     });
-  return { call, db };
+  return { call, db, blobs };
 }
 
 const now = () => Math.floor(Date.now() / 1000);
+const FINISH = {
+  listingComplete: true,
+  detailsComplete: true,
+  emptyIsAuthoritative: false,
+  requests: 1,
+  finishedAt: now(),
+  issues: [] as { code: string; message: string }[],
+  boardNotFound: false,
+  notModified: false,
+};
+/** The one call that starts a run: listed postings unknown to the catalog open it for their details. */
+const startBody = (
+  runId: string,
+  postings: { id: string; hash: string }[] | undefined,
+  over: { source?: typeof source; startedAt?: number; finish?: Partial<typeof FINISH> } = {},
+) => ({
+  run: {
+    runId,
+    source: over.source ?? source,
+    runnerId: "mac",
+    collectorVersion: "t",
+    startedAt: over.startedAt ?? now(),
+  },
+  finish: { ...FINISH, ...over.finish },
+  ...(postings ? { postings } : {}),
+});
+const listed = (...ids: string[]) => ids.map((id) => ({ id, hash: "a".repeat(64) }));
 
 describe("api", () => {
   it.each([
@@ -68,13 +95,10 @@ describe("api", () => {
     const { call } = setup();
     const runId = "run-uploaded-01";
     expect(
-      (
-        await call("/v1/runs", INGEST, {
-          method: "POST",
-          json: { runId, source, runnerId: "mac", collectorVersion: "t", startedAt: now() },
-        })
-      ).status,
-    ).toBe(201);
+      await (
+        await call("/v1/runs", INGEST, { method: "POST", json: startBody(runId, listed("u1")) })
+      ).json(),
+    ).toEqual({ changed: ["u1"] });
     const job = await prepareJob(
       {
         postingId: "u1",
@@ -128,15 +152,8 @@ describe("api", () => {
       notModified: false,
       validator: "1.1|etag",
     };
-    const started = await call("/v1/runs", INGEST, {
-      method: "POST",
-      json: { runId, source, runnerId: "mac", collectorVersion: "t", startedAt: now() },
-    });
-    expect(started.status).toBe(201);
-    const response = await call(`/v1/runs/${runId}/sync`, INGEST, {
-      method: "POST",
-      json: { postings: [], finish },
-    });
+    const body = { ...startBody(runId, []), finish };
+    const response = await call("/v1/runs", INGEST, { method: "POST", json: body });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       changed: [],
@@ -145,10 +162,7 @@ describe("api", () => {
     const [run] = await db.select().from(schema.runs).where(eq(schema.runs.id, runId));
     expect(run).toMatchObject({ status: "complete", seen: 0, closed: 0, reopened: 0 });
     // Replaying the same request returns the same result without a second run row or write.
-    const replay = await call(`/v1/runs/${runId}/sync`, INGEST, {
-      method: "POST",
-      json: { postings: [], finish },
-    });
+    const replay = await call("/v1/runs", INGEST, { method: "POST", json: body });
     expect(await replay.json()).toMatchObject({
       changed: [],
       finalized: {
@@ -189,50 +203,17 @@ describe("api", () => {
     });
     const headers = { authorization: `Bearer ${awsToken}` };
     expect((await app.request("/v1/sources", { headers })).status).toBe(200);
-    expect((await app.request("/v1/admin/collect/status", { headers })).status).toBe(401);
-    expect((await app.request("/v1/admin/dedupe", { method: "POST", headers })).status).toBe(401);
-  });
-
-  it("answers legacy raw-pack uploads with 404 and still accepts the old finalize body as partial", async () => {
-    const { call, db } = setup();
-    const runId = "run-old-client-1";
     expect(
       (
-        await call("/v1/runs", INGEST, {
+        await app.request("/v1/sources/claim", {
           method: "POST",
-          json: { runId, source, runnerId: "mac", collectorVersion: "t", startedAt: now() },
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({ platforms: ["greenhouse"], limit: 5 }),
         })
       ).status,
-    ).toBe(201);
-
-    const raw = await call(`/v1/runs/${runId}/raw`, INGEST, {
-      method: "PUT",
-      body: new Uint8Array([1, 2, 3]),
-    });
-    expect(raw.status).toBe(404);
-    expect(await raw.text()).toBe("404 Not Found");
-    let [run] = await db.select().from(schema.runs).where(eq(schema.runs.id, runId));
-    expect(run?.status).toBe("running");
-
-    const finalized = await call(`/v1/runs/${runId}/finalize`, INGEST, {
-      method: "POST",
-      json: {
-        seenIds: [],
-        listingComplete: false,
-        detailsComplete: false,
-        emptyIsAuthoritative: false,
-        requests: 1,
-        finishedAt: now(),
-        rawKey: null,
-        issues: [{ code: "http", message: "Upload failed: 404 Not Found" }],
-        boardNotFound: false,
-        notModified: false,
-      },
-    });
-    expect(finalized.status).toBe(200);
-    expect(await finalized.json()).toMatchObject({ status: "partial", closureApplied: false });
-    [run] = await db.select().from(schema.runs).where(eq(schema.runs.id, runId));
-    expect(run?.status).toBe("partial");
+    ).toBe(200);
+    expect((await app.request("/v1/admin/maintenance/status", { headers })).status).toBe(401);
+    expect((await app.request("/v1/admin/dedupe", { method: "POST", headers })).status).toBe(401);
   });
 
   it("no longer serves the free-text feed or the POST search", async () => {
@@ -245,43 +226,47 @@ describe("api", () => {
     ).toBe(404);
   });
 
-  it("diff-or-finish: finalizes in the same call when nothing changed, and needs the token", async () => {
-    const { call } = setup();
+  it("one heartbeat renews every held run, names the ones no longer running, and needs the token", async () => {
+    const { call, db } = setup();
     const runId = "run-00000009";
-    await call("/v1/runs", INGEST, {
+    await call("/v1/runs", INGEST, { method: "POST", json: startBody(runId, listed("1")) });
+    const beat = (token: string | null, runIds: string[] = [runId, "run-unknown"]) =>
+      call("/v1/runs/heartbeat", token, { method: "POST", json: { runIds } });
+    expect((await beat(null)).status).toBe(401);
+    expect((await beat(INGEST, [])).status).toBe(400);
+    expect(await (await beat(INGEST)).json()).toEqual({ lost: ["run-unknown"] });
+    const [run] = await db.select().from(schema.runs).where(eq(schema.runs.id, runId));
+    expect(run?.heartbeatAt).toBeGreaterThan(0);
+    await call(`/v1/runs/${runId}/finalize`, INGEST, {
       method: "POST",
-      json: { runId, source, runnerId: "mac", collectorVersion: "t", startedAt: now() },
+      json: { ...FINISH, seenIds: [], listingComplete: false, detailsComplete: false },
     });
-    const finish = {
-      listingComplete: true,
-      detailsComplete: true,
-      emptyIsAuthoritative: true,
-      requests: 1,
-      finishedAt: now(),
-      issues: [],
-    };
-    const route = `/v1/runs/${runId}/diff-or-finish`;
-    expect(
-      (await call(route, null, { method: "POST", json: { postings: [], finish } })).status,
-    ).toBe(401);
-    const body = await (
-      await call(route, INGEST, { method: "POST", json: { postings: [], finish } })
-    ).json();
-    expect(body).toMatchObject({ changed: [], finalized: { status: "complete" } });
+    expect(await (await beat(INGEST)).json()).toEqual({ lost: [runId, "run-unknown"] });
+  });
+
+  it("claim leases due boards on the named platforms only, and validates its body", async () => {
+    const { call } = setup();
+    await call("/v1/admin/sources", INGEST, {
+      method: "POST",
+      json: {
+        sources: [source, { id: "lever:x", platform: "lever", key: "x", company: "X", params: {} }],
+        hot: [],
+      },
+    });
+    const claim = (json: unknown) => call("/v1/sources/claim", INGEST, { method: "POST", json });
+    expect((await claim({ platforms: [], limit: 5 })).status).toBe(400);
+    expect((await claim({ platforms: ["lever"], limit: 500 })).status).toBe(400);
+    const first = (await (await claim({ platforms: ["greenhouse"], limit: 5 })).json()) as {
+      id: string;
+    }[];
+    expect(first.map((s) => s.id)).toEqual([source.id]);
+    // Leased: a second claim does not get it again.
+    expect(await (await claim({ platforms: ["greenhouse"], limit: 5 })).json()).toEqual([]);
   });
 
   it("runs a full ingest round trip and serves the job with its description", async () => {
-    const { call } = setup();
+    const { call, blobs } = setup();
     const runId = "run-00000001";
-    expect(
-      (
-        await call("/v1/runs", INGEST, {
-          method: "POST",
-          json: { runId, source, runnerId: "mac", collectorVersion: "t", startedAt: now() },
-        })
-      ).status,
-    ).toBe(201);
-
     const job = await prepareJob(
       {
         postingId: "7",
@@ -295,17 +280,17 @@ describe("api", () => {
       source,
       "a".repeat(64),
     );
-    const diffed = await (
-      await call(`/v1/runs/${runId}/diff`, INGEST, {
-        method: "POST",
-        json: { postings: [{ id: "7", hash: "a".repeat(64) }] },
-      })
+    const started = await (
+      await call("/v1/runs", INGEST, { method: "POST", json: startBody(runId, listed("7")) })
     ).json();
-    expect(diffed).toEqual({ changed: ["7"] });
+    expect(started).toEqual({ changed: ["7"] });
 
     // Applying before uploading the blob reports it as missing.
     const early = await (
-      await call(`/v1/runs/${runId}/jobs`, INGEST, { method: "POST", json: { jobs: [job.facts] } })
+      await call(`/v1/runs/${runId}/jobs`, INGEST, {
+        method: "POST",
+        json: { jobs: [job.facts], uploaded: [] },
+      })
     ).json();
     expect(early).toEqual({
       applied: 0,
@@ -323,20 +308,14 @@ describe("api", () => {
       (await call(`/v1/blobs/jd/${job.facts.jdHash}`, INGEST, { method: "PUT", body: job.jd }))
         .status,
     ).toBe(204);
-    expect(
-      await (
-        await call("/v1/blobs/check", INGEST, {
-          method: "POST",
-          json: { hashes: [job.facts.jdHash, "c".repeat(64)] },
-        })
-      ).json(),
-    ).toEqual({ missing: ["c".repeat(64)] });
+    expect(await blobs.has(jdKey(job.facts.jdHash))).toBe(true);
+    expect(await blobs.has(jdKey("c".repeat(64)))).toBe(false);
 
     expect(
       await (
         await call(`/v1/runs/${runId}/jobs`, INGEST, {
           method: "POST",
-          json: { jobs: [job.facts] },
+          json: { jobs: [job.facts], uploaded: [job.facts.jdHash] },
         })
       ).json(),
     ).toEqual({ applied: 1, invalid: [], bounded: [], missingBlobs: [] });
@@ -382,36 +361,22 @@ describe("api", () => {
   it("serves runner sources and filters run history", async () => {
     const { call } = setup();
     const started = now();
-    const board = (id: string) => ({ ...source, id, key: id.split(":")[1], company: id });
-    /** Starts and finalizes one run; `listingComplete` decides complete vs partial. */
+    const board = (id: string) => ({ ...source, id, key: id.split(":")[1]!, company: id });
+    /** Records one run of an empty board in the call that starts it; `listingComplete` decides complete vs partial. */
     const run = async (
       n: number,
       src: ReturnType<typeof board>,
       finish: { listingComplete: boolean; issues?: { code: string; message: string }[] },
     ) => {
-      const runId = `run-0000000${n}`;
-      await call("/v1/runs", INGEST, {
+      const response = await call("/v1/runs", INGEST, {
         method: "POST",
-        json: {
-          runId,
+        json: startBody(`run-0000000${n}`, [], {
           source: src,
-          runnerId: "mac",
-          collectorVersion: "t",
           startedAt: started - n,
-        },
+          finish: { ...finish, emptyIsAuthoritative: true },
+        }),
       });
-      await call(`/v1/runs/${runId}/finalize`, INGEST, {
-        method: "POST",
-        json: {
-          seenIds: [],
-          listingComplete: finish.listingComplete,
-          detailsComplete: true,
-          emptyIsAuthoritative: true,
-          requests: 1,
-          finishedAt: now(),
-          issues: finish.issues ?? [],
-        },
-      });
+      expect(response.status).toBe(200);
     };
     await run(1, board("greenhouse:acme"), { listingComplete: true });
     await run(2, board("greenhouse:beta"), { listingComplete: false });
@@ -450,15 +415,21 @@ describe("api", () => {
     expect((await call("/v1/runs", INGEST, { method: "POST", json: { runId: "x" } })).status).toBe(
       400,
     );
-    const body = { source, runnerId: "mac", collectorVersion: "t", startedAt: now() };
-    await call("/v1/runs", INGEST, { method: "POST", json: { ...body, runId: "run-00000001" } });
+    await call("/v1/runs", INGEST, {
+      method: "POST",
+      json: startBody("run-00000001", listed("1")),
+    });
     expect(
-      (await call("/v1/runs", INGEST, { method: "POST", json: { ...body, runId: "run-00000002" } }))
+      (await call("/v1/runs", INGEST, { method: "POST", json: startBody("run-00000002", []) }))
         .status,
     ).toBe(409);
     expect(
-      (await call("/v1/runs/missing/diff", INGEST, { method: "POST", json: { postings: [] } }))
-        .status,
+      (
+        await call("/v1/runs/missing/finalize", INGEST, {
+          method: "POST",
+          json: { ...FINISH, seenIds: [] },
+        })
+      ).status,
     ).toBe(404);
     expect(await sha256("x")).toHaveLength(64);
   });
@@ -467,13 +438,9 @@ describe("api", () => {
     const { call } = setup();
     const runId = "run-dedupe-01";
     expect(
-      (
-        await call("/v1/runs", INGEST, {
-          method: "POST",
-          json: { runId, source, runnerId: "mac", collectorVersion: "t", startedAt: now() },
-        })
-      ).status,
-    ).toBe(201);
+      (await call("/v1/runs", INGEST, { method: "POST", json: startBody(runId, listed("1", "2")) }))
+        .status,
+    ).toBe(200);
     const listing = (postingId: string, city: string, applyUrl: string) =>
       prepareJob(
         {
@@ -496,7 +463,7 @@ describe("api", () => {
     await call(`/v1/blobs/jd/${austin.facts.jdHash}`, INGEST, { method: "PUT", body: austin.jd });
     await call(`/v1/runs/${runId}/jobs`, INGEST, {
       method: "POST",
-      json: { jobs: [austin.facts, denver.facts] },
+      json: { jobs: [austin.facts, denver.facts], uploaded: [austin.facts.jdHash] },
     });
 
     // Ingest stores the key the runner computed; the rebuild groups the two rows.
@@ -570,7 +537,7 @@ describe("ingest body limits", () => {
   const MB = 1024 * 1024;
 
   it("stores a batch of descriptions only when every address checks out", async () => {
-    const { call } = setup();
+    const { call, blobs: store } = setup();
     const texts = ["first description", "second description"].map((t) =>
       new TextEncoder().encode(t),
     );
@@ -580,13 +547,10 @@ describe("ingest body limits", () => {
         gz: Buffer.from(await gzip(t)).toString("base64"),
       })),
     );
-    const check = async () =>
-      (
-        await call("/v1/blobs/check", INGEST, {
-          method: "POST",
-          json: { hashes: blobs.map((b) => b.hash) },
-        })
-      ).json();
+    const missing = async () => {
+      const held = await Promise.all(blobs.map((b) => store.has(jdKey(b.hash))));
+      return blobs.filter((_, i) => !held[i]).map((b) => b.hash);
+    };
     const post = (json: unknown, token: string | null = INGEST) =>
       call("/v1/blobs/jd", token, { method: "POST", json });
 
@@ -598,13 +562,13 @@ describe("ingest body limits", () => {
       stored: 1,
       rejected: [{ hash: "b".repeat(64), error: "Hash mismatch" }],
     });
-    expect(await check()).toEqual({ missing: [blobs[1]!.hash] });
+    expect(await missing()).toEqual([blobs[1]!.hash]);
     expect(await (await post({ blobs })).json()).toEqual({ stored: 2, rejected: [] });
-    expect(await check()).toEqual({ missing: [] });
+    expect(await missing()).toEqual([]);
   });
 
   it("refuses a batch that inflates past its budget, and stores none of it", async () => {
-    const { call } = setup();
+    const { call, blobs } = setup();
     // Each is small gzipped and 13 MB inflated: one alone is within a blob's cap, two together are not.
     const zeros = new Uint8Array(13 * MB);
     const one = {
@@ -613,11 +577,7 @@ describe("ingest body limits", () => {
     };
     const res = await call("/v1/blobs/jd", INGEST, { method: "POST", json: { blobs: [one, one] } });
     expect(res.status).toBe(413);
-    const missing = await call("/v1/blobs/check", INGEST, {
-      method: "POST",
-      json: { hashes: [one.hash] },
-    });
-    expect(await missing.json()).toEqual({ missing: [one.hash] });
+    expect(await blobs.has(jdKey(one.hash))).toBe(false);
     // A blob whose address does not match still spent its inflate: two such cannot pass the budget either.
     const wrong = { ...one, hash: "c".repeat(64) };
     const bombs = await call("/v1/blobs/jd", INGEST, {

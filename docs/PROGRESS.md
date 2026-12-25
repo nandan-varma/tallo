@@ -5,30 +5,21 @@ career boards, links to the employer's own application, and stores only facts th
 person is stored. Design reasons: `docs/decisions.md`; operating: `docs/runbook.md`; platforms:
 `docs/platforms.md`.
 
-## Collection paths (all proven against the released API, 2026-12-24)
+## Collection (v1 shape, 2026-12-24; architecture and diagrams in `docs/architecture.md`)
 
-- **Mac menu-bar app (primary):** `apps/mac` keeps the sweep (`tallo sweep start`) running pass after pass,
-  pausing on sleep, offline, heat and low battery. It collects every board, including `egress: local`; `tallo
-  sync` still runs by hand. Unreadable or corrupt sweep files, failed settings/control writes and launch
-  failures raise the problem banner and log (#383).
-- **GitHub Actions (`sweep.yml`):** started by hand (`workflow_dispatch`), runs `tallo sync -p <platform>
-  --shard i/n --skip-local-egress` in up to 20 parallel jobs on separate IPs. A board belongs to one shard and
-  `--stale-hours` resumes where the last run stopped. Needs `TALLO_API_URL`, `TALLO_INGEST_TOKEN` and
-  `TALLO_RUNNER_KEY`.
-- **AWS daily sample canary:** supported, not primary. EventBridge dispatches at 08:00 UTC for up to 20 due
-  cloud-eligible Ashby, Greenhouse and Lever boards (at most two slices each; DynamoDB claims, SQS, Lambda,
-  Parquet compaction to R2 and dbt marts). Stays a minimal daily canary inside the AWS free tier; expected $0/month;
-  measured 2026-12-24 via the Free Tier API (month forecast): DynamoDB RCU/WCU ~14% of 18,600 hrs, SQS ~101k of 1M
-  requests, Lambda ~1.4k of 400k GB-s, alarms 1.4 of 10. Check with `aws freetier get-free-tier-usage`, not Cost
-  Explorer (which charges per call). Switching off via `schedules_enabled = false`. Proven 19/20 complete plus one
-  expected slice handoff.
-- **Cloudflare cloud collector:** supported and tested, off (`COLLECT_ENABLED=0`, five-minute trigger not
-  deployed). Parity check `pnpm parity` verified complete, seen 5, closed 0, identical facts.
+- **Mac menu-bar app (the collector):** `apps/mac` keeps `tallo sweep` running pass after pass, pausing on sleep,
+  offline, heat and low battery. It collects every board; `tallo sync` runs by hand. Unreadable or corrupt sweep
+  files, failed settings/control writes and launch failures raise the problem banner and log (#383).
+- **AWS canary:** one Lambda a day (08:00 UTC) claims up to 20 due Ashby, Greenhouse and Lever boards and alarms by
+  email if any fails. Inside the AWS free tier; `schedules_enabled = false` switches it off (`infra/aws/README.md`).
+- **Removed (D28):** the Cloudflare cloud collector (queue, Durable Object, cron), the GitHub Actions sweeps, the
+  AWS SQS/DynamoDB/Parquet lake and dbt project, the sliced engine path and its scratch GC.
 
-Every active board is due daily (D24): `hot` is a priority label and `normal`/legacy `rare` also use the
-one-day interval. Postings from a board that has not listed completely for 14 days are hidden from search.
-Unchanged and not-modified boards finish through `POST /v1/runs/:id/sync` in the second call after start
-(#384).
+Every active board is due daily (D24). An unchanged board, a 304 or a failed listing costs one ingest call
+(`POST /v1/runs` after listing: 1 Worker request, 7 D1 rows written). Collectors renew all their runs' leases in one
+heartbeat request every 5 minutes; a silent run is reaped after 30 minutes. Pacing is the only limit on a run (6 h
+cap, a 10-requests-per-changed-posting loop guard). Postings from a board that has not listed completely for 14
+days are hidden from search.
 
 ## Catalog (2026-12-24 22:20 UTC snapshot)
 
@@ -53,19 +44,17 @@ snapshot (#385), leaving 35 platforms and 11,485 boards.
 - **Raw packs removed (#373):** no raw source payloads are written or stored. Descriptions are gzip in R2
   (`jd/<sha256>`); D1 holds facts, an excerpt and hashes. The unused `runs.raw_key`/`runs.raw_uploaded` columns and
   `runs_pack_idx` were dropped in migration 0030 (#386), and the one-off `raw-packs` cleanup tool/route was removed.
-- **Sweep lanes, budget and continuation (#380):** one lane per platform group (every registered platform
-  belongs to exactly one lane, including `employer-sites`), adaptive AIMD per lane and per pod, Workday paced
-  per host with a lane-wide cap, learned gaps capped. Eightfold tenants list through `/api/pcsx/search` pages
-  (complete only when the pages end and distinct ids equal the reported count); Netflix paging is incomplete
-  when ids/count are unstable. A board has a 90-minute wall-clock budget including listing; a budget partial
-  that saved at least one posting with a complete listing finalizes `progressed` and continues at once (max
-  12 per sweep), otherwise it backs off. The server accepts `progressed` only within 7 days of the last
-  complete run (`SCHEDULE.continueWindow`). `health.partial` is on `/status` and `/status.json`; every
-  partial path sends `listingComplete: false, seenIds: []`. Ingest keeps unchanged boards to two Worker
-  requests and 10 D1 rows written including indexes (D24).
+- **Sweep lanes and continuation (#380, D28):** one lane per platform group (every registered platform belongs
+  to exactly one lane, including `employer-sites`), adaptive AIMD per lane and per pod, Workday paced per host with
+  a lane-wide cap, learned gaps capped. A run that yields at its 6-hour limit after applying postings from a complete
+  listing finalizes `progressed` and continues at once; the server accepts `progressed` only within 7 days of the
+  last complete run (`SCHEDULE.continueWindow`). A board past 20 minutes stops holding its lane's slot. Eightfold
+  tenants list from the sitemap plus the newest search page (#392). Netflix paging is incomplete when ids/count are
+  unstable. `health.partial` is on `/status` and `/status.json`; every partial path sends
+  `listingComplete: false, seenIds: []`.
 - **Cost posture:** every metric stays inside included allowances. Workers Paid $5 + domain; D1 and R2 stay
-  within included allowances; $1 hard caps remain on the Workers and Durable Objects families (hitting one
-  blocks usage until the next billing period); the AWS sample stays inside the AWS free tier, expected $0/month
+  within included allowances; spend caps stay on (hitting one blocks usage until the next billing
+  period); nothing idles at a cost (no Durable Objects, queues or polling, D28); the AWS sample stays inside the AWS free tier, expected $0/month
   (measured 2026-12-24; check `aws freetier get-free-tier-usage`, not Cost Explorer). No AI
   runs in the product. Cuts kept: no raw packs, closed-job backlog capped via `jobs_closed_idx`, status
   snapshot every 4 h and weekly catalog recount, edge HTML cache, dropped unused `jobs_sort_at_idx`, logs
@@ -80,6 +69,10 @@ Work and decisions live in GitHub issues; this is only the map. Open issues afte
 - **#378** promote recurring `extras` to typed contract fields (needs version bumps on ~15 platforms, a full re-map
   of about 10M D1 row writes).
 - **#365** iCIMS: re-check after 2026-12-29 when the provider outage is expected to end.
+- **Hourly regroup lags:** the incremental pass hits its 4-page cap every hour (about 11k keys, 9.5 s, ~1,150
+  `dup_of` changes) and had not finished a pass in 187 hours (measured 2026-12-24, `regroup_state`). Finalize
+  regroups its own keys, so search stays right for boards that ran; find why the safety net still changes ~10% of
+  the keys it reads before raising its page cap.
 - **#389** Siemens: partitioned Avature collector (country/state partitions needed; deferred after v1).
 - **#269** apps/web to TypeScript 7 when Astro's checker supports it.
 - **#367** Mac app tests in CI when macOS 27 runners are available.
@@ -95,11 +88,10 @@ Work and decisions live in GitHub issues; this is only the map. Open issues afte
 - **iCIMS provider outage since 2026-12-17 (#365):** iCIMS took its products offline (security incident; DNS
   wildcard withdrawn), so all 36 iCIMS boards fail. Boards are kept, not retired; restoration is expected no
   earlier than 2026-12-29. Re-probe after that and retire or move any board that does not return.
-- **Qualcomm throttling (accepted limit):** the Eightfold PCSX search host never lets a full
-  ~2,234-posting listing complete. Probed 2026-12-24: 429 on page 1 at 5 s spacing, and after a 60 s pause
-  8 pages (80 rows) then 429 at `start=80` at 10 s spacing, with no `Retry-After` or rate-limit headers (body
-  "Please try again later"). Fixed floor is 2.5 s; listings stay incomplete and never close postings.
-  Postings hide after 14 days without a complete listing.
+- **Eightfold completeness depends on one search request (#392):** a board is complete only when its sitemap
+  plus newest search page match the reported count exactly. Qualcomm's search host refuses bursts (429, no
+  `Retry-After`), and a sitemap that lags by more than a page of new postings leaves a run incomplete; incomplete
+  runs never close postings, and a board hides after 14 days without a complete listing.
 - **Best Buy retired (#385):** `jobs.bestbuy.com` and `careers.bestbuy.com` redirect (302) to BrassRing, an
   unsupported ATS, and the ServiceNow sitemap answers 403. The `bestbuy` platform and its board are removed;
   Best Buy Canada may be added as a Workday board if a valid tenant is found.
@@ -111,12 +103,9 @@ Work and decisions live in GitHub issues; this is only the map. Open issues afte
   `api.rippling.com/platform/api/ats/v1` board JSON (robots.txt 404). The API states no work mode, so
   `workMode` is null and place labels stay location text. 231 boards are configured after screening; empty
   and unknown-404 boards were dropped.
-- **Walmart / Microsoft / Starbucks first syncs:** large boards take multiple 90-minute budget partials
-  (Walmart about 15,300 requests for its first sync, ~7% sitemap ids expired and reported `gone`; Microsoft and
-  Starbucks fetch one detail per posting). Microsoft's search allows about 3 requests
-  per 2 minutes (measured 2026-12-24): its 122-page listing needs ~102 min at that pace, over the 90 min board
-  budget, so it stays incomplete (accepted limit, #392; Qualcomm likewise). Partial runs resume and never
-  close postings.
+- **Large first syncs:** Walmart (about 15,300 requests; ~7% of sitemap ids expired and reported `gone`) and
+  Starbucks (~21,200 details at 1 request/s) take more than one 6-hour run; each run yields `progressed` and the
+  next continues at once. Partial runs never close postings.
 - **Other accepted non-collectors:** Uber's careers API path is disallowed by robots.txt (`*/api/`), HirePro
   needs a captcha, Tesla needs a managed browser for Akamai Bot Manager, TSMC answers 403 to a plain client
   (Cloudflare TLS-fingerprint gate), VMware has no board after Broadcom, and HiringCafe is an aggregator, not

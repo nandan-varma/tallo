@@ -15,7 +15,6 @@ import {
   housekeeping,
   MAX_REGROUP_PAGES,
   PURGE_JOBS_PER_RUN,
-  SCRATCH_PAGES_PER_RUN,
 } from "../src/housekeeping.ts";
 
 /** Fakes that succeed quietly; a test overrides the step it cares about. */
@@ -34,13 +33,6 @@ function fakes(over: Partial<Housekeeping> = {}): Housekeeping {
       bytes: 0,
     })),
     pruneRuns: vi.fn(async () => ({ packs: 0, runs: 0 })),
-    scratchGc: vi.fn(async () => ({
-      seen: 0,
-      eligible: 0,
-      deleted: 0,
-      bytes: 0,
-      nextCursor: null,
-    })),
     regroupPage: vi.fn(async () => ({ next: null })),
     ...over,
   };
@@ -86,17 +78,13 @@ describe("hourly housekeeping", () => {
         order.push("prune");
         return { packs: 0, runs: 0 };
       },
-      scratchGc: async () => {
-        order.push("scratch");
-        return { seen: 0, eligible: 0, deleted: 0, bytes: 0, nextCursor: null };
-      },
       regroupPage: async () => {
         order.push("regroup");
         return { next: null };
       },
     });
     expect(await run(ops)).toEqual([]);
-    expect(order).toEqual(["reap", "repair", "purge", "blob", "prune", "scratch", "regroup"]);
+    expect(order).toEqual(["reap", "repair", "purge", "blob", "prune", "regroup"]);
   });
 
   it("a step that throws is reported, and every other step still runs", async () => {
@@ -111,7 +99,6 @@ describe("hourly housekeeping", () => {
     expect(ops.purgeClosed).toHaveBeenCalledOnce();
     expect(ops.blobGc).toHaveBeenCalledOnce();
     expect(ops.pruneRuns).toHaveBeenCalledOnce();
-    expect(ops.scratchGc).toHaveBeenCalledOnce();
     expect(ops.regroupPage).toHaveBeenCalledOnce();
   });
 
@@ -147,7 +134,7 @@ describe("hourly housekeeping", () => {
     expect(await run(short)).toEqual([]);
   });
 
-  it("bounds blob GC and scratch pages per invocation", async () => {
+  it("bounds blob GC per invocation", async () => {
     const ops = fakes({
       blobGc: vi.fn(async () => ({
         selected: BLOB_GC_PER_RUN,
@@ -158,20 +145,9 @@ describe("hourly housekeeping", () => {
         missing: 0,
         bytes: 1,
       })),
-      scratchGc: vi.fn(async () => ({
-        seen: 1,
-        eligible: 1,
-        deleted: 1,
-        bytes: 1,
-        nextCursor: "more",
-      })),
     });
-    expect(await run(ops)).toEqual([
-      { step: "blobGc", outcome: "budget" },
-      { step: "scratchGc", outcome: "budget" },
-    ]);
+    expect(await run(ops)).toEqual([{ step: "blobGc", outcome: "budget" }]);
     expect(ops.blobGc).toHaveBeenCalledWith(BLOB_GC_PER_RUN);
-    expect(ops.scratchGc).toHaveBeenCalledWith(SCRATCH_PAGES_PER_RUN);
   });
 
   it("records a step failure in the single pass summary and saves one row", async () => {
@@ -190,7 +166,7 @@ describe("hourly housekeeping", () => {
       (step) => step.step === "repairSchedule",
     );
     expect(failed).toMatchObject({ ok: false, error: "D1 exploded", counts: {} });
-    expect(rows[0]?.steps).toHaveLength(7);
+    expect(rows[0]?.steps).toHaveLength(6);
   });
 
   it("regroup starts by resuming (undefined cursor), then follows each returned cursor", async () => {
@@ -315,13 +291,6 @@ describe("hourly housekeeping against a database", () => {
         bytes: 0,
       }),
       pruneRuns: async () => ({ packs: 0, runs: 0 }),
-      scratchGc: async () => ({
-        seen: 0,
-        eligible: 0,
-        deleted: 0,
-        bytes: 0,
-        nextCursor: null,
-      }),
       regroupPage: (after) => rebuildDuplicates(db, NOW, { limit: 3, after }),
     };
 

@@ -2,8 +2,8 @@ import { STALE_HIDE_DAYS } from "@tallo/contracts";
 import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { crossedKeys, laterCrossedSources } from "../src/dedupe.ts";
-import { finalize, listVariants, rebuildDuplicates, schema, startRun } from "../src/index.ts";
-import { getJob, inspectJobs, queryPlan, testDb } from "../src/testing.ts";
+import { finalize, listVariants, rebuildDuplicates, schema } from "../src/index.ts";
+import { getJob, inspectJobs, queryPlan, startRun, testDb } from "../src/testing.ts";
 
 const DAY = 86400;
 const NOW = 2_000_000_000;

@@ -41,7 +41,7 @@ public enum RefreshPolicy {
     public var staleHours: Int
     public var heavyStaleHours: Int
 
-    public init(lanes: [String]? = nil, boards: Int, maxWaitHours: Int, staleHours: Int = 24, heavyStaleHours: Int = 48) {
+    public init(lanes: [String]? = nil, boards: Int, maxWaitHours: Int, staleHours: Int = 24, heavyStaleHours: Int = 24) {
       self.lanes = lanes
       self.boards = boards
       self.maxWaitHours = maxWaitHours

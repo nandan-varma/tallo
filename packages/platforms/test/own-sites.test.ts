@@ -1,5 +1,5 @@
 import { prepareJob } from "@tallo/catalog";
-import type { Http, Issue, Json, RawPosting } from "@tallo/contracts";
+import type { Http, Json, RawPosting } from "@tallo/contracts";
 import { arr, jobFactsSchema, obj } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
 import { goldman, ibm, microsoft, platformFor, SchemaError, starbucks } from "../src/index.ts";
@@ -284,122 +284,6 @@ describe("goldman", () => {
 describe("microsoft", () => {
   const src = source("microsoft", "microsoft.com");
   const rowsOf = (): Json[] => arr(obj(obj(fixture("microsoft-list")).data).positions);
-  const siteCtx = (handler: (start: number) => Json) => {
-    const urls: string[] = [];
-    const http: Http = {
-      getText: async () => {
-        throw new Error("unexpected getText");
-      },
-      getJson: async (url) => {
-        urls.push(url);
-        const start = Number(new URL(url).searchParams.get("start") ?? 0);
-        return { status: 200, url, data: handler(start) };
-      },
-      postJson: async () => {
-        throw new Error("unexpected postJson");
-      },
-    };
-    const issues: Issue[] = [];
-    return {
-      ctx: { http, maxPostings: 1_000_000, record: (i: Issue) => void issues.push(i) },
-      urls,
-      issues,
-    };
-  };
-  const answer = (count: number, rows: Json[]): Json => ({
-    status: 200,
-    data: { count, positions: rows },
-  });
-  const searchRow = (n: number): Json => ({
-    id: 1000 + n,
-    displayJobId: `D${n}`,
-    name: `Job ${n}`,
-    postedTs: 1795000000 + n,
-    creationTs: 1794000000 + n,
-    stars: n,
-    solrScore: n * 0.5,
-    isHot: n % 2,
-  });
-
-  it("pages the search API 10 rows at a time to the reported count", async () => {
-    const rows = Array.from({ length: 12 }, (_, i) => searchRow(i + 1));
-    const { ctx, urls, issues } = siteCtx((start) => answer(12, rows.slice(start, start + 10)));
-    const { items, result } = await drain(microsoft.list(src, ctx));
-    expect(urls).toEqual([
-      "https://apply.careers.microsoft.com/api/pcsx/search?domain=microsoft.com&query=&location=&start=0&sort_by=timestamp",
-      "https://apply.careers.microsoft.com/api/pcsx/search?domain=microsoft.com&query=&location=&start=10&sort_by=timestamp",
-    ]);
-    expect(items.map((i) => i.id)).toEqual(rows.map((r) => String(obj(r).id)));
-    expect(items[0]?.listing).toEqual(rows[0]);
-    expect(result).toEqual({ complete: true, emptyIsAuthoritative: false });
-    expect(issues).toEqual([]);
-  });
-
-  it("is incomplete when an id repeats so distinct postings do not equal the count", async () => {
-    const rows = Array.from({ length: 11 }, (_, i) => searchRow(i + 1));
-    rows[10] = searchRow(1);
-    const { ctx, issues } = siteCtx((start) => answer(11, rows.slice(start, start + 10)));
-    const { items, result } = await drain(microsoft.list(src, ctx));
-    expect(items).toHaveLength(10);
-    expect(result.complete).toBe(false);
-    expect(issues.some((i) => /repeated position/.test(i.message))).toBe(true);
-    expect(issues.some((i) => /listed 10 distinct postings of 11/.test(i.message))).toBe(true);
-  });
-
-  it("is incomplete when the count changes between pages, keeping the rows already read", async () => {
-    const rows = Array.from({ length: 12 }, (_, i) => searchRow(i + 1));
-    const { ctx, issues } = siteCtx((start) =>
-      start === 0 ? answer(12, rows.slice(0, 10)) : answer(13, rows.slice(10, 12)),
-    );
-    const { items, result } = await drain(microsoft.list(src, ctx));
-    expect(items).toHaveLength(10);
-    expect(result.complete).toBe(false);
-    expect(issues[0]?.message).toMatch(/count changed from 12 to 13/);
-  });
-
-  it("is incomplete when a page is short, has no valid count, or fails", async () => {
-    const rows = Array.from({ length: 12 }, (_, i) => searchRow(i + 1));
-    const short = siteCtx((start) => answer(20, rows.slice(start, start + (start === 0 ? 10 : 1))));
-    expect((await drain(microsoft.list(src, short.ctx))).result.complete).toBe(false);
-    expect(short.issues[0]?.message).toMatch(/returned 1 rows, expected 10/);
-
-    const badCount = siteCtx(() => ({ status: 200, data: { positions: [] } }));
-    expect((await drain(microsoft.list(src, badCount.ctx))).result.complete).toBe(false);
-    expect(badCount.issues[0]?.message).toMatch(/no valid count/);
-
-    const failed = siteCtx(() => {
-      throw Object.assign(new Error("Request failed with status code 429"), { status: 429 });
-    });
-    const r = await drain(microsoft.list(src, failed.ctx));
-    expect(r.result.complete).toBe(false);
-    expect(failed.issues[0]).toMatchObject({ code: "pagination", status: 429, retryable: true });
-  });
-
-  it("accepts an empty count as incomplete-proof (emptyIsAuthoritative false)", async () => {
-    const { ctx } = siteCtx(() => answer(0, []));
-    const { items, result } = await drain(microsoft.list(src, ctx));
-    expect(items).toEqual([]);
-    expect(result).toEqual({ complete: true, emptyIsAuthoritative: false });
-  });
-
-  it("fingerprints search rows on allowed stable fields, dropping counters and unknown fields", () => {
-    const a = microsoft.fingerprint?.(searchRow(1));
-    const b = microsoft.fingerprint?.({
-      ...obj(searchRow(1)),
-      stars: 99,
-      solrScore: 9,
-      isHot: 1,
-      newCounter: 7,
-    });
-    const c = microsoft.fingerprint?.({ ...obj(searchRow(1)), postedTs: 1795000999 });
-    expect(a).toEqual(b);
-    expect(a).not.toEqual(c);
-    expect(obj(a)).not.toHaveProperty("stars");
-    expect(obj(a)).not.toHaveProperty("solrScore");
-    expect(obj(a)).not.toHaveProperty("isHot");
-    expect(obj(a)).not.toHaveProperty("newCounter");
-  });
-
   it("treats a 404 from position_details as a gone posting", async () => {
     const http: Http = {
       getText: async () => {
@@ -469,31 +353,6 @@ describe("microsoft", () => {
 describe("starbucks", () => {
   const src = source("starbucks", "starbucks.com");
   const rowsOf = (): Json[] => arr(obj(obj(fixture("starbucks-list")).data).positions);
-
-  it("lists from the Starbucks search API and reads the count from its own host", async () => {
-    const urls: string[] = [];
-    const row = rowsOf()[0]!;
-    const http: Http = {
-      getText: async () => {
-        throw new Error("unexpected getText");
-      },
-      getJson: async (url) => {
-        urls.push(url);
-        return { status: 200, url, data: { status: 200, data: { count: 1, positions: [row] } } };
-      },
-      postJson: async () => {
-        throw new Error("unexpected postJson");
-      },
-    };
-    const { items, result } = await drain(
-      starbucks.list(src, { http, maxPostings: 1_000, record: () => {} }),
-    );
-    expect(urls).toEqual([
-      "https://apply.starbucks.com/api/pcsx/search?domain=starbucks.com&query=&location=&start=0&sort_by=timestamp",
-    ]);
-    expect(items.map((i) => i.id)).toEqual(["481081982284"]);
-    expect(result).toEqual({ complete: true, emptyIsAuthoritative: false });
-  });
 
   it("fetches one position's detail from the Starbucks host", async () => {
     const { ctx, urls } = fakeCtx(() => fixture("starbucks-detail"));

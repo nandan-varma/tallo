@@ -3,21 +3,12 @@ import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createPlatformLimiter } from "@tallo/collect";
-import { needsLocalEgress } from "@tallo/contracts";
 import { Command, InvalidArgumentError } from "commander";
 import PQueue from "p-queue";
 import pino from "pino";
 import { createApi, type MaintenancePage } from "./api.ts";
 import { discover, writeAccepted } from "./discover.ts";
-import {
-  CLOUD_STALE_HOURS,
-  deadSources,
-  dueSources,
-  formatDead,
-  LOCAL_EGRESS_STALE_HOURS,
-  localEgressSources,
-  parseShard,
-} from "./due.ts";
+import { deadSources, dueSources, formatDead, STALE_HOURS } from "./due.ts";
 import { createPooledFetch } from "./net.ts";
 import { createCpuPool, defaultThreads } from "./pool.ts";
 import { loadHot, loadSources, retirableSourceIds } from "./sources.ts";
@@ -97,12 +88,8 @@ program
   )
   .option(
     "--stale-hours <h>",
-    `skip sources completed more recently than this (default ${CLOUD_STALE_HOURS}, or ${LOCAL_EGRESS_STALE_HOURS} with --local-egress)`,
+    `skip sources completed more recently than this (default ${STALE_HOURS})`,
     numberFlag("--stale-hours", 0),
-  )
-  .option(
-    "--local-egress",
-    'only boards with params.egress "local" (they need the Mac\'s network; the cloud never claims them)',
   )
   .option(
     "--per-host <n>",
@@ -114,17 +101,9 @@ program
     "min gap between request starts per host (env TALLO_HOST_INTERVAL_MS, default platform policy)",
     numberFlag("--host-interval-ms", 0),
   )
-  .option(
-    "--shard <i/n>",
-    "only slice i of n (0-based, by a hash of the source id): run the same sync on n machines, each taking its own boards",
-  )
-  .option(
-    "--skip-local-egress",
-    'skip boards with params.egress "local" (for a runner that is not on the Mac\'s network)',
-  )
   .option("--include-dead", "also sync boards marked dead after repeated 404s")
   .action(async (opts) => {
-    // Validate all knobs before any network call (api.sources, startRun).
+    // Validate all knobs before any network call (api.sources, the first run start).
     const concurrency = opts.concurrency as number;
     const perHost =
       opts.perHost ?? (process.env.TALLO_PER_HOST ? envNumber("TALLO_PER_HOST", 1, 1) : undefined);
@@ -137,18 +116,8 @@ program
     const api = createApi(need("TALLO_API_URL"), need("TALLO_INGEST_TOKEN"), net.fetch);
     const state = new Map((await api.sources()).map((s) => [s.id, s]));
     const configured = loadSources(SOURCES_DIR);
-    const staleHours =
-      (opts.staleHours as number | undefined) ??
-      (opts.localEgress ? LOCAL_EGRESS_STALE_HOURS : CLOUD_STALE_HOURS);
-    const shard = opts.shard ? parseShard(opts.shard as string) : undefined;
-    if (typeof shard === "string") throw new Error(shard);
-    const base = opts.localEgress
-      ? localEgressSources(configured)
-      : opts.skipLocalEgress
-        ? configured.filter((s) => !needsLocalEgress(s))
-        : configured;
-    const due = dueSources(base, state, {
-      ...(shard ? { shard } : {}),
+    const staleHours = (opts.staleHours as number | undefined) ?? STALE_HOURS;
+    const due = dueSources(configured, state, {
       ...(opts.platform ? { platform: opts.platform as string } : {}),
       ...(opts.excludePlatform ? { excludePlatforms: opts.excludePlatform as string[] } : {}),
       ...(opts.source ? { source: opts.source as string } : {}),
@@ -156,10 +125,7 @@ program
       cutoff: Date.now() / 1000 - staleHours * 3600,
       ...(opts.limit ? { limit: opts.limit as number } : {}),
     });
-    log.info(
-      { due: due.length, localEgress: Boolean(opts.localEgress), concurrency, threads },
-      "starting sync",
-    );
+    log.info({ due: due.length, concurrency, threads }, "starting sync");
     const limiter = createPlatformLimiter({
       concurrency: perHost,
       gapMs: hostIntervalMs,
@@ -173,6 +139,7 @@ program
           try {
             const result = await syncSource(source, {
               api,
+              validator: state.get(source.id)?.listingValidator ?? null,
               log,
               limiter,
               fetch: net.fetch,
@@ -328,19 +295,6 @@ maintenancePageOptions(
 
 maintenancePageOptions(
   maintenance
-    .command("scratch")
-    .description("List work/ scratch and delete objects older than 24 h whose run is not running"),
-).action(async (opts) => {
-  const api = maintenanceApi();
-  const dryRun = Boolean(opts.dryRun);
-  const limit = (opts.limit as number | undefined) ?? 1000;
-  await maintenancePages("scratch", opts.pages as number, (cursor) =>
-    api.maintenanceScratch({ dryRun, limit, cursor }),
-  );
-});
-
-maintenancePageOptions(
-  maintenance
     .command("orphans")
     .description("Sweep unreferenced jd/ descriptions (queued to blob GC)"),
 ).action(async (opts) => {
@@ -394,7 +348,7 @@ program
 program
   .command("abandon <source...>")
   .description(
-    "Release boards whose collector process was stopped: their running runs become partial at once (closing nothing) instead of holding the board for 2 hours. Only for runs you know are dead.",
+    "Release boards whose collector process was stopped: their running runs become partial at once (closing nothing) instead of holding the board until the lease lapses (30 minutes), and the board is due again at once without counting a failure. Only for runs you know are dead.",
   )
   .action(async (ids: string[]) => {
     const api = createApi(need("TALLO_API_URL"), need("TALLO_INGEST_TOKEN"));

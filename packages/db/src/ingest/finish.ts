@@ -1,4 +1,4 @@
-import type { Finalize, FinalizeInput, FinalizeResult } from "@tallo/contracts";
+import type { CreateRun, Finalize, FinalizeInput, FinalizeResult, Tier } from "@tallo/contracts";
 import {
   CLOSE_AFTER_ABSENT_RUNS,
   DEAD_AFTER_NOT_FOUND_RUNS,
@@ -13,13 +13,13 @@ import { batch, CHUNK, changedRows, chunks, jsonIds, nowSeconds } from "../db.ts
 import { DEDUPE_WINDOW, regroup, regroupSource } from "../dedupe.ts";
 import { IngestError } from "../ingest-error.ts";
 import { jobs, runs, sources } from "../schema.ts";
-import { runOutcome } from "./internal.ts";
+import { live, runOutcome } from "./internal.ts";
 
-interface SourceBefore {
+export interface SourceBefore {
   lastListedAt: number | null;
   lastCompleteRunAt: number | null;
   status: string;
-  tier: "hot" | "normal" | "rare";
+  tier: Tier;
   consecutiveFailures: number;
   failureCount: number;
   listingValidator: string | null;
@@ -34,14 +34,20 @@ interface FinishArgs {
   claimed: Omit<FinalizeInput, "seenIds">;
   seenIds: string[];
   now: number;
+  /**
+   * The run does not exist yet (an unchanged board finishes in the call that starts it): its row is recorded
+   * already finished, after `config` (the source config write, when needed), in the same batch.
+   */
+  record?: { run: CreateRun; config: BatchItem<"sqlite">[] };
 }
 
 /**
- * Shared closure, health, scheduling and regroup logic for an existing running run. Rule 2: only a
- * complete, proven non-empty (or authoritative empty) listing closes or ages jobs; a 304 never does.
+ * Closure, health, scheduling and regroup for a run: an open running run, or one recorded finished in the call that
+ * starts it (`record`). Rule 2: only a complete, proven non-empty (or authoritative empty) listing closes or ages
+ * jobs; a 304 never does.
  */
 export async function finishCore(db: Db, args: FinishArgs): Promise<FinalizeResult> {
-  const { runId, sourceId, added, changed, before, claimed, seenIds, now } = args;
+  const { runId, sourceId, added, changed, before, claimed, seenIds, now, record } = args;
   let fin: Finalize = { boardNotFound: false, notModified: false, ...claimed, seenIds };
   // A 304 vouches for the stored listing only. Without a matching stored validator it proves nothing:
   // the run becomes a failed one (never complete, never closing).
@@ -83,7 +89,8 @@ export async function finishCore(db: Db, args: FinishArgs): Promise<FinalizeResu
         .select({ startedAt: sql<number | null>`min(${runs.startedAt})` })
         .from(runs)
         .where(eq(runs.sourceId, sourceId));
-      since = first?.startedAt ?? null;
+      // A run recorded in the call that starts it has no row yet: it is the first run when there is no other.
+      since = first?.startedAt ?? record?.run.startedAt ?? null;
     }
     progressed = since !== null && now - since < SCHEDULE.continueWindow;
   }
@@ -98,9 +105,13 @@ export async function finishCore(db: Db, args: FinishArgs): Promise<FinalizeResu
   let closed = 0;
   let reopened = 0;
   const statements: BatchItem<"sqlite">[] = [];
-  // Every write is guarded by "this run is still running" and closure transitions by the row state read
-  // above, so a reaped or concurrent finalize cannot double-count or overwrite the run.
-  const stillRunning = sql`EXISTS (SELECT 1 FROM ${runs} WHERE ${runs.id} = ${runId} AND ${runs.status} = 'running')`;
+  // Every write carries one guard, and closure transitions also the row state read above. An open run: it is
+  // still running, so a reaped or concurrent finalize cannot double-count or overwrite it. A run recorded in the
+  // call that starts it: its id is new and no live run holds the board, so a replay or a racing start writes
+  // nothing. The run row is the batch's last statement, so the guard reads the same state for every write.
+  const stillRunning = record
+    ? sql`NOT EXISTS (SELECT 1 FROM ${runs} WHERE ${runs.id} = ${runId}) AND NOT EXISTS (SELECT 1 FROM ${runs} WHERE ${runs.sourceId} = ${sourceId} AND ${runs.status} = 'running' AND ${live(now)})`
+    : sql`EXISTS (SELECT 1 FROM ${runs} WHERE ${runs.id} = ${runId} AND ${runs.status} = 'running')`;
   let regroupKeys: string[] | undefined;
 
   if (closureApplied) {
@@ -246,6 +257,7 @@ export async function finishCore(db: Db, args: FinishArgs): Promise<FinalizeResu
           : sql`${sources.failureCount} + 1`,
       ...validatorField,
       ...(listed ? { lastListedAt: now } : {}),
+      ...(record ? { lastRunAt: now } : {}),
       nextDueAt: due,
     })
     .where(and(eq(sources.id, sourceId), sql`${sources.status} != 'retiring'`, stillRunning));
@@ -253,24 +265,43 @@ export async function finishCore(db: Db, args: FinishArgs): Promise<FinalizeResu
   const seenValue = fin.notModified ? null : fin.seenIds.length;
   const closedValue = closureApplied ? closed : null;
   const reopenedValue = closureApplied ? reopened : null;
-  const runStatement = db
-    .update(runs)
-    .set({
-      status,
-      finishedAt: fin.finishedAt,
-      requests: fin.requests,
-      seen: seenValue,
-      closed: closedValue,
-      reopened: reopenedValue,
-      issues: fin.issues,
-    })
-    .where(and(eq(runs.id, runId), stillRunning));
-  const results = (await batch(db, [...statements, sourceStatement, runStatement])) as unknown[];
-  // A reaper (or another finalize) can move the run off running between the read above and this batch. The
-  // guarded job/source/run statements then update nothing; report the no-op and leave the stored run alone.
+  // Drizzle names every runs column in schema order, so the recorded row's values follow that order.
+  const runStatement = record
+    ? db
+        .insert(runs)
+        .select(
+          sql`SELECT ${runId}, ${sourceId}, ${record.run.runnerId}, ${record.run.collectorVersion}, ${record.run.startedAt}, NULL, ${fin.finishedAt}, ${status}, ${fin.requests}, ${seenValue}, 0, 0, ${closedValue}, ${reopenedValue}, ${JSON.stringify(fin.issues)} WHERE ${stillRunning}`,
+        )
+        .returning({ id: runs.id })
+    : db
+        .update(runs)
+        .set({
+          status,
+          finishedAt: fin.finishedAt,
+          requests: fin.requests,
+          seen: seenValue,
+          closed: closedValue,
+          reopened: reopenedValue,
+          issues: fin.issues,
+        })
+        .where(and(eq(runs.id, runId), stillRunning));
+  const results = (await batch(db, [
+    ...(record?.config ?? []),
+    ...statements,
+    sourceStatement,
+    runStatement,
+  ])) as unknown[];
+  // The guard turned false between the read above and this batch: an open run was reaped or finalized, or another
+  // start took the board, or this start was replayed. Every guarded statement wrote nothing; say why.
   if (changedRows(results.at(-1), "run finalize") === 0) {
-    const after = await readRunForFinish(db, runId);
-    return finishedResult(after.status, after);
+    const [existing] = await db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(eq(runs.id, runId))
+      .limit(1);
+    if (record && !existing)
+      throw new IngestError(409, `Source ${sourceId} is already running (another run started)`);
+    return finishedResult(await readRunForFinish(db, runId));
   }
   // A listing that brings a stale source back changes every group its rows belong to, not only the
   // rows written in this run, so all of the source's keys are regrouped. Otherwise only a run that
@@ -346,12 +377,12 @@ export async function readRunForFinish(db: Db, runId: string): Promise<RunFinish
   };
 }
 
+/** What a finalize that found the run already finished answers: the stored outcome, marked not applied. */
 export function finishedResult(
-  status: "running" | "complete" | "partial",
-  state: Pick<RunFinishState, "closed" | "reopened">,
+  state: Pick<RunFinishState, "status" | "closed" | "reopened">,
 ): FinalizeResult {
   return {
-    status: status === "complete" ? "complete" : "partial",
+    status: state.status === "complete" ? "complete" : "partial",
     closureApplied: state.closed !== null,
     closed: state.closed ?? 0,
     reopened: state.reopened ?? 0,
@@ -370,7 +401,7 @@ export async function finalize(
   now = nowSeconds(),
 ): Promise<FinalizeResult> {
   const state = await readRunForFinish(db, runId);
-  if (state.status !== "running") return finishedResult(state.status, state);
+  if (state.status !== "running") return finishedResult(state);
   const { seenIds, ...claimedRest } = claimed;
   return finishCore(db, {
     runId,

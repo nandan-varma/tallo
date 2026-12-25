@@ -153,6 +153,23 @@ describe("conditional requests", () => {
 });
 
 describe("createHttp", () => {
+  it("sends an accept-language header and lets a request override it", async () => {
+    const seen: (string | null)[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      seen.push(
+        new Headers(init?.headers).get("accept-language") ??
+          (input instanceof Request ? input.headers.get("accept-language") : null),
+      );
+      return json({ ok: true });
+    };
+    const http = make(fetchImpl);
+    await http.getJson("https://api.example.com/x");
+    await http.getJson("https://api.example.com/x", {
+      headers: { "accept-language": "fr-FR,fr;q=0.9" },
+    });
+    expect(seen).toEqual(["en-US,en;q=0.9", "fr-FR,fr;q=0.9"]);
+  });
+
   it("parses JSON and retries 5xx then succeeds", async () => {
     const f = vi
       .fn<typeof fetch>()

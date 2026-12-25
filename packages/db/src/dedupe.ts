@@ -102,7 +102,7 @@ function resumeRegroup(after: string, now: number): IncrementalCursor {
   const invalid = () =>
     new IngestError(
       409,
-      "Invalid or legacy incremental regroup cursor; restart without after. Full rebuilds still accept key cursors.",
+      "Invalid incremental regroup cursor; restart without after. Only full rebuilds take key cursors.",
     );
   if (!after.startsWith(INCREMENTAL_CURSOR) || after.length > 8192) throw invalid();
   try {
