@@ -166,10 +166,11 @@ then (the guard reports it incomplete, never closes).
 
 Many Oracle tenants count a few requisitions the finder never lists: one page comes back short, at the
 same offset on every try. When the newest-first pass holds fewer rows than `TotalJobsCount`, the
-collector reads the board once more oldest first at 199 rows a page, so no page edge falls where it
-did. A row lost at a page edge shows up in that pass; a counted but unlisted row is missing again. The
-listing is complete only when both passes list exactly the same set under one unchanged count, at most
-1% below it; anything else reports incomplete. Measured 2026-12-25 on ejis, ebxr, edel, hcml, elfw and
+collector reads the board once more oldest first at 199 rows a page, so page edges rarely fall on the
+same rows. A row lost at a page edge shows up in that pass; a counted but unlisted row is missing again.
+The listing is complete only when both passes list exactly the same set under one unchanged count, at
+most 1% below it; anything else reports incomplete. The 1% is the accepted risk: a listed row that both
+passes miss would be taken for an unlisted one. Measured 2026-12-25 on ejis, ebxr, edel, hcml, elfw and
 eofe: both orders agree, 1 to 5 rows (0.06% to 0.64%) below the count.
 
 Teamtailor (`key` = the `<key>.teamtailor.com` or verified North American `<key>.na.teamtailor.com` subdomain):

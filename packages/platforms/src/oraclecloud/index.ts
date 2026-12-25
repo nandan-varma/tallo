@@ -344,11 +344,14 @@ export const oraclecloud: Platform = {
     const newestFirst = new Set<string>();
     if (!(yield* pass("POSTING_DATES_DESC", PAGE, newestFirst, counts)))
       return { complete: false, emptyIsAuthoritative: false };
-    if (seen.size >= total) return { complete: true, emptyIsAuthoritative: false };
+    if (counts.size === 1 && seen.size >= total)
+      return { complete: true, emptyIsAuthoritative: false };
     // Many tenants count a few requisitions the finder never lists: one page comes back short, at the same offset on
-    // every try. Read once more oldest first, one row a page shorter, so no page edge falls where it did: a row lost
-    // at an edge shows up there, while a counted but unlisted row is missing again. The listing is whole only when
-    // both passes list exactly the same set under one unchanged count, a few rows short of it at most.
+    // every try. Read once more oldest first, one row a page shorter (the finder honors 199, checked live), so the
+    // page edges rarely fall on the same rows: a row lost at an edge shows up there, while a counted but unlisted row
+    // is missing again. The listing is whole only when both passes list exactly the same set under one unchanged
+    // count, at most UNLISTED_SHARE short of it. That share is the residual risk accepted: a listed row both passes
+    // miss would be taken for an unlisted one.
     const oldestFirst = new Set<string>();
     if (!(yield* pass("POSTING_DATES_ASC", PAGE - 1, oldestFirst, counts)))
       return { complete: false, emptyIsAuthoritative: false };

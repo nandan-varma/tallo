@@ -156,6 +156,7 @@ export const phenom: Platform = {
     const counts = new Set<number>();
     let capped = false;
     for (const sortBy of SORTS) {
+      capped = false;
       for (let from = 0; ; ) {
         if (from >= MAX_OFFSET) {
           capped = true;
@@ -205,7 +206,8 @@ export const phenom: Platform = {
       message: capped
         ? `Phenom widget stops at offset ${MAX_OFFSET}; the listing holds ${seen.size} of ${[...counts].join("/")} hits`
         : `Phenom listing holds ${seen.size} of ${[...counts].join("/")} hits after every sort order`,
-      ...(capped ? { retryable: false } : {}),
+      // Non-retryable only when the cap, not a changing board, is why the last order fell short.
+      ...(capped && counts.size === 1 ? { retryable: false } : {}),
     });
     return { complete: false, emptyIsAuthoritative: false };
   },

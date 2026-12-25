@@ -1333,6 +1333,32 @@ describe("oraclecloud", () => {
     expect(issues.at(-1)?.code).toBe("pagination");
   });
 
+  it("never takes the newest-first pass alone as whole when the count moved during it", async () => {
+    // 450 counted at offset 0, then a posting is withdrawn: later pages count 449 and shift by one row.
+    const { ctx, issues } = fakeCtx((url) => {
+      if (siteOfUrl(url) !== "CX_2001") return emptyBoard;
+      const offset = Number(/offset=(\d+)/.exec(url)?.[1]);
+      const limit = Number(/limit=(\d+)/.exec(url)?.[1]);
+      const asc = url.includes("sortBy=POSTING_DATES_ASC");
+      const before = offset === 0 && !asc;
+      const ids = Array.from({ length: 450 }, (_, i) => i).filter((n) => before || n !== 100);
+      const order = asc ? ids.reverse() : ids;
+      return {
+        items: [
+          {
+            TotalJobsCount: before ? 450 : 449,
+            requisitionList: order
+              .slice(offset, offset + limit)
+              .map((n) => ({ Id: String(n), Title: `Job ${n}` })),
+          },
+        ],
+      };
+    });
+    const { result } = await drain(oraclecloud.list(src, ctx));
+    expect(result.complete).toBe(false);
+    expect(issues.at(-1)?.message).toMatch(/counts 450\/449/);
+  });
+
   it("is incomplete when the count changes between the two passes", async () => {
     const { ctx, issues } = finder(451, 451, { unlisted: [250], ascCount: 452 });
     const { result } = await drain(oraclecloud.list(src, ctx));
