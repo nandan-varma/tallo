@@ -25,7 +25,7 @@ days are hidden from search.
 
 Open jobs 634,920 on 11,486 boards across 36 platforms. 10,216 boards (89%) listed in the last day and
 10,235 (89%) in the last 7 days; 404 boards had recent failures, 0 partial runs, 0 retired boards. The
-snapshot is served at `/status` and `/status.json`; catalog recount runs weekly. Best Buy was retired after this
+snapshot is served at `/status` and `/status.json`; catalog recount runs daily (#401). Best Buy was retired after this
 snapshot (#385), leaving 35 platforms and 11,485 boards.
 
 ## What is settled

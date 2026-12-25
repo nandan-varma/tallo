@@ -33,7 +33,10 @@ export const siteStatsSchema = z.object({
     closed7d: count,
   }),
   health: z.object({
-    /** Active boards whose latest runs did not finish (`failure_count` > 0). */
+    /**
+     * Active boards with failed runs since their last complete listing (`failure_count` > 0). A run that continues
+     * across budget stops, or one the operator abandoned, is not a failure and is not counted.
+     */
     failing: count,
     dead: count,
     byPlatform: z.record(

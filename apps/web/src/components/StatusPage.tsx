@@ -260,7 +260,7 @@ function Body({ stats }: { stats: SiteStats }) {
       <Section
         id="platforms"
         title="Platforms"
-        lead={`Collection health by applicant tracking system. ${num(stats.health.failing)} boards did not finish their latest runs; ${num(stats.health.dead)} are gone from their applicant tracking system.`}
+        lead={`Collection health by applicant tracking system. ${num(stats.health.failing)} boards have failed runs since their last complete listing; ${num(stats.health.dead)} are gone from their applicant tracking system.`}
       >
         <PlatformHealth stats={stats} />
       </Section>

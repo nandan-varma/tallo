@@ -24,7 +24,7 @@ export interface Env {
   READS_BLOCKED_HOST?: string;
 }
 
-/** The /status snapshot is recomputed every 4h (its page is cached 12h, JSON 1h; liveness fails past 6h); the catalog count weekly. 15m of margin keeps an early tick on every fourth hour. */
+/** The /status snapshot is recomputed every 4h (its page is cached 12h, JSON 1h; liveness fails past 6h); the catalog count daily. 15m of margin keeps an early tick on every fourth hour. */
 const SITE_STATS_REFRESH_SECONDS = 4 * 3600 - 900;
 
 const deps = (env: Env) => ({
@@ -50,7 +50,7 @@ export default {
   /**
    * Hourly housekeeping: mark runs whose collector went silent as partial, purge closed jobs and drain blob GC,
    * prune old runs, regroup duplicate postings, repair stranded schedules and store /status (the snapshot itself
-   * refreshes every 4h, the catalog recount weekly).
+   * refreshes every 4h, the catalog recount daily).
    */
   async scheduled(_event: ScheduledController, env: Env) {
     const { db, blobs } = deps(env);

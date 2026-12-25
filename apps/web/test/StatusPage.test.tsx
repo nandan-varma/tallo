@@ -90,7 +90,7 @@ describe("StatusPage", () => {
     ).toBeTruthy();
     expect(within(greenhouse).getByText("8")).toBeTruthy();
     expect(
-      screen.getByText(/12 boards did not finish their latest runs; 40 are gone/),
+      screen.getByText(/12 boards have failed runs since their last complete listing; 40 are gone/),
     ).toBeTruthy();
     await expectNoViolations(container);
   });
