@@ -86,15 +86,11 @@ export function meterIngest(ingest: Ingest, m: TimingMeter): Ingest {
       return timed(m, key, () => fn(...args));
     };
   const metered: Ingest = {
-    startRun: wrap("diffMs", (run) => ingest.startRun(run)),
-    syncRun: (create, input) => {
+    syncRun: (input) => {
       m.ingestCalls++;
-      return timed(m, input.postings ? "diffMs" : "finalizeMs", () =>
-        ingest.syncRun(create, input),
-      );
+      return timed(m, input.postings ? "diffMs" : "finalizeMs", () => ingest.syncRun(input));
     },
-    diff: wrap("diffMs", (r, p) => ingest.diff(r, p)),
-    heartbeat: (r) => ingest.heartbeat(r),
+    hold: (r, onLapse) => ingest.hold(r, onLapse),
     putJd: wrap("uploadMs", (h, gz) => ingest.putJd(h, gz)),
     applyJobs: wrap("uploadMs", (r, j, u) => ingest.applyJobs(r, j, u)),
     finalize: wrap("finalizeMs", (r, b) => ingest.finalize(r, b)),

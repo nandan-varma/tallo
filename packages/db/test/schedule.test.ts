@@ -8,9 +8,8 @@ import {
   repairSchedule,
   reviveSources,
   schema,
-  startRun,
 } from "../src/index.ts";
-import { testDb } from "../src/testing.ts";
+import { startRun, testDb } from "../src/testing.ts";
 
 const T = 1_800_000_000;
 const DAY = 86400;

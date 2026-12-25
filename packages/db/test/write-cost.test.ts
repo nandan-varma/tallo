@@ -11,9 +11,8 @@ import {
   purgeClosed,
   rebuildDuplicates,
   schema,
-  startRun,
 } from "../src/index.ts";
-import { inspectJobs, queryPlan, testDb, writeCost } from "../src/testing.ts";
+import { inspectJobs, queryPlan, startRun, testDb, writeCost } from "../src/testing.ts";
 
 // Guards the write-cost fixes (docs/architecture.md, "Write cost"). Each test fails on the code it guards.
 

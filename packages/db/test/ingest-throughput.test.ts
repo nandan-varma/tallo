@@ -2,17 +2,8 @@ import { prepareJob } from "@tallo/catalog";
 import { type MappedJob, SCHEDULE, type SourceConfig } from "@tallo/contracts";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import {
-  applyJobs,
-  finalize,
-  jdKey,
-  measure,
-  memoryBlobs,
-  schema,
-  startRun,
-  syncRun,
-} from "../src/index.ts";
-import { testDb, writeCost } from "../src/testing.ts";
+import { applyJobs, finalize, jdKey, measure, memoryBlobs, schema, syncRun } from "../src/index.ts";
+import { startRun, testDb, writeCost } from "../src/testing.ts";
 
 // Guards the ingest reductions that keep a sweep under D1's burst budget. The same file runs against
 // in-memory SQLite (unit) and wrangler's real local D1 (`pnpm test:d1`, project d1-db).
@@ -28,6 +19,8 @@ const T = 1_800_000_000;
 const DAY = 86400;
 /** The meter wraps the D1 binding, so exact statement counts are checked in the real-D1 project. */
 const realD1 = process.env.TALLO_TEST_DB === "d1";
+/** Rows D1 bills for recording an unchanged board's run: the source update and the run row, with their indexes. */
+const FULL_ROWS_WRITTEN = 7;
 let db: ReturnType<typeof testDb>;
 let blobs: ReturnType<typeof memoryBlobs>;
 let n = 0;
@@ -55,8 +48,14 @@ const finish = (seenIds: string[], now = T, over = {}) => ({
   validator: "v1",
   ...over,
 });
-const startId = async (runId: string, now = T) =>
-  startRun(db, { runId, source, runnerId: "mac", collectorVersion: "t", startedAt: now }, now);
+const runOf = (runId: string, now = T) => ({
+  runId,
+  source,
+  runnerId: "mac",
+  collectorVersion: "t",
+  startedAt: now,
+});
+const startId = async (runId: string, now = T) => startRun(db, runOf(runId, now), now);
 const start = async (now = T) => {
   const runId = `run-throughput-${String(++n).padStart(4, "0")}`;
   await startId(runId, now);
@@ -72,27 +71,27 @@ beforeEach(() => {
 });
 
 describe("ingest throughput", () => {
-  it("startRun answers replay in one probe and a fresh start in one batch plus holder check", async () => {
-    const runId = await start(T);
-    const replay = await measure(async () => {
-      expect(
-        await startRun(
-          db,
-          { runId, source, runnerId: "mac", collectorVersion: "t", startedAt: T },
-          T,
-        ),
-      ).toEqual({ validator: null });
-    });
-    expect(replay.statements).toBeLessThanOrEqual(4);
-    if (realD1) expect(replay.statements).toBe(1);
-    await finalize(db, runId, { ...finish([]), emptyIsAuthoritative: true }, T);
+  it("a changed board opens its run in one batch plus a holder check; a replay costs two reads", async () => {
+    const { seenIds: _s, ...finishBody } = finish([]);
+    const input = {
+      run: runOf("run-throughput-open", T),
+      postings: [{ id: "p1", hash: "a".repeat(64) }],
+      finish: finishBody,
+    };
     const fresh = await measure(async () => {
-      await startId("run-throughput-fresh", T + 1);
+      expect(await syncRun(db, input, T)).toEqual({ changed: ["p1"] });
     });
-    expect(fresh.statements).toBeLessThanOrEqual(4);
+    // Probe, the replay check a new board needs, diff, the open batch (source config, last_run_at, run row),
+    // holder check. A known board with unchanged config skips the replay check and the config write.
+    expect(fresh.statements).toBeLessThanOrEqual(7);
+    const replay = await measure(async () => {
+      expect(await syncRun(db, input, T)).toEqual({ changed: ["p1"] });
+    });
+    // Probe, the run read, diff.
+    expect(replay.statements).toBeLessThanOrEqual(3);
     if (realD1) {
-      expect(fresh.statements).toBe(4);
-      expect(fresh.rows_written).toBe(6);
+      expect(fresh.statements).toBe(7);
+      expect(replay.statements).toBe(3);
     }
   });
 
@@ -159,7 +158,7 @@ describe("ingest throughput", () => {
     expect(done.statements).toBeLessThanOrEqual(6);
   });
 
-  it("no-change board: startRun creates the running row, then syncRun diffs + finishes in one call", async () => {
+  it("no-change board: one call diffs the listing and records the run finished", async () => {
     const jobs = [mapped("1"), mapped("2")];
     const list = await prepared(jobs);
     for (const job of list) await blobs.put(jdKey(job.facts.jdHash), job.jd);
@@ -177,17 +176,13 @@ describe("ingest throughput", () => {
     const beforeJobs = await db.select().from(schema.jobs).orderBy(schema.jobs.postingId);
     const { seenIds: _s, ...finishBody } = finish([]);
 
-    // Full listing, same hashes: start (running row + lease) then diff + finish.
+    // Full listing, same hashes: probe, diff, closure scan, then the source update and the finished run row.
     const run2 = "run-throughput-sync-1";
-    const startFull = await measure(async () => {
-      await startId(run2, T + DAY);
-    });
     const full = await measure(async () => {
       expect(
         await syncRun(
           db,
-          run2,
-          { postings, finish: { ...finishBody, finishedAt: T + DAY } },
+          { run: runOf(run2, T + DAY), postings, finish: { ...finishBody, finishedAt: T + DAY } },
           T + DAY,
         ),
       ).toMatchObject({
@@ -195,13 +190,10 @@ describe("ingest throughput", () => {
         finalized: { status: "complete", closureApplied: true, closed: 0, reopened: 0 },
       });
     });
-    expect(startFull.statements).toBeLessThanOrEqual(4);
     expect(full.statements).toBeLessThanOrEqual(5);
     if (realD1) {
-      expect(startFull.statements).toBe(4);
-      expect(startFull.rows_written).toBe(6);
       expect(full.statements).toBe(5);
-      expect(full.rows_written).toBe(4);
+      expect(full.rows_written).toBe(FULL_ROWS_WRITTEN);
     }
     expect(await db.select().from(schema.jobs).orderBy(schema.jobs.postingId)).toEqual(beforeJobs);
     const [runRow] = await db.select().from(schema.runs).where(eq(schema.runs.id, run2));
@@ -218,17 +210,16 @@ describe("ingest throughput", () => {
       listingValidator: "v1",
     });
 
-    // 304: start then sync with no postings (no diff, no open scan).
+    // 304: one call with no postings (no diff, no closure scan): probe, then the source update and run row.
     const run3 = "run-throughput-sync-2";
-    const start304 = await measure(async () => {
-      await startId(run3, T + 2 * DAY);
-    });
     const mod = await measure(async () => {
       expect(
         await syncRun(
           db,
-          run3,
-          { finish: { ...finishBody, finishedAt: T + 2 * DAY, notModified: true } },
+          {
+            run: runOf(run3, T + 2 * DAY),
+            finish: { ...finishBody, finishedAt: T + 2 * DAY, notModified: true },
+          },
           T + 2 * DAY,
         ),
       ).toMatchObject({
@@ -236,13 +227,10 @@ describe("ingest throughput", () => {
         finalized: { status: "complete", closureApplied: false, closed: 0, reopened: 0 },
       });
     });
-    expect(start304.statements).toBeLessThanOrEqual(4);
     expect(mod.statements).toBeLessThanOrEqual(3);
     if (realD1) {
-      expect(start304.statements).toBe(4);
-      expect(start304.rows_written).toBe(6);
       expect(mod.statements).toBe(3);
-      expect(mod.rows_written).toBe(4);
+      expect(mod.rows_written).toBe(FULL_ROWS_WRITTEN);
     }
   });
 
@@ -262,25 +250,21 @@ describe("ingest throughput", () => {
     await finalize(db, run1, finish(["p1", "p2"]), T);
     const p1 = [{ id: "p1", hash: list[0]!.facts.sourceHash }];
     const { seenIds: _s, ...base } = finish([]);
-    const sync = async (runId: string, now: number, over: Parameters<typeof finish>[2] = {}) => {
-      await startId(runId, now);
-      return syncRun(
+    const sync = (runId: string, now: number, over: Parameters<typeof finish>[2] = {}) =>
+      syncRun(
         db,
-        runId,
-        { postings: p1, finish: { ...base, finishedAt: now, ...over } },
+        { run: runOf(runId, now), postings: p1, finish: { ...base, finishedAt: now, ...over } },
         now,
       );
-    };
     const paused = (id: string) =>
       db.select().from(schema.jobs).where(eq(schema.jobs.postingId, id));
 
     // A valid 304 (even one claiming an authoritative empty listing) closes and ages nothing.
-    await startId("run-sync-304", T + DAY);
     expect(
       await syncRun(
         db,
-        "run-sync-304",
         {
+          run: runOf("run-sync-304", T + DAY),
           finish: {
             ...base,
             finishedAt: T + DAY,
@@ -312,11 +296,13 @@ describe("ingest throughput", () => {
       validator: null,
       ...over,
     });
-    // First-ever run is a progressing budget partial; the running row created at start supplies the
-    // min(runs.started_at) anchor inside the 7-day continue window.
-    const firstRun = "run-progress-first";
-    await startId(firstRun, T);
-    const first = await syncRun(db, firstRun, { finish: partial({ finishedAt: T + 10 }) }, T + 10);
+    // First-ever run is a progressing budget partial: with no run row yet, its own start is the anchor
+    // inside the 7-day continue window.
+    const first = await syncRun(
+      db,
+      { run: runOf("run-progress-first", T), finish: partial({ finishedAt: T + 10 }) },
+      T + 10,
+    );
     expect(first.finalized).toMatchObject({
       status: "partial",
       applied: true,
@@ -334,12 +320,10 @@ describe("ingest throughput", () => {
 
     // A complete run resets last_complete_run_at; a progressing partial inside the window keeps it and is
     // due immediately; outside the window it is an ordinary failed partial.
-    const completeRun = "run-progress-complete";
-    await startId(completeRun, T + 20);
     await syncRun(
       db,
-      completeRun,
       {
+        run: runOf("run-progress-complete", T + 20),
         postings: [],
         finish: {
           ...base,
@@ -352,11 +336,9 @@ describe("ingest throughput", () => {
       T + 20,
     );
     const insideAt = T + 20 + SCHEDULE.continueWindow - 1;
-    await startId("run-progress-inside", insideAt);
     const inside = await syncRun(
       db,
-      "run-progress-inside",
-      { finish: partial({ finishedAt: insideAt }) },
+      { run: runOf("run-progress-inside", insideAt), finish: partial({ finishedAt: insideAt }) },
       insideAt,
     );
     expect(inside.finalized).toMatchObject({ status: "partial", progressed: true });
@@ -369,13 +351,11 @@ describe("ingest throughput", () => {
     });
 
     const outsideAt = T + 20 + SCHEDULE.continueWindow;
-    await startId("run-progress-outside", outsideAt);
-    const outside = await syncRun(
-      db,
-      "run-progress-outside",
-      { finish: partial({ finishedAt: outsideAt }) },
-      outsideAt,
-    );
+    const outsideInput = {
+      run: runOf("run-progress-outside", outsideAt),
+      finish: partial({ finishedAt: outsideAt }),
+    };
+    const outside = await syncRun(db, outsideInput, outsideAt);
     expect(outside.finalized).toMatchObject({
       status: "partial",
       applied: true,
@@ -389,12 +369,7 @@ describe("ingest throughput", () => {
     expect(outsideSource?.nextDueAt).toBeGreaterThan(outsideAt);
 
     // Replaying the finished outside run is a no-op finalize reporting applied:false.
-    const replay = await syncRun(
-      db,
-      "run-progress-outside",
-      { finish: partial({ finishedAt: outsideAt }) },
-      outsideAt,
-    );
+    const replay = await syncRun(db, outsideInput, outsideAt);
     expect(replay.finalized).toMatchObject({ applied: false, status: "partial" });
   });
 
@@ -419,11 +394,13 @@ describe("ingest throughput", () => {
     );
     const { seenIds: _s, ...finishBody } = finish([]);
     const run2 = "run-throughput-sync-changed";
-    await startId(run2, T + DAY);
     const result = await syncRun(
       db,
-      run2,
-      { postings: [{ id: "p1", hash: changed.facts.sourceHash }], finish: finishBody },
+      {
+        run: runOf(run2, T + DAY),
+        postings: [{ id: "p1", hash: changed.facts.sourceHash }],
+        finish: finishBody,
+      },
       T + DAY,
     );
     expect(result).toEqual({ changed: ["p1"] });

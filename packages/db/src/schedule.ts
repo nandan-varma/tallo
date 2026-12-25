@@ -19,6 +19,8 @@ export interface ClaimedSource {
   key: string;
   company: string;
   params: Record<string, string | number | boolean>;
+  /** The listing validator the last complete run stored: the claimer's listing may answer 304 to it. */
+  listingValidator: string | null;
 }
 
 /**
@@ -46,6 +48,7 @@ export async function claimDue(
       key: sources.key,
       company: sources.company,
       params: sources.params,
+      listingValidator: sources.listingValidator,
     });
 }
 

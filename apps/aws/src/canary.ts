@@ -25,9 +25,15 @@ const RESERVE_MS = 30_000;
 /** A board is not started with less than this left; it stays leased and is due again after the lease. */
 const MIN_BOARD_MS = 60_000;
 
+/** A claimed board, with the listing validator its last complete run stored. */
+export interface ClaimedBoard {
+  source: SourceConfig;
+  validator: string | null;
+}
+
 export interface CanaryDeps {
-  claim(limit: number): Promise<SourceConfig[]>;
-  collect(source: SourceConfig, maxRunMs: number): Promise<Outcome>;
+  claim(limit: number): Promise<ClaimedBoard[]>;
+  collect(board: ClaimedBoard, maxRunMs: number): Promise<Outcome>;
   remainingMs(): number;
   log: Log;
 }
@@ -72,7 +78,7 @@ export async function runCanary(deps: CanaryDeps, limit: number): Promise<Canary
         else summary.partial++;
         deps.log.info(
           {
-            source: board.id,
+            source: board.source.id,
             listingComplete: outcome.listingComplete,
             detailsComplete: outcome.detailsComplete,
             changed: outcome.changed,
@@ -84,10 +90,10 @@ export async function runCanary(deps: CanaryDeps, limit: number): Promise<Canary
       } catch (error) {
         if (error instanceof IngestHttpError && error.status === 409) {
           summary.busy++;
-          deps.log.info({ source: board.id, error: error.message }, "board busy");
+          deps.log.info({ source: board.source.id, error: error.message }, "board busy");
         } else {
           summary.failed++;
-          deps.log.error({ source: board.id, error: String(error) }, "board failed");
+          deps.log.error({ source: board.source.id, error: String(error) }, "board failed");
         }
       }
     }
@@ -136,12 +142,18 @@ export async function handler(
         });
         if (!response.ok)
           throw new Error(`Claim answered ${response.status}: ${await response.text()}`);
-        return (await response.json()) as SourceConfig[];
+        const claimed = (await response.json()) as (SourceConfig & {
+          listingValidator: string | null;
+        })[];
+        return claimed.map(({ listingValidator, ...source }) => ({
+          source,
+          validator: listingValidator,
+        }));
       },
-      collect: (source, maxRunMs) =>
+      collect: ({ source, validator }, maxRunMs) =>
         collectSource(
           source,
-          { runId: randomUUID(), runnerId: "aws-lambda", version },
+          { runId: randomUUID(), runnerId: "aws-lambda", version, validator },
           { ingest, log, limiter, maxRunMs },
         ),
       remainingMs: () => context.getRemainingTimeInMillis(),

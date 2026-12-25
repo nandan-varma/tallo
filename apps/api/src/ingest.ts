@@ -1,9 +1,8 @@
 import { zValidator } from "@hono/zod-validator";
 import { GunzipLimitError, gunzip, sha256 } from "@tallo/catalog";
 import {
-  createRunSchema,
-  diffSchema,
   finalizeSchema,
+  heartbeatSchema,
   jdBatchSchema,
   jobsBatchSchema,
   syncRunSchema,
@@ -13,16 +12,14 @@ import {
   type BlobStore,
   claimDue,
   type Db,
-  diff,
   finalize,
-  heartbeatRun,
+  heartbeatRuns,
   jdKey,
   listRuns,
   listSources,
   nowSeconds,
   rebuildDuplicates,
   runsSearchSchema,
-  startRun,
   syncRun,
 } from "@tallo/db";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -123,25 +120,19 @@ export function ingestRoutes({
     return c.json(await listRuns(db, c.req.valid("query")));
   });
 
-  routes.post("/v1/runs", write, zValidator("json", createRunSchema), async (c) => {
-    const { validator } = await startRun(db, c.req.valid("json"));
-    return c.json({ runId: c.req.valid("json").runId, validator }, 201);
-  });
-
-  /** Diff a started run (+ finalize when nothing changed, or for a 304 / failed listing). */
-  routes.post("/v1/runs/:id/sync", write, zValidator("json", syncRunSchema), async (c) =>
-    c.json(await syncRun(db, c.req.param("id"), c.req.valid("json"))),
+  /**
+   * Start a run after its board was listed: diff the listing and, when nothing changed (or for a 304 / failed
+   * listing), record the run finished in the same call. A changed board answers its changed ids. 409 while another
+   * live run holds the board or it is retiring.
+   */
+  routes.post("/v1/runs", write, zValidator("json", syncRunSchema), async (c) =>
+    c.json(await syncRun(db, c.req.valid("json"))),
   );
 
-  routes.post("/v1/runs/:id/diff", write, zValidator("json", diffSchema), async (c) =>
-    c.json({ changed: await diff(db, c.req.param("id"), c.req.valid("json").postings) }),
+  /** Renew the leases of every run a collector holds (one statement). Answers the runs no longer running. */
+  routes.post("/v1/runs/heartbeat", write, zValidator("json", heartbeatSchema), async (c) =>
+    c.json({ lost: await heartbeatRuns(db, c.req.valid("json").runIds) }),
   );
-
-  /** Renew a running run's lease (one row write every few minutes of a long run). 409 once it is reaped. */
-  routes.post("/v1/runs/:id/heartbeat", write, async (c) => {
-    await heartbeatRun(db, c.req.param("id"));
-    return c.body(null, 204);
-  });
 
   /** Description blobs are addressed by the sha256 of their text; the address is verified. */
   routes.put("/v1/blobs/jd/:hash", write, zValidator("param", z.object({ hash })), async (c) => {

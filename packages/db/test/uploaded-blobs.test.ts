@@ -2,16 +2,8 @@ import { prepareJob } from "@tallo/catalog";
 import type { MappedJob, SourceConfig } from "@tallo/contracts";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import {
-  applyJobs,
-  drainBlobGc,
-  finalize,
-  jdKey,
-  memoryBlobs,
-  schema,
-  startRun,
-} from "../src/index.ts";
-import { testDb } from "../src/testing.ts";
+import { applyJobs, drainBlobGc, finalize, jdKey, memoryBlobs, schema } from "../src/index.ts";
+import { startRun, testDb } from "../src/testing.ts";
 
 const T = 2_000_000_000;
 let db: ReturnType<typeof testDb>;

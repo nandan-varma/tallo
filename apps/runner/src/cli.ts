@@ -124,7 +124,7 @@ program
   )
   .option("--include-dead", "also sync boards marked dead after repeated 404s")
   .action(async (opts) => {
-    // Validate all knobs before any network call (api.sources, startRun).
+    // Validate all knobs before any network call (api.sources, the first run start).
     const concurrency = opts.concurrency as number;
     const perHost =
       opts.perHost ?? (process.env.TALLO_PER_HOST ? envNumber("TALLO_PER_HOST", 1, 1) : undefined);
@@ -173,6 +173,7 @@ program
           try {
             const result = await syncSource(source, {
               api,
+              validator: state.get(source.id)?.listingValidator ?? null,
               log,
               limiter,
               fetch: net.fetch,

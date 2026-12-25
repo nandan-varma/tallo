@@ -1,6 +1,33 @@
 import { failureOf } from "@tallo/http";
 import { expect, it, vi } from "vitest";
-import { createHttpIngest, IngestHttpError, jdBatcher } from "../src/ingest-http.ts";
+import { createHttpIngest, IngestHttpError, jdBatcher, leaseKeeper } from "../src/ingest-http.ts";
+
+/** A run start for a board with nothing to diff. */
+const SYNC = {
+  run: {
+    runId: "run-00000001",
+    source: {
+      id: "greenhouse:acme",
+      platform: "greenhouse",
+      key: "acme",
+      company: "Acme",
+      params: {},
+    },
+    runnerId: "test",
+    collectorVersion: "t",
+    startedAt: 1,
+  },
+  finish: {
+    listingComplete: false,
+    detailsComplete: false,
+    emptyIsAuthoritative: false,
+    requests: 1,
+    finishedAt: 2,
+    issues: [],
+    boardNotFound: false,
+    notModified: false,
+  },
+};
 
 it("uploads descriptions from many callers in batches of at most 50", async () => {
   const batches: string[][] = [];
@@ -58,13 +85,13 @@ it("sends the runner key only when it has one", async () => {
     token: "t",
     fetch: fake,
     runnerKey: "k".repeat(64),
-  }).diff("run-1", []);
+  }).syncRun(SYNC);
   await createHttpIngest({
     baseUrl: "https://api.test",
     token: "t",
     fetch: fake,
     runnerKey: "",
-  }).diff("run-1", []);
+  }).syncRun(SYNC);
   expect(keys).toEqual(["k".repeat(64), null]);
 });
 
@@ -112,11 +139,11 @@ it("waits out the API's D1 overload window before retrying ingest", async () => 
       baseUrl: "https://api.test",
       token: "test",
       fetch,
-    }).diff("run-1", []);
+    }).syncRun(SYNC);
     await vi.advanceTimersByTimeAsync(9999);
     expect(fetch).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
-    expect(await result).toEqual(["7"]);
+    expect(await result).toEqual({ changed: ["7"] });
     expect(fetch).toHaveBeenCalledTimes(2);
   } finally {
     vi.useRealTimers();
@@ -135,7 +162,7 @@ it("retries 5xx and 429, then returns the successful response", async () => {
     fetch,
     retryDelay: async () => {},
   });
-  expect(await api.diff("run-1", [])).toEqual(["9"]);
+  expect(await api.syncRun(SYNC)).toEqual({ changed: ["9"] });
   expect(fetch).toHaveBeenCalledTimes(3);
 });
 
@@ -144,7 +171,7 @@ it("surfaces 409 busy as an IngestHttpError without retrying", async () => {
     Response.json({ error: "Source is already running" }, { status: 409 }),
   );
   const api = createHttpIngest({ baseUrl: "https://api.test", token: "test", fetch });
-  const error = await api.diff("run-1", []).catch((e: unknown) => e);
+  const error = await api.syncRun(SYNC).catch((e: unknown) => e);
   expect(error).toBeInstanceOf(IngestHttpError);
   expect(error).toMatchObject({
     status: 409,
@@ -160,13 +187,13 @@ it("surfaces a 404 on an unknown route loudly without retrying", async () => {
     Response.json({ error: "Not found" }, { status: 404 }),
   );
   const api = createHttpIngest({ baseUrl: "https://api.test", token: "test", fetch });
-  const error = await api.diff("run-1", []).catch((e: unknown) => e);
+  const error = await api.syncRun(SYNC).catch((e: unknown) => e);
   expect(error).toBeInstanceOf(IngestHttpError);
   expect(error).toMatchObject({
     status: 404,
     data: { error: "Not found" },
   });
-  expect((error as Error).message).toContain("v1/runs/run-1/diff");
+  expect((error as Error).message).toContain("v1/runs: 404");
   expect(failureOf(error)).toMatchObject({ retryable: false, status: 404 });
   expect(fetch).toHaveBeenCalledTimes(1);
 });
@@ -180,6 +207,93 @@ it("times out a stalled request and retries it up to the limit", async () => {
     timeoutMs: 10,
     retryDelay: async () => {},
   });
-  await expect(api.diff("run-1", [])).rejects.toThrow();
+  await expect(api.syncRun(SYNC)).rejects.toThrow();
   expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+it("starts a run with one POST carrying the run, its finish and its listing", async () => {
+  const seen: { path: string; body: unknown }[] = [];
+  const api = createHttpIngest({
+    baseUrl: "https://api.test/",
+    token: "t",
+    fetch: async (input) => {
+      const req = input as Request;
+      seen.push({ path: new URL(req.url).pathname, body: await req.json() });
+      return Response.json({ changed: ["1"] });
+    },
+  });
+  const postings = [{ id: "1", hash: "a".repeat(64) }];
+  expect(await api.syncRun({ ...SYNC, postings })).toEqual({ changed: ["1"] });
+  expect(seen).toEqual([{ path: "/v1/runs", body: { ...SYNC, postings } }]);
+});
+
+it("renews every held run in one request per interval, only while one is held", async () => {
+  vi.useFakeTimers();
+  const sent: string[][] = [];
+  try {
+    const hold = leaseKeeper(async (ids) => {
+      sent.push(ids);
+      return [];
+    }, 1000);
+    const releaseA = hold("a", () => {});
+    const releaseB = hold("b", () => {});
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sent).toEqual([["a", "b"]]);
+    releaseA();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sent).toEqual([["a", "b"], ["b"]]);
+    releaseB();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(sent).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("tells each run when its renewal failed or the server no longer has it running", async () => {
+  vi.useFakeTimers();
+  const lapses: string[] = [];
+  try {
+    let fail = false;
+    const hold = leaseKeeper(async () => {
+      if (fail) throw new Error("api down");
+      return ["b"];
+    }, 1000);
+    hold("a", (reason) => lapses.push(`a: ${reason}`));
+    hold("b", (reason) => lapses.push(`b: ${reason}`));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(lapses).toEqual(["b: the run is no longer running (reaped or finished)"]);
+    fail = true;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(lapses.slice(1)).toEqual([
+      "a: heartbeat failed: Error: api down",
+      "b: heartbeat failed: Error: api down",
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("posts held run ids to the heartbeat route", async () => {
+  vi.useFakeTimers();
+  const seen: { path: string; body: unknown }[] = [];
+  try {
+    const api = createHttpIngest({
+      baseUrl: "https://api.test",
+      token: "t",
+      heartbeatMs: 1000,
+      fetch: async (input) => {
+        const req = input as Request;
+        seen.push({ path: new URL(req.url).pathname, body: await req.json() });
+        return Response.json({ lost: [] });
+      },
+    });
+    const release = api.hold("run-1", () => {});
+    await vi.advanceTimersByTimeAsync(1000);
+    release();
+    expect(seen).toEqual([{ path: "/v1/runs/heartbeat", body: { runIds: ["run-1"] } }]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

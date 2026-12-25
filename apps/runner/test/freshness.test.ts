@@ -51,6 +51,7 @@ const row = (days: number | null, over: Partial<SourceState> = {}): SourceState 
   lastCompleteRunAt: days === null ? null : ago(days),
   lastStatus: "complete",
   lastPostingsAt: days === null ? null : ago(days),
+  listingValidator: null,
   ...over,
 });
 

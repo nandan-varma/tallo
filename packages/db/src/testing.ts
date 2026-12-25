@@ -4,6 +4,9 @@ import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { drizzle as drizzleProxy } from "drizzle-orm/sqlite-proxy";
 import type { Db } from "./db.ts";
+
+export { startRun } from "./ingest/start.ts";
+
 import { type D1Like, meterD1 } from "./meter.ts";
 import { ftsQuery, payOf, summary, visibleJobs } from "./queries.ts";
 import * as schema from "./schema.ts";

@@ -10,8 +10,10 @@ import type {
   Listing,
   RawPosting,
   SourceConfig,
-  StartedRun,
+  SyncResult,
+  SyncRun,
 } from "@tallo/contracts";
+import { MAX_LISTED } from "@tallo/contracts";
 import { createHttp, failureOf, type HostLimiter, HttpError } from "@tallo/http";
 import { PostingGone, platformFor, SchemaError } from "@tallo/platforms";
 import PQueue from "p-queue";
@@ -33,20 +35,19 @@ import {
  * server side of every call is a `packages/db` ingest function.
  */
 export interface Ingest {
-  startRun(run: CreateRun): Promise<StartedRun>;
-  diff(runId: string, postings: { id: string; hash: string }[]): Promise<string[]>;
   /**
-   * Diff a started run and, when nothing changed (or with no postings to diff: a 304 or failed listing),
-   * finalize it. A changed board answers its changed ids; finish it with `finalize`.
+   * Start a run once its board was listed. An unchanged board (or one with nothing to diff: a 304 or a failed
+   * listing) is recorded finished in this one call; a changed board opens a running run and answers its changed ids,
+   * finished later with `finalize`.
    */
-  syncRun(
-    runId: string,
-    input: { finish: Omit<Finalize, "seenIds">; postings?: { id: string; hash: string }[] },
-  ): Promise<{ changed: string[]; finalized?: FinalizeResult }>;
-  /** Keeps a long run's lease: the hourly reaper only closes runs whose collector went silent. */
-  heartbeat(runId: string): Promise<void>;
+  syncRun(input: SyncRun): Promise<SyncResult>;
+  /**
+   * Keep an open run's lease until the returned release is called: the hourly reaper only closes runs whose collector
+   * went silent. `onLapse` hears of a failed renewal or a run the server no longer has running.
+   */
+  hold(runId: string, onLapse: (reason: string) => void): () => void;
   putJd(hash: string, gz: Uint8Array): Promise<unknown>;
-  applyJobs(runId: string, jobs: JobFacts[], uploaded?: string[]): Promise<ApplyResult>;
+  applyJobs(runId: string, jobs: JobFacts[], uploaded: string[]): Promise<ApplyResult>;
   finalize(runId: string, body: Finalize): Promise<FinalizeResult>;
 }
 
@@ -89,8 +90,6 @@ export interface EngineOptions {
    * `DETAIL_REQUESTS_PER_POSTING` per changed posting.
    */
   maxRequests?: number;
-  /** How often a running run renews its lease. Default `HEARTBEAT_MS`. */
-  heartbeatMs?: number;
 }
 
 export type Outcome = Finalize & {
@@ -105,7 +104,7 @@ export type Outcome = Finalize & {
 
 /** Issues kept on the run row. */
 export const ISSUE_CAP = 50;
-/** A run yields its slot after six hours; the server reaps a silent run after 30 minutes (`RUN_LEASE_SECONDS`). */
+/** A run yields its slot after six hours; the server reaps a silent run after 30 minutes (`SCHEDULE.leaseSeconds`). */
 export const MAX_RUN_MS = 6 * 3_600_000;
 /** Lease renewal interval: a sixth of the server's 30-minute lease, so a missed beat or two never loses it. */
 export const HEARTBEAT_MS = 5 * 60_000;
@@ -119,8 +118,6 @@ export const DETAIL_REQUESTS_PER_POSTING = 10;
 /** Postings with a bounded field reported per run: enough to see the pattern, not enough to hide other issues. */
 const MAX_BOUND_REPORTS = 5;
 const BATCH = 100;
-/** The most postings the diff routes take (the wire schema caps a diff body). */
-const DIFF_MAX = 50_000;
 const HASH_CHUNK = 200;
 /** Upload batches waiting behind the one being applied; bounds memory while details keep fetching. */
 const MAX_QUEUED = 2;
@@ -230,12 +227,14 @@ const failedBody = (requests: number, finishedAt: number, issues: Issue[]): Fina
   notModified: false,
 });
 
-/** Close a started run with no listing to diff (304, failed or stopped listing) in one call. */
-async function finishOneShot(ingest: Ingest, runId: string, body: Finalize): Promise<Outcome> {
+/**
+ * Record a run with no listing to diff (304, failed or stopped listing) in the one call that starts it. Only a replay
+ * of a start whose answer was lost can find the run open; it is finalized the same way.
+ */
+async function finishOneShot(ingest: Ingest, run: CreateRun, body: Finalize): Promise<Outcome> {
   const { seenIds: _seen, ...finish } = body;
-  const result = await ingest.syncRun(runId, { finish });
-  if (!result.finalized) throw new Error("syncRun did not finalize a run with no postings");
-  return lapsedOutcome(body, result.finalized, 0);
+  const result = await ingest.syncRun({ run, finish });
+  return lapsedOutcome(body, result.finalized ?? (await ingest.finalize(run.runId, body)), 0);
 }
 
 /** What the listing and diff left to do: the postings whose details must be fetched and applied. */
@@ -265,18 +264,18 @@ interface Details {
  */
 async function listAndDiff(
   options: EngineOptions,
-  source: SourceConfig,
-  runId: string,
+  run: CreateRun,
   validator: string | undefined,
   counter: Counter,
   issues: Issue[],
   stopped: () => Stop | undefined,
 ): Promise<{ plan: Plan } | { finished: Outcome }> {
   const { ingest, log } = options;
+  const { source } = run;
   const platform = platformFor(source);
   const ctx: CollectContext = {
     http: httpFor(source, options, counter),
-    maxPostings: options.maxPostings ?? 200_000,
+    maxPostings: options.maxPostings ?? MAX_LISTED,
     record: (issue) => void issues.push(issue),
     ...(validator ? { validator } : {}),
   };
@@ -321,7 +320,7 @@ async function listAndDiff(
     const boardNotFound =
       error instanceof HttpError && counter.requests === 1 && error.status === 404;
     return {
-      finished: await finishOneShot(ingest, runId, {
+      finished: await finishOneShot(ingest, run, {
         ...failedBody(counter.requests, clock(options), issues),
         boardNotFound,
         validator: null,
@@ -339,7 +338,7 @@ async function listAndDiff(
           },
     );
     return {
-      finished: await finishOneShot(ingest, runId, {
+      finished: await finishOneShot(ingest, run, {
         ...failedBody(counter.requests, clock(options), issues),
         validator: null,
       }),
@@ -356,7 +355,7 @@ async function listAndDiff(
       });
     } else {
       return {
-        finished: await finishOneShot(ingest, runId, {
+        finished: await finishOneShot(ingest, run, {
           ...failedBody(counter.requests, clock(options), issues),
           listingComplete: listing.complete,
           detailsComplete: true,
@@ -396,27 +395,24 @@ async function listAndDiff(
     notModified: false,
     validator: listing.validator ? `${validatorTag(platform)}${listing.validator}` : null,
   };
-  let changedIds: Set<string>;
-  if (postings.length <= DIFF_MAX) {
-    const result = await ingest.syncRun(runId, { postings, finish });
-    changedIds = new Set(result.changed);
-    if (result.finalized) {
-      log.info(
-        { source: source.id, listed: listed.length, changed: 0, requests: counter.requests },
-        "synced",
-      );
-      return {
-        finished: lapsedOutcome(
-          { ...finish, seenIds: postings.map((p) => p.id) },
-          result.finalized,
-          0,
-        ),
-      };
-    }
-  } else changedIds = new Set(await ingest.diff(runId, postings));
+  const result = await ingest.syncRun({ run, postings, finish });
+  if (result.finalized) {
+    log.info(
+      { source: source.id, listed: listed.length, changed: 0, requests: counter.requests },
+      "synced",
+    );
+    return {
+      finished: lapsedOutcome(
+        { ...finish, seenIds: postings.map((p) => p.id) },
+        result.finalized,
+        0,
+      ),
+    };
+  }
+  const changedIds = new Set(result.changed);
   return {
     plan: {
-      runId,
+      runId: run.runId,
       source,
       listed: listed.length,
       seenIds: listed.map((p) => p.id),
@@ -446,7 +442,7 @@ async function fetchDetails(
   let detailsComplete = true;
   const ctx: CollectContext = {
     http: httpFor(plan.source, options, counter),
-    maxPostings: options.maxPostings ?? 200_000,
+    maxPostings: options.maxPostings ?? MAX_LISTED,
     record: (issue) => void issues.push(issue),
   };
   const cpu = options.cpu ?? inThreadCpu;
@@ -657,25 +653,15 @@ async function finishStopped(
     : outcome;
 }
 
-/** Renew the run's lease every `ms` until stopped. A failed beat is logged; the next one may still land. */
-function keepLease(options: EngineOptions, source: SourceConfig, runId: string): () => void {
-  const timer = setInterval(() => {
-    options.ingest.heartbeat(runId).catch((error) => {
-      options.log.warn({ source: source.id, runId, error: String(error) }, "heartbeat failed");
-    });
-  }, options.heartbeatMs ?? HEARTBEAT_MS);
-  timer.unref?.();
-  return () => clearInterval(timer);
-}
-
 /**
- * One source, one run, start to finish: start the run (its lease and the busy check), list, diff, fetch details for
- * what changed, upload, finalize. Every path finalizes the run; only a complete listing with every detail attempted
- * may close postings.
+ * One source, one run, start to finish: list, start the run with its diff (an unchanged board ends there), fetch
+ * details for what changed under the run's lease, upload, finalize. Every path records the run; only a complete
+ * listing with every detail attempted may close postings. `validator` is the one the board stored (from the source
+ * list or the claim): a listing may answer 304 to it.
  */
 export async function collectSource(
   source: SourceConfig,
-  meta: { runId: string; runnerId: string; version: string },
+  meta: RunMeta,
   base: EngineOptions,
 ): Promise<Outcome> {
   const meter = base.meter ?? newMeter();
@@ -689,9 +675,16 @@ export async function collectSource(
   return { ...outcome, timings: snapshot(meter) };
 }
 
+export interface RunMeta {
+  runId: string;
+  runnerId: string;
+  version: string;
+  validator: string | null;
+}
+
 async function collectMetered(
   source: SourceConfig,
-  meta: { runId: string; runnerId: string; version: string },
+  meta: RunMeta,
   options: EngineOptions,
 ): Promise<Outcome> {
   const startedAt = clock(options);
@@ -708,22 +701,20 @@ async function collectMetered(
     collectorVersion: meta.version,
     startedAt,
   };
-  // Always create the running run (lease, busy 409, reaper) before listing; its stored validator is the one used
-  // for the conditional listing request.
-  const started = await options.ingest.startRun(create);
-  const release = keepLease(options, source, meta.runId);
+  const listed = await listAndDiff(
+    options,
+    create,
+    rawValidator(meta.validator, platformFor(source)),
+    counter,
+    issues,
+    stopped,
+  );
+  if ("finished" in listed) return listed.finished;
+  const { plan } = listed;
+  const release = options.ingest.hold(meta.runId, (reason) =>
+    options.log.warn({ source: source.id, runId: meta.runId, reason }, "lease lapsed"),
+  );
   try {
-    const listed = await listAndDiff(
-      options,
-      source,
-      meta.runId,
-      rawValidator(started?.validator ?? null, platformFor(source)),
-      counter,
-      issues,
-      stopped,
-    );
-    if ("finished" in listed) return listed.finished;
-    const { plan } = listed;
     counter.cap ??= counter.requests + DETAIL_REQUESTS_PER_POSTING * plan.changed.length;
     let details: Details;
     try {

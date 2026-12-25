@@ -164,6 +164,7 @@ describe.each(boards)(
       const run = () =>
         syncSource(board.source, {
           api,
+          validator: null,
           limiter,
           log,
           runnerId: "test",
@@ -198,6 +199,7 @@ describe.each(boards)(
       const run = () =>
         syncSource(board.source, {
           api,
+          validator: null,
           limiter,
           log,
           runnerId: "test",

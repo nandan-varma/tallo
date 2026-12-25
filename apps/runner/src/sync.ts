@@ -13,6 +13,8 @@ import type { Api } from "./api.ts";
 
 interface SyncOptions {
   api: Api;
+  /** The validator the board stored (`SourceState.listingValidator`); null for a new board. */
+  validator: string | null;
   runnerId: string;
   version: string;
   log: Logger;
@@ -48,7 +50,12 @@ export async function syncSource(source: SourceConfig, options: SyncOptions): Pr
   };
   return collectSource(
     source,
-    { runId: randomUUID(), runnerId: options.runnerId, version: options.version },
+    {
+      runId: randomUUID(),
+      runnerId: options.runnerId,
+      version: options.version,
+      validator: options.validator,
+    },
     engine,
   );
 }

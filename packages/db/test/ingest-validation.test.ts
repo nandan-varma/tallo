@@ -2,8 +2,8 @@ import { prepareJob, slug } from "@tallo/catalog";
 import type { JobFacts, MappedJob, SourceConfig } from "@tallo/contracts";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyJobs, finalize, jdKey, memoryBlobs, schema, startRun } from "../src/index.ts";
-import { testDb } from "../src/testing.ts";
+import { applyJobs, finalize, jdKey, memoryBlobs, schema } from "../src/index.ts";
+import { startRun, testDb } from "../src/testing.ts";
 
 const T = Math.floor(Date.now() / 1000);
 let db: ReturnType<typeof testDb>;

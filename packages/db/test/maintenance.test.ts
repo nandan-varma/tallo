@@ -18,10 +18,9 @@ import {
   retireSources,
   reviveSources,
   schema,
-  startRun,
   sweepJdOrphans,
 } from "../src/index.ts";
-import { inspectJobs, queryPlan, testDb } from "../src/testing.ts";
+import { inspectJobs, queryPlan, startRun, testDb } from "../src/testing.ts";
 
 const NOW = 2_000_000_000;
 const HOUR = 3600;

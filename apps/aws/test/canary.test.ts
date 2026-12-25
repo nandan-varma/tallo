@@ -1,14 +1,10 @@
 import { IngestHttpError, type Outcome } from "@tallo/collect";
-import type { SourceConfig } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
-import { type CanaryDeps, runCanary } from "../src/canary.ts";
+import { type CanaryDeps, type ClaimedBoard, runCanary } from "../src/canary.ts";
 
-const board = (key: string): SourceConfig => ({
-  id: `greenhouse:${key}`,
-  platform: "greenhouse",
-  key,
-  company: key,
-  params: {},
+const board = (key: string): ClaimedBoard => ({
+  source: { id: `greenhouse:${key}`, platform: "greenhouse", key, company: key, params: {} },
+  validator: null,
 });
 const outcome = (over: Partial<Outcome> = {}): Outcome => ({
   seenIds: [],
@@ -33,7 +29,7 @@ function deps(over: Partial<CanaryDeps> = {}) {
       claims.push(limit);
       return ["a", "b", "c"].map(board);
     },
-    collect: async (source, maxRunMs) => {
+    collect: async ({ source }, maxRunMs) => {
       collected.push({ id: source.id, maxRunMs });
       return outcome();
     },
@@ -68,7 +64,7 @@ describe("runCanary", () => {
 
   it("counts partial runs and busy boards without failing", async () => {
     const { d } = deps({
-      collect: async (source) => {
+      collect: async ({ source }) => {
         if (source.key === "a") throw new IngestHttpError(409, "already running");
         return outcome({ listingComplete: source.key !== "b" });
       },
@@ -80,7 +76,7 @@ describe("runCanary", () => {
     let left = 200_000;
     const { d, collected } = deps({
       remainingMs: () => left,
-      collect: async (source) => {
+      collect: async ({ source }) => {
         left -= 60_000;
         collected.push({ id: source.id, maxRunMs: 0 });
         return outcome();
@@ -93,7 +89,7 @@ describe("runCanary", () => {
 
   it("finishes the pass, then throws when a board failed so the alarm fires", async () => {
     const { d, collected } = deps({
-      collect: async (source, maxRunMs) => {
+      collect: async ({ source }, maxRunMs) => {
         collected.push({ id: source.id, maxRunMs });
         if (source.key === "b") throw new Error("API unreachable");
         return outcome();

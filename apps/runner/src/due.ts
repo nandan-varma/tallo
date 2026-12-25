@@ -19,6 +19,8 @@ export interface SourceState {
   lastPostingsAt?: number | null;
   /** Server-computed epoch second the board is due again after a failed or partial run. */
   nextDueAt?: number | null;
+  /** The listing validator the last complete run stored: the next listing may answer 304 to it. */
+  listingValidator: string | null;
 }
 
 /** The per-board state the due checks read. */

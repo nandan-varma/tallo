@@ -113,6 +113,7 @@ describe("deadSources and formatDead", () => {
     id,
     company: id.toUpperCase(),
     status,
+    listingValidator: null,
     consecutiveFailures: failures,
     lastRunAt,
     lastCompleteRunAt: null,

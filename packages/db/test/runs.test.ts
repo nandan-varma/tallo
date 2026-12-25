@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { finalize, listRuns, startRun } from "../src/index.ts";
-import { testDb } from "../src/testing.ts";
+import { finalize, listRuns } from "../src/index.ts";
+import { startRun, testDb } from "../src/testing.ts";
 
 const source = {
   id: "greenhouse:acme",

@@ -1,32 +1,27 @@
-import { slug } from "@tallo/catalog";
-import type { CreateRun, StartedRun, Tier } from "@tallo/contracts";
-import { nextDueAt, SCHEDULE } from "@tallo/contracts";
-import { and, eq, type SQL, sql } from "drizzle-orm";
+import { nextDueAt } from "@tallo/contracts";
+import { and, eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { Db } from "../db.ts";
 import { batch, chunks, jsonIds, nowSeconds } from "../db.ts";
-import { IngestError } from "../ingest-error.ts";
 import { runs, sources } from "../schema.ts";
-import { runOutcome, same } from "./internal.ts";
+import { live, runOutcome } from "./internal.ts";
 
 /**
- * A running run is live while its collector was heard from (start or heartbeat) within the lease and it started
- * less than `runMaxSeconds` ago. The busy check, the start race and the reaper all use this one rule.
+ * Renew the leases of every run one collector holds, in one statement. Answers the ids that are no longer
+ * running (reaped or finished): their collector has lost those boards, and their finalize will be a no-op.
  */
-const live = (now: number, leaseSeconds: number = SCHEDULE.leaseSeconds): SQL =>
-  sql`coalesce(${runs.heartbeatAt}, ${runs.startedAt}) > ${now - leaseSeconds} AND ${runs.startedAt} > ${now - SCHEDULE.runMaxSeconds}`;
-
-/**
- * Renew a running run's lease. Throws 409 when the run is no longer running (reaped or finished): its collector
- * has lost the board and its finalize will be a no-op.
- */
-export async function heartbeatRun(db: Db, runId: string, now = nowSeconds()): Promise<void> {
-  const rows = await db
+export async function heartbeatRuns(
+  db: Db,
+  runIds: readonly string[],
+  now = nowSeconds(),
+): Promise<string[]> {
+  const renewed = await db
     .update(runs)
     .set({ heartbeatAt: now })
-    .where(and(eq(runs.id, runId), sql`${runs.status} = 'running'`))
+    .where(and(sql`${runs.id} IN ${jsonIds([...runIds])}`, sql`${runs.status} = 'running'`))
     .returning({ id: runs.id });
-  if (rows.length === 0) throw new IngestError(409, `Run ${runId} is not running`);
+  const held = new Set(renewed.map((r) => r.id));
+  return runIds.filter((id) => !held.has(id));
 }
 
 /**
@@ -43,141 +38,6 @@ export async function reviveSources(db: Db, ids: string[]): Promise<string[]> {
     .where(and(sql`${sources.id} IN ${jsonIds(ids)}`, sql`${sources.status} != 'retiring'`))
     .returning({ id: sources.id });
   return rows.map((r) => r.id);
-}
-
-interface StartProbe {
-  validator: string | null;
-  status: "active" | "dead" | "retiring";
-  platform: string;
-  key: string;
-  company: string;
-  companySlug: string;
-  params: Record<string, string | number | boolean>;
-  lastListedAt: number | null;
-  lastCompleteRunAt: number | null;
-  tier: Tier;
-  consecutiveFailures: number;
-  failureCount: number;
-  existingId: string | null;
-  busyId: string | null;
-}
-
-/** The fields startRun keeps in sync with the reviewed source config. */
-function configOf(source: CreateRun["source"]) {
-  return {
-    platform: source.platform,
-    key: source.key,
-    company: source.company,
-    companySlug: slug(source.company),
-    params: source.params,
-  };
-}
-
-/** One point read: idempotent replay, retiring source, live holder, and the source state finalize needs. */
-async function probeStart(db: Db, input: CreateRun, now: number): Promise<StartProbe | undefined> {
-  const { source } = input;
-  return (
-    await db
-      .select({
-        validator: sources.listingValidator,
-        status: sources.status,
-        platform: sources.platform,
-        key: sources.key,
-        company: sources.company,
-        companySlug: sources.companySlug,
-        params: sources.params,
-        lastListedAt: sources.lastListedAt,
-        lastCompleteRunAt: sources.lastCompleteRunAt,
-        tier: sources.tier,
-        consecutiveFailures: sources.consecutiveFailures,
-        failureCount: sources.failureCount,
-        existingId: sql<string | null>`(SELECT id FROM ${runs} WHERE id = ${input.runId} LIMIT 1)`,
-        busyId: sql<
-          string | null
-        >`(SELECT id FROM ${runs} WHERE source_id = ${source.id} AND status = 'running' AND ${live(now)} LIMIT 1)`,
-      })
-      .from(sources)
-      .where(eq(sources.id, source.id))
-      .limit(1)
-  )[0];
-}
-
-/** Create the running run row (and write the source config only when it is new or changed). */
-async function createRunningRun(
-  db: Db,
-  input: CreateRun,
-  probe: StartProbe | undefined,
-  now: number,
-): Promise<void> {
-  const { source } = input;
-  const config = configOf(source);
-  const statements: BatchItem<"sqlite">[] = [];
-  if (!probe || !sameConfig(probe, source)) {
-    const fields = { ...config, lastRunAt: now };
-    statements.push(
-      db
-        .insert(sources)
-        .values({ id: source.id, ...fields })
-        .onConflictDoUpdate({ target: sources.id, set: fields }),
-    );
-  } else {
-    // Config is unchanged: record the start without rewriting every config column.
-    statements.push(db.update(sources).set({ lastRunAt: now }).where(eq(sources.id, source.id)));
-  }
-  statements.push(
-    db.insert(runs).values({
-      id: input.runId,
-      sourceId: source.id,
-      runnerId: input.runnerId,
-      collectorVersion: input.collectorVersion,
-      startedAt: input.startedAt,
-      status: "running",
-    }),
-  );
-  await batch(db, statements);
-  // Two starts can both pass the read above. The oldest insert (rowid order) keeps the source; a later one backs out.
-  const holder = (
-    await db
-      .select({ id: runs.id })
-      .from(runs)
-      .where(and(eq(runs.sourceId, source.id), eq(runs.status, "running"), live(now)))
-      .orderBy(sql`rowid`)
-      .limit(1)
-  )[0];
-  if (holder && holder.id !== input.runId) {
-    await db.delete(runs).where(eq(runs.id, input.runId));
-    throw new IngestError(409, `Source ${source.id} is already running (${holder.id})`);
-  }
-}
-
-const sameConfig = (probe: StartProbe, source: CreateRun["source"]): boolean => {
-  const next = configOf(source);
-  return (
-    probe.platform === next.platform &&
-    probe.key === next.key &&
-    probe.company === next.company &&
-    probe.companySlug === next.companySlug &&
-    same(probe.params, next.params)
-  );
-};
-
-/** Idempotent on runId. One running run per source at a time (a stale one is superseded). */
-export async function startRun(db: Db, input: CreateRun, now = nowSeconds()): Promise<StartedRun> {
-  const { source } = input;
-  const probe = await probeStart(db, input, now);
-  if (!probe) {
-    const existing = (
-      await db.select({ id: runs.id }).from(runs).where(eq(runs.id, input.runId)).limit(1)
-    )[0];
-    if (existing) return { validator: null };
-  } else if (probe.existingId) {
-    return { validator: probe.validator ?? null };
-  }
-  if (probe?.status === "retiring") throw new IngestError(409, `Source ${source.id} is retiring`);
-  if (probe?.busyId)
-    throw new IngestError(409, `Source ${source.id} is already running (${probe.busyId})`);
-  await createRunningRun(db, input, probe, now);
-  return { validator: probe?.validator ?? null };
 }
 
 /**

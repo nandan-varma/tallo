@@ -223,6 +223,7 @@ export function createBoardRunner(deps: BoardDeps): RunBoard {
     };
     const outcome = await syncSource(source, {
       api,
+      validator: deps.state.get(source.id)?.listingValidator ?? null,
       log: deps.log,
       limiter: lane.limiterFor(source.platform),
       // The host limiter is the authority on how many requests a host sees, and it follows a live `perHost`;

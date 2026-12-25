@@ -48,9 +48,8 @@ export const createRunSchema = z.object({
 });
 export type CreateRun = z.infer<typeof createRunSchema>;
 
-export const diffSchema = z.object({
-  postings: z.array(z.object({ id: z.string().min(1).max(512), hash: hex64 })).max(50000),
-});
+/** The most postings one listing may carry (the engine's `maxPostings`, and `seenIds` on finalize). */
+export const MAX_LISTED = 200_000;
 
 export const jobsBatchSchema = z.object({
   jobs: z.array(jobFactsSchema).min(1).max(200),
@@ -90,7 +89,7 @@ const issueSchema = z.object({
 
 export const finalizeSchema = z.object({
   /** Every posting id the collection observed (listed), changed or not. */
-  seenIds: z.array(z.string().min(1).max(512)).max(200000),
+  seenIds: z.array(z.string().min(1).max(512)).max(MAX_LISTED),
   listingComplete: z.boolean(),
   detailsComplete: z.boolean(),
   emptyIsAuthoritative: z.boolean(),
@@ -125,13 +124,29 @@ export type Finalize = z.infer<typeof finalizeSchema>;
 export type FinalizeInput = z.input<typeof finalizeSchema>;
 
 /**
- * Second call for a started run: diff its listing and, when nothing changed (or when there is no listing
- * to diff: a 304 or a failed listing), finalize it. A changed board answers its changed ids for
- * `applyJobs` and a later `finalize`.
+ * The one call that starts a run, after the board was listed. The server diffs `postings` and, when nothing
+ * changed (or there is no listing to diff: a 304 or a failed listing), records the run already finished with
+ * `finish`. A changed board opens a running run and answers its changed ids for `applyJobs` and `finalize`.
  */
 export const syncRunSchema = z.object({
+  run: createRunSchema,
   finish: finalizeSchema.omit({ seenIds: true }),
-  postings: diffSchema.shape.postings.optional(),
+  postings: z
+    .array(z.object({ id: z.string().min(1).max(512), hash: hex64 }))
+    .max(MAX_LISTED)
+    .optional(),
+});
+export type SyncRun = z.infer<typeof syncRunSchema>;
+
+/** What starting a run answers: the changed ids to fetch, or the finished run when nothing changed. */
+export interface SyncResult {
+  changed: string[];
+  finalized?: FinalizeResult;
+}
+
+/** Leases a collector renews together: one request a heartbeat for every run it holds. */
+export const heartbeatSchema = z.object({
+  runIds: z.array(z.string().min(8).max(64)).min(1).max(1000),
 });
 
 export interface FinalizeResult {
@@ -143,11 +158,6 @@ export interface FinalizeResult {
   applied: boolean;
   /** Present only when the finalize claimed `progressed`: whether the server accepted the claim. */
   progressed?: boolean;
-}
-
-/** What `startRun` tells the collector: the validator stored for the source, if one is still valid. */
-export interface StartedRun {
-  validator: string | null;
 }
 
 export const CLOSE_AFTER_ABSENT_RUNS = 2;

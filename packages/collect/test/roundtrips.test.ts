@@ -14,7 +14,6 @@ const source: SourceConfig = {
 };
 const ETAG = 'W/"abc"';
 const log = { info() {}, warn() {}, error() {} };
-const meta = (runId: string) => ({ runId, runnerId: "test", version: "t" });
 
 /** A board; with `conditional` it honors If-None-Match, without it always answers the full listing. */
 const board =
@@ -34,7 +33,7 @@ const board =
  */
 function server(opts: { conditional: boolean }) {
   const calls: string[] = [];
-  const uploadedCalls: (string[] | undefined)[] = [];
+  const uploadedCalls: string[][] = [];
   const hashes = new Map<string, string>();
   const blobs = new Set<string>();
   let validator: string | null = null;
@@ -51,13 +50,11 @@ function server(opts: { conditional: boolean }) {
   const diffNow = (postings: { id: string; hash: string }[]) =>
     postings.filter((p) => hashes.get(p.id) !== p.hash).map((p) => p.id);
   const ingest: Ingest = {
-    startRun: note("start", async () => ({ validator })),
-    diff: note("diff", async (_id, postings) => diffNow(postings)),
-    heartbeat: note("heartbeat", async () => {}),
+    hold: () => () => {},
     putJd: note("putJd", async (hash) => void blobs.add(hash)),
     applyJobs: note("jobs", async (_id, jobs, uploaded) => {
       uploadedCalls.push(uploaded);
-      const declared = new Set(uploaded ?? []);
+      const declared = new Set(uploaded);
       const present = (hash: string) => blobs.has(hash) || declared.has(hash);
       const missingBlobs = [...new Set(jobs.map((j) => j.jdHash).filter((h) => !present(h)))];
       const ready = jobs.filter((j) => present(j.jdHash));
@@ -65,21 +62,15 @@ function server(opts: { conditional: boolean }) {
       return { applied: ready.length, missingBlobs, invalid: [], bounded: [] };
     }),
     finalize: note("finalize", finalize),
-    syncRun: note("sync", async (runId, input) => {
-      if (input.postings) {
-        const changed = diffNow(input.postings);
-        if (changed.length) return { changed };
-        return {
-          changed,
-          finalized: await finalize(runId, {
-            ...input.finish,
-            seenIds: input.postings.map((p) => p.id),
-          }),
-        };
-      }
+    syncRun: note("sync", async ({ run, finish, postings }) => {
+      const changed = postings ? diffNow(postings) : [];
+      if (changed.length) return { changed };
       return {
-        changed: [],
-        finalized: await finalize(runId, { ...input.finish, seenIds: [] }),
+        changed,
+        finalized: await finalize(run.runId, {
+          ...finish,
+          seenIds: (postings ?? []).map((p) => p.id),
+        }),
       };
     }),
   };
@@ -91,7 +82,12 @@ function server(opts: { conditional: boolean }) {
   };
   const run = async (id: string) => {
     calls.length = 0;
-    const outcome = await collectSource(source, meta(id), options);
+    // The collector reads the board's stored validator from the source list (or its claim) before it lists.
+    const outcome = await collectSource(
+      source,
+      { runId: id, runnerId: "test", version: "t", validator },
+      options,
+    );
     return { calls: [...calls], outcome };
   };
   return { run, hashes, blobs, uploadedCalls };
@@ -103,7 +99,7 @@ describe("ingest round trips per board", () => {
     const { calls, outcome } = await s.run("run-trips-0001");
     const n = s.blobs.size;
     expect(n).toBeGreaterThan(0);
-    expect(calls).toEqual(["start", "sync", "jobs", ...Array(n).fill("putJd"), "jobs", "finalize"]);
+    expect(calls).toEqual(["sync", "jobs", ...Array(n).fill("putJd"), "jobs", "finalize"]);
     expect(outcome.changed).toBeGreaterThan(0);
     // The engine declares an empty upload set first, then the hashes it just uploaded.
     expect(s.uploadedCalls).toHaveLength(2);
@@ -111,19 +107,19 @@ describe("ingest round trips per board", () => {
     expect(new Set(s.uploadedCalls[1])).toEqual(s.blobs);
   });
 
-  it("changed postings whose descriptions are stored: start, diff, jobs, finalize", async () => {
+  it("changed postings whose descriptions are stored: sync, jobs, finalize", async () => {
     const s = server({ conditional: false });
     await s.run("run-trips-0001");
     s.hashes.clear(); // every fingerprint differs, every description is already stored
     const { calls } = await s.run("run-trips-0002");
-    expect(calls).toEqual(["start", "sync", "jobs", "finalize"]);
+    expect(calls).toEqual(["sync", "jobs", "finalize"]);
   });
 
-  it("an unchanged listing (no 304): start, then one sync call", async () => {
+  it("an unchanged listing (no 304): one call", async () => {
     const combined = server({ conditional: false });
     await combined.run("run-trips-0001");
     const after = await combined.run("run-trips-0002");
-    expect(after.calls).toEqual(["start", "sync"]);
+    expect(after.calls).toEqual(["sync"]);
     expect(after.outcome).toMatchObject({
       listingComplete: true,
       detailsComplete: true,
@@ -133,11 +129,11 @@ describe("ingest round trips per board", () => {
     expect(after.outcome.seenIds.length).toBeGreaterThan(0);
   });
 
-  it("a 304 board: start, then one sync call", async () => {
+  it("a 304 board: one call", async () => {
     const s = server({ conditional: true });
     await s.run("run-trips-0001");
     const { calls, outcome } = await s.run("run-trips-0002");
-    expect(calls).toEqual(["start", "sync"]);
+    expect(calls).toEqual(["sync"]);
     expect(outcome).toMatchObject({ notModified: true, listingComplete: true });
   });
 });
