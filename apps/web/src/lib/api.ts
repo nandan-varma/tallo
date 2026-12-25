@@ -1,11 +1,12 @@
 import { env } from "cloudflare:workers";
 import {
   encodeCursor,
+  publicErrorSchema,
   publicSearchPageSchema,
   type SearchPage,
   type SearchSpec,
 } from "@tallo/contracts";
-import { answer, type EdgeCache, type PublicDeps } from "@/lib/public";
+import { answer, type EdgeCache, normalizedPathAndQuery, type PublicDeps } from "@/lib/public";
 
 /**
  * One request to the internal API: the service binding in production, `API_URL` in local dev. The API's public reads
@@ -35,26 +36,47 @@ export function publicDeps(): PublicDeps {
 
 export const PAGE_SIZE = 20;
 
-/** The `/v1/search?...` path and query for one page of a spec's results. */
+const LIST_PARAMS = ["title", "company", "location", "country"] as const;
+
+/**
+ * The `/v1/search?...` path and query for one page of a spec's results. The cursor is bound to the values the API
+ * receives: the proxy's normalized query (lowercased words, sorted, no repeats), not the spec as typed.
+ */
 export function searchPath(spec: SearchSpec, offset: number): string {
-  const query = {
+  const sort = spec.sort ?? ("relevance" as const);
+  const typed = new URLSearchParams();
+  const lists = {
     title: spec.queries,
     company: spec.companies ?? [],
     location: spec.locations ?? [],
-    // The API checks the cursor against uppercased, capped codes; bind the same values.
-    country: (spec.countries ?? []).slice(0, 8).map((code) => code.toUpperCase()),
-    postedWithin: spec.postedWithin,
-    sort: spec.sort ?? ("relevance" as const),
+    // The API caps country codes at 8.
+    country: (spec.countries ?? []).slice(0, 8),
   };
-  const params = new URLSearchParams();
-  for (const name of ["title", "company", "location", "country"] as const) {
-    for (const value of query[name]) params.append(name, value);
+  for (const name of LIST_PARAMS) for (const value of lists[name]) typed.append(name, value);
+  if (spec.postedWithin !== undefined) typed.set("postedWithin", String(spec.postedWithin));
+  if (sort !== "relevance") typed.set("sort", sort);
+  typed.set("limit", String(PAGE_SIZE));
+  const path = normalizedPathAndQuery(new URL(`/v1/search?${typed}`, "https://tallo.invalid"));
+  if (offset === 0) return path;
+  const sent = new URL(path, "https://tallo.invalid").searchParams;
+  const query = {
+    title: sent.getAll("title"),
+    company: sent.getAll("company"),
+    location: sent.getAll("location"),
+    country: sent.getAll("country"),
+    postedWithin: spec.postedWithin,
+    sort,
+  };
+  return `${path}&cursor=${encodeURIComponent(encodeCursor(query, offset))}`;
+}
+
+/** A search the API answered with an error: `status` is its HTTP status, `message` its public explanation. */
+export class SearchFailed extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
   }
-  if (query.postedWithin !== undefined) params.set("postedWithin", String(query.postedWithin));
-  if (query.sort !== "relevance") params.set("sort", query.sort);
-  params.set("limit", String(PAGE_SIZE));
-  if (offset > 0) params.set("cursor", encodeCursor(query, offset));
-  return `/v1/search?${params}`;
 }
 
 /**
@@ -68,7 +90,13 @@ export async function runSearch(
   deps: PublicDeps = publicDeps(),
 ): Promise<SearchPage> {
   const response = await answer(searchPath(spec, offset), deps);
-  if (!response.ok) throw new Error(`API ${response.status} for /v1/search`);
+  if (!response.ok) {
+    const body = publicErrorSchema.safeParse(await response.json().catch(() => null));
+    throw new SearchFailed(
+      response.status,
+      body.success ? body.data.error.message : `API ${response.status} for /v1/search`,
+    );
+  }
   const page = publicSearchPageSchema.parse(await response.json());
   return {
     hits: page.results,

@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { Db } from "../db.ts";
 import { batch, chunks, jsonIds, nowSeconds } from "../db.ts";
+import { DEDUPE_WINDOW, regroupSource } from "../dedupe.ts";
 import { runs, sources } from "../schema.ts";
 import { live, runOutcome } from "./internal.ts";
 
@@ -54,7 +55,12 @@ export function staleRunsQuery(
   { sources: boards, leaseSeconds }: { sources?: string[]; leaseSeconds?: number } = {},
 ) {
   return db
-    .select({ id: runs.id, sourceId: runs.sourceId, startedAt: runs.startedAt })
+    .select({
+      id: runs.id,
+      sourceId: runs.sourceId,
+      startedAt: runs.startedAt,
+      wrote: sql<number>`${runs.added} + ${runs.changed}`,
+    })
     .from(runs)
     .where(
       and(
@@ -75,8 +81,12 @@ export function staleRunsQuery(
  * board is due again at once. Only the board's latest run updates its health (an older run reaped after a
  * newer one finished must not undo it). A board already dead keeps its dead interval and status. The 404
  * streak and status are left alone (a dead collector says nothing about whether the board exists). A late
- * finalize from the dead collector is then a no-op, because the run is no longer running.
+ * finalize from the dead collector is then a no-op, because the run is no longer running. Rows a reaped run wrote
+ * are regrouped here, since its finalize never will: at most REAP_REGROUP_BOARDS boards a call, so the work stays
+ * bounded; the rest wait for the hourly incremental pass, which walks every updated row.
  */
+const REAP_REGROUP_BOARDS = 10;
+
 export async function reapStaleRuns(
   db: Db,
   now = nowSeconds(),
@@ -84,14 +94,20 @@ export async function reapStaleRuns(
 ): Promise<number> {
   const released = options.released === true;
   const stale = await staleRunsQuery(db, now, options);
-  const byBoard = new Map<string, { ids: string[]; newest: number }>();
+  const byBoard = new Map<
+    string,
+    { ids: string[]; newest: number; wroteSince: number | undefined }
+  >();
   for (const r of stale) {
-    const group = byBoard.get(r.sourceId) ?? { ids: [], newest: 0 };
+    const group = byBoard.get(r.sourceId) ?? { ids: [], newest: 0, wroteSince: undefined };
     group.ids.push(r.id);
     group.newest = Math.max(group.newest, r.startedAt);
+    if (Number(r.wrote) > 0)
+      group.wroteSince = Math.min(group.wroteSince ?? r.startedAt, r.startedAt);
     byBoard.set(r.sourceId, group);
   }
   let reaped = 0;
+  const regroups: [sourceId: string, since: number][] = [];
   for (const boards of chunks([...byBoard.keys()], 50)) {
     // Boards with a newer run than any run reaped here keep the health that run wrote.
     const latest = await db
@@ -166,7 +182,17 @@ export async function reapStaleRuns(
       flips.push(statements.length - 1);
     }
     const results = (await batch(db, statements)) as { id: string }[][];
-    for (const i of flips) reaped += results[i]?.length ?? 0;
+    for (const [n, i] of flips.entries()) {
+      const flipped = results[i]?.length ?? 0;
+      reaped += flipped;
+      const sourceId = boards[n]!;
+      const since = byBoard.get(sourceId)!.wroteSince;
+      // As finalize does, reach back at least DEDUPE_WINDOW: the collector's clock stamps startedAt.
+      if (flipped > 0 && since !== undefined)
+        regroups.push([sourceId, Math.min(since, now - DEDUPE_WINDOW)]);
+    }
   }
+  for (const [sourceId, since] of regroups.slice(0, REAP_REGROUP_BOARDS))
+    await regroupSource(db, sourceId, now, since);
   return reaped;
 }

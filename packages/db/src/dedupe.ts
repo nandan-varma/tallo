@@ -9,16 +9,16 @@ import { IngestError } from "./ingest-error.ts";
 import { jobs, regroupProgress, regroupState, sources } from "./schema.ts";
 
 /**
- * Regroups the keys this source's finalize can change, so its closures, reopens and freshness take
- * effect now instead of at the next hourly pass. Normally that is the keys of the rows
- * written in the window (the run just wrote them). When the source comes back from stale, it is every
- * key the source has. Writes only rows whose `dup_of` changes.
+ * Regroups the keys a run of this source can have changed, so its writes, closures, reopens and freshness take
+ * effect now instead of at the next hourly pass. Normally that is the keys of the rows written since `since` (the
+ * run's start). With `since` null (the source came back from stale) it is every key of its open rows. Writes only
+ * rows whose `dup_of` changes.
  */
 export async function regroupSource(
   db: Db,
   sourceId: string,
   now: number,
-  recovered: boolean,
+  since: number | null,
 ): Promise<number> {
   const rows = await db
     .selectDistinct({ key: jobs.dedupeKey })
@@ -28,7 +28,7 @@ export async function regroupSource(
         eq(jobs.sourceId, sourceId),
         isNotNull(jobs.dedupeKey),
         // A recovered source regroups its open rows; closed rows no longer take part in a group.
-        recovered ? isNull(jobs.closedAt) : gte(jobs.updatedAt, now - DEDUPE_WINDOW),
+        since === null ? isNull(jobs.closedAt) : gte(jobs.updatedAt, since),
       ),
     );
   const keys = rows.flatMap((r) => (r.key === null ? [] : [r.key]));
@@ -473,7 +473,9 @@ export async function rebuildDuplicates(
     ? resumeRegroup(opts.after, now)
     : ((await storedRegroupCursor(db, now)) ?? (await freshRegroupCursor(db, now)));
   const { keys, next } = await incrementalPage(db, cursor, limit);
-  const changed = await regroup(db, keys, cursor.at - STALE_HIDE_DAYS * 86400);
+  // Freshness is judged now, as finalize judges it: a pass can run for days, and a group built from its start time
+  // would undo what finalize regrouped since.
+  const changed = await regroup(db, keys, now - STALE_HIDE_DAYS * 86400);
   if (next === null) {
     // One batch: the pass is complete, so its checkpoint is recorded and its progress row goes.
     await batch(db, [

@@ -65,6 +65,13 @@ export async function smoke(
     check(ok, `search ${query}: ${result.status} in ${result.ms} ms`);
   }
 
+  // The search page's second page: its cursor must match the query the proxy normalizes (case, order).
+  const second = await get(`${site}/?title=Software+Engineer&title=Data+Engineer&offset=20`);
+  check(
+    second.status === 200 && !second.body.includes("Search is unavailable"),
+    `search page 2 with mixed-case titles: ${second.status}`,
+  );
+
   for (const path of [
     "/v1/search?title=engineer",
     "/v1/jobs/1",

@@ -215,6 +215,7 @@ export async function syncRun(db: Db, input: SyncRun, now = nowSeconds()): Promi
   const finalized = await finishCore(db, {
     runId: run.runId,
     sourceId: run.source.id,
+    startedAt: run.startedAt,
     added: 0,
     changed: 0,
     before: beforeOf(p),

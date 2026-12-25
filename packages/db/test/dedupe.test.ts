@@ -2,7 +2,7 @@ import { STALE_HIDE_DAYS } from "@tallo/contracts";
 import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { crossedKeys, laterCrossedSources } from "../src/dedupe.ts";
-import { finalize, listVariants, rebuildDuplicates, schema } from "../src/index.ts";
+import { finalize, listVariants, reapStaleRuns, rebuildDuplicates, schema } from "../src/index.ts";
 import { getJob, inspectJobs, queryPlan, startRun, testDb } from "../src/testing.ts";
 
 const DAY = 86400;
@@ -430,5 +430,123 @@ describe("incremental pass", () => {
     expect(details).toContain("jobs_updated_idx");
     expect(details).toContain("jobs_dup_of_idx");
     expect(details).not.toMatch(/SCAN/);
+  });
+});
+
+describe("regrouping a long run's writes", () => {
+  beforeEach(sources);
+
+  const LONG_RUN = {
+    source: { id: FRESH, platform: "lever", key: FRESH, company: "Acme", params: {} },
+    runnerId: "test",
+    collectorVersion: "1",
+    startedAt: NOW - 6 * 3600,
+  };
+
+  /** a is an old canonical; b joins its key five hours before NOW, written by a run that started six hours before. */
+  async function lateDuplicate(runId: string) {
+    const a = await row({ updatedAt: NOW - 10 * DAY });
+    await rebuild({ full: true });
+    const b = await row({ updatedAt: NOW - 5 * 3600 });
+    await startRun(db, { ...LONG_RUN, runId }, LONG_RUN.startedAt);
+    await db.update(schema.runs).set({ added: 1 }).where(eq(schema.runs.id, runId));
+    expect(await dupOf(b)).toBeUndefined();
+    return { a, b };
+  }
+
+  it("finalize regroups rows written since the run started, not only the last few hours", async () => {
+    const { a, b } = await lateDuplicate("run-long-final");
+    await finalize(
+      db,
+      "run-long-final",
+      {
+        seenIds: [`p${a}`, `p${b}`],
+        listingComplete: true,
+        detailsComplete: true,
+        emptyIsAuthoritative: false,
+        requests: 1,
+        finishedAt: NOW,
+        issues: [],
+        boardNotFound: false,
+      },
+      NOW,
+    );
+    expect(await dupOf(b)).toBe(a);
+    expect(await visibleIds()).toEqual([a]);
+  });
+
+  it("a reaped run's writes are regrouped, since its finalize never comes", async () => {
+    const { a, b } = await lateDuplicate("run-long-reaped");
+    expect(await reapStaleRuns(db, NOW)).toBe(1);
+    expect(await dupOf(b)).toBe(a);
+    expect(await visibleIds()).toEqual([a]);
+  });
+
+  it("a partial finalize regroups the run's writes too", async () => {
+    const { a, b } = await lateDuplicate("run-long-partial");
+    await finalize(
+      db,
+      "run-long-partial",
+      {
+        seenIds: [`p${b}`],
+        listingComplete: false,
+        detailsComplete: true,
+        emptyIsAuthoritative: false,
+        requests: 1,
+        finishedAt: NOW,
+        issues: [],
+        boardNotFound: false,
+      },
+      NOW,
+    );
+    expect(await dupOf(b)).toBe(a);
+  });
+
+  it("reaps several boards and regroups only the board whose run wrote rows", async () => {
+    const OTHER = "other";
+    await db.insert(schema.sources).values({
+      id: OTHER,
+      platform: "lever",
+      key: OTHER,
+      company: "Acme",
+      companySlug: "acme",
+      params: {},
+      lastListedAt: NOW,
+    });
+    // The other board's run wrote nothing; FRESH's run wrote b.
+    await startRun(
+      db,
+      {
+        ...LONG_RUN,
+        source: { ...LONG_RUN.source, id: OTHER, key: OTHER },
+        runId: "run-idle-reaped",
+      },
+      LONG_RUN.startedAt - 60,
+    );
+    const { a, b } = await lateDuplicate("run-busy-reaped");
+    expect(await reapStaleRuns(db, NOW)).toBe(2);
+    expect(await dupOf(b)).toBe(a);
+  });
+
+  it("an incremental pass judges source freshness now, not when the pass started", async () => {
+    const CROSSED = "crossed";
+    // Fresh when the pass started two days ago, stale now.
+    await db.insert(schema.sources).values({
+      id: CROSSED,
+      platform: "lever",
+      key: CROSSED,
+      company: "Acme",
+      companySlug: "acme",
+      params: {},
+      lastListedAt: NOW - (STALE_HIDE_DAYS + 1) * DAY,
+    });
+    const at = NOW - 2 * DAY;
+    const since = at - DAY;
+    const a = await row({ updatedAt: since + 10 });
+    const b = await row({ updatedAt: since + 20, sourceId: CROSSED });
+    const cursor = `i1:${JSON.stringify({ at, since, phase: "updated", updatedAt: since, id: 0, duplicateId: 0, source: "", posting: "" })}`;
+    await rebuild({ after: cursor });
+    expect(await dupOf(b)).toBeUndefined();
+    expect(await dupOf(a)).toBeUndefined();
   });
 });

@@ -10,8 +10,8 @@ vi.mock("cloudflare:workers", () => ({
   },
 }));
 
-import { encodeCursor, LLMS_EXAMPLES } from "@tallo/contracts";
-import { runSearch } from "@/lib/api";
+import { decodeCursor, encodeCursor, LLMS_EXAMPLES } from "@tallo/contracts";
+import { runSearch, SearchFailed } from "@/lib/api";
 import { handlePublic } from "@/lib/public";
 import {
   formatPay,
@@ -247,6 +247,36 @@ describe("runSearch", () => {
     expect(new URL(url).searchParams.get("cursor")).toBe(cursor);
   });
 
+  it("binds the cursor to the normalized query the API receives, whatever the typed case and order", async () => {
+    const fetchMock = vi.fn(async () => apiPage([LLMS_EXAMPLES.search.results[0]!], null));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await runSearch(
+      {
+        queries: ["Software Engineer", "Data  Engineer", "software engineer"],
+        companies: ["Stripe"],
+        locations: ["New York", "Remote"],
+        countries: ["us", "ca"],
+        postedWithin: 14,
+        sort: "recent",
+      },
+      20,
+    );
+
+    const [url] = fetchMock.mock.calls[0] as unknown as [string];
+    const sent = new URL(url).searchParams;
+    const query = {
+      title: sent.getAll("title"),
+      company: sent.getAll("company"),
+      location: sent.getAll("location"),
+      country: sent.getAll("country"),
+      postedWithin: 14,
+      sort: "recent" as const,
+    };
+    expect(query.title).toEqual(["data engineer", "software engineer"]);
+    expect(decodeCursor(sent.get("cursor") ?? "", query)).toBe(20);
+  });
+
   it("serves a repeat search from the edge cache, without calling the API", async () => {
     const stored = new Map<string, Response>();
     const cache = {
@@ -293,6 +323,19 @@ describe("runSearch", () => {
     await expect(runSearch({ queries: ["data engineer"] }, 0)).rejects.toThrow(
       "API 503 for /v1/search",
     );
+  });
+
+  it("carries the API's status and explanation when it refuses the search", async () => {
+    const refusal = {
+      error: { code: "invalid_parameter", message: "title: use letters or digits.", hint: "" },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(refusal, { status: 400 })),
+    );
+    const error = await runSearch({ queries: ["--"] }, 0).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SearchFailed);
+    expect(error).toMatchObject({ status: 400, message: "title: use letters or digits." });
   });
 });
 
