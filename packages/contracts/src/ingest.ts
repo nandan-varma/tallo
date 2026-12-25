@@ -55,11 +55,10 @@ export const diffSchema = z.object({
 export const jobsBatchSchema = z.object({
   jobs: z.array(jobFactsSchema).min(1).max(200),
   /**
-   * Description hashes the caller has just uploaded for this batch (possibly empty on the first call).
-   * Present: the caller follows the upload-then-resend protocol, so unreferenced hashes not in this
-   * list are reported missing without an R2 HEAD. Omitted by older callers: the server checks R2.
+   * Description hashes the caller has just uploaded for this batch (empty on the first call). Unreferenced
+   * hashes not in this list are reported missing without an R2 HEAD; the caller uploads and re-sends them.
    */
-  uploaded: z.array(hex64).max(200).optional(),
+  uploaded: z.array(hex64).max(200),
 });
 
 /** Most descriptions in one batch upload: one request instead of one each, under the zone's per-IP request limit. */
@@ -140,12 +139,9 @@ export interface FinalizeResult {
   closureApplied: boolean;
   closed: number;
   reopened: number;
-  /**
-   * False when the run was no longer `running` (already finished or reaped) and this finalize was a no-op.
-   * Absent from older API responses, where absence means the finalize was applied.
-   */
-  applied?: boolean;
-  /** True only when the server accepted the finalize's `progressed` claim; absent on older API responses. */
+  /** False when the run was no longer `running` (already finished or reaped) and this finalize was a no-op. */
+  applied: boolean;
+  /** Present only when the finalize claimed `progressed`: whether the server accepted the claim. */
   progressed?: boolean;
 }
 

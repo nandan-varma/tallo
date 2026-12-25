@@ -75,6 +75,7 @@ async function ingest(runId: string, jobs: MappedJob[], now: number) {
     runId,
     prepared.map((p) => p.facts),
     now,
+    { uploaded: prepared.map((p) => p.facts.jdHash) },
   );
 }
 /** One complete run: apply `jobs`, then finalize with `seen` listed. */
@@ -103,7 +104,7 @@ describe("re-applying what is stored", () => {
     expect(writeCost(db).rows - before.rows).toBe(1);
   });
 
-  it("does not check the blob store for a description the row already stores", async () => {
+  it("never checks the blob store for a stored description, and re-checks an uploaded one once", async () => {
     const jobs = ids(3).map((i) => mapped(i));
     await sync(
       jobs,
@@ -126,16 +127,26 @@ describe("re-applying what is stored", () => {
       runId,
       prepared.map((p) => p.facts),
       T + DAY,
+      { uploaded: [] },
     );
     expect(checked).toEqual([]);
 
-    // A description the rows do not store yet is still checked, once.
+    // A description the caller did not upload is reported missing without a check. One it uploaded is applied, then
+    // checked once after the batch: an upload alone does not protect it from a GC drain that raced it.
     const changed = await prepareJob(
       mapped("0", { description: "new words" }),
       source,
       "a".repeat(64),
     );
-    await applyJobs(db, counting, runId, [changed.facts], T + DAY);
+    expect(
+      await applyJobs(db, counting, runId, [changed.facts], T + DAY, { uploaded: [] }),
+    ).toMatchObject({ applied: 0, missingBlobs: [changed.facts.jdHash] });
+    await blobs.put(jdKey(changed.facts.jdHash), changed.jd);
+    expect(
+      await applyJobs(db, counting, runId, [changed.facts], T + DAY, {
+        uploaded: [changed.facts.jdHash],
+      }),
+    ).toMatchObject({ applied: 1, missingBlobs: [] });
     expect(checked).toEqual([jdKey(changed.facts.jdHash)]);
   });
 });

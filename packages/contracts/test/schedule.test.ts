@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { leaseUntil, nextDueAt, SCHEDULE, tierFor } from "../src/schedule.ts";
+import { leaseUntil, nextDueAt, SCHEDULE, TIERS, tierFor } from "../src/schedule.ts";
 
 const DAY = 86400;
 const HOUR = 3600;
@@ -24,7 +24,6 @@ describe("nextDueAt", () => {
     };
     expect(nextDueAt({ ...complete, tier: "hot" })).toBe(t0 + DAY);
     expect(nextDueAt({ ...complete, tier: "normal" })).toBe(t0 + DAY);
-    expect(nextDueAt({ ...complete, tier: "rare" })).toBe(t0 + DAY);
   });
 
   it("a complete run ignores earlier failures: the back-off is over", () => {
@@ -32,7 +31,7 @@ describe("nextDueAt", () => {
   });
 
   it("a dead board waits thirty days, whatever its tier", () => {
-    for (const tier of ["hot", "normal", "rare"] as const) {
+    for (const tier of TIERS) {
       expect(
         nextDueAt({ tier, outcome: "dead", finishedAt: t0, failures: 3, neverListed: false }),
       ).toBe(t0 + 30 * DAY);
@@ -49,7 +48,7 @@ describe("nextDueAt", () => {
   });
 
   it("the back-off ladder is the same for every tier", () => {
-    for (const tier of ["hot", "normal", "rare"] as const) {
+    for (const tier of TIERS) {
       expect(nextDueAt({ ...failed(2), tier })).toBe(t0 + 3 * HOUR);
     }
   });

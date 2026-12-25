@@ -66,6 +66,7 @@ async function write(runId: string, ids: string[], now: number) {
     runId,
     prepared.map((p) => p.facts),
     now,
+    { uploaded: prepared.map((p) => p.facts.jdHash) },
   );
 }
 const stored = async () =>

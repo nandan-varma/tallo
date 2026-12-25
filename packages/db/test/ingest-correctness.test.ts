@@ -71,6 +71,7 @@ async function ingest(runId: string, jobs: MappedJob[], now = T + 1000) {
     runId,
     prepared.map((p) => p.facts),
     now,
+    { uploaded: prepared.map((p) => p.facts.jdHash) },
   );
 }
 const board = async () =>
@@ -160,7 +161,7 @@ describe("purge versus applyJobs blob reuse", () => {
     const run = await start(T + 1000);
     const [p] = await prepare([mapped("1")]);
     await blobs.put(jdKey(p!.facts.jdHash), p!.jd);
-    await applyJobs(db, blobs, run, [p!.facts], T + 1000);
+    await applyJobs(db, blobs, run, [p!.facts], T + 1000, { uploaded: [p!.facts.jdHash] });
     await db.update(schema.jobs).set({ closedAt: T });
     return p!;
   };
@@ -206,7 +207,7 @@ describe("purge versus applyJobs blob reuse", () => {
       }
       return had;
     };
-    const result = await applyJobs(db, blobs, run, [p!.facts], T + 1000);
+    const result = await applyJobs(db, blobs, run, [p!.facts], T + 1000, { uploaded: [] });
     expect(result.missingBlobs).toEqual([p!.facts.jdHash]);
     // The posting is sent again by the next diff, so the runner re-uploads its description.
     expect(await diff(db, run, [{ id: "1", hash: p!.facts.sourceHash }])).toEqual(["1"]);

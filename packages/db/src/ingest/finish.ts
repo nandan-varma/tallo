@@ -1,4 +1,4 @@
-import type { Finalize, FinalizeInput, FinalizeResult } from "@tallo/contracts";
+import type { Finalize, FinalizeInput, FinalizeResult, Tier } from "@tallo/contracts";
 import {
   CLOSE_AFTER_ABSENT_RUNS,
   DEAD_AFTER_NOT_FOUND_RUNS,
@@ -19,7 +19,7 @@ interface SourceBefore {
   lastListedAt: number | null;
   lastCompleteRunAt: number | null;
   status: string;
-  tier: "hot" | "normal" | "rare";
+  tier: Tier;
   consecutiveFailures: number;
   failureCount: number;
   listingValidator: string | null;

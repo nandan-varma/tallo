@@ -1,5 +1,5 @@
 import { slug } from "@tallo/catalog";
-import type { CreateRun, StartedRun } from "@tallo/contracts";
+import type { CreateRun, StartedRun, Tier } from "@tallo/contracts";
 import { nextDueAt, SCHEDULE } from "@tallo/contracts";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -55,7 +55,7 @@ interface StartProbe {
   params: Record<string, string | number | boolean>;
   lastListedAt: number | null;
   lastCompleteRunAt: number | null;
-  tier: "hot" | "normal" | "rare";
+  tier: Tier;
   consecutiveFailures: number;
   failureCount: number;
   existingId: string | null;

@@ -74,6 +74,7 @@ async function ingest(runId: string, jobs: MappedJob[], hash = "a".repeat(64), n
     runId,
     prepared.map((p) => p.facts),
     now,
+    { uploaded: prepared.map((p) => p.facts.jdHash) },
   );
 }
 
@@ -111,7 +112,7 @@ describe("ingest", () => {
   it("skips jobs whose JD blob is missing and reports the hash", async () => {
     const run = await start();
     const [p] = [await prepareJob(mapped("1"), source, "a".repeat(64))];
-    const result = await applyJobs(db, blobs, run, [p!.facts], T + 1000);
+    const result = await applyJobs(db, blobs, run, [p!.facts], T + 1000, { uploaded: [] });
     expect(result).toEqual({
       applied: 0,
       invalid: [],

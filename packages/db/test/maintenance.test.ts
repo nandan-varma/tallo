@@ -245,7 +245,11 @@ describe("blob GC", () => {
       NOW,
     );
     await blobs.put(jdKey(prepared.facts.jdHash), prepared.jd);
-    expect(await applyJobs(db, blobs, runId, [prepared.facts], NOW)).toMatchObject({
+    expect(
+      await applyJobs(db, blobs, runId, [prepared.facts], NOW, {
+        uploaded: [prepared.facts.jdHash],
+      }),
+    ).toMatchObject({
       applied: 1,
     });
     // Simulate a lost blob with a ready queue row while the job still references it.
@@ -269,10 +273,12 @@ describe("blob GC", () => {
     ]);
 
     // Next ingest treats the marked row as needing its description checked/re-uploaded.
-    const next = await applyJobs(db, blobs, runId, [prepared.facts], NOW + 1);
+    const next = await applyJobs(db, blobs, runId, [prepared.facts], NOW + 1, { uploaded: [] });
     expect(next).toMatchObject({ applied: 0, missingBlobs: [prepared.facts.jdHash] });
     await blobs.put(jdKey(prepared.facts.jdHash), prepared.jd);
-    const fixed = await applyJobs(db, blobs, runId, [prepared.facts], NOW + 2);
+    const fixed = await applyJobs(db, blobs, runId, [prepared.facts], NOW + 2, {
+      uploaded: [prepared.facts.jdHash],
+    });
     expect(fixed).toMatchObject({ applied: 1, missingBlobs: [] });
 
     // A later drain now sees the hash referenced AND present, and drops the queue row.
@@ -307,7 +313,9 @@ describe("blob GC", () => {
       NOW,
     );
     await blobs.put(jdKey(oldJob.facts.jdHash), oldJob.jd);
-    expect(await applyJobs(db, blobs, runId, [oldJob.facts], NOW)).toMatchObject({ applied: 1 });
+    expect(
+      await applyJobs(db, blobs, runId, [oldJob.facts], NOW, { uploaded: [oldJob.facts.jdHash] }),
+    ).toMatchObject({ applied: 1 });
     await db.insert(schema.blobGc).values({ hash: oldJob.facts.jdHash, queuedAt: NOW - 2 * HOUR });
 
     // Inside applyJobs' batch: the blob vanishes and an hourly drain repairs source_hash; then the
@@ -330,7 +338,9 @@ describe("blob GC", () => {
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
     let applied: Awaited<ReturnType<typeof applyJobs>>;
     try {
-      applied = await applyJobs(racing, blobs, runId, [newJob.facts], NOW);
+      applied = await applyJobs(racing, blobs, runId, [newJob.facts], NOW, {
+        uploaded: [newJob.facts.jdHash],
+      });
     } finally {
       quiet.mockRestore();
     }
@@ -366,10 +376,14 @@ describe("blob GC", () => {
     ]);
 
     // Next ingest reports missing, re-uploads, applies; the following drain confirms and drops it.
-    const missing = await applyJobs(db, blobs, runId, [newJob.facts], NOW + HOUR + 2);
+    const missing = await applyJobs(db, blobs, runId, [newJob.facts], NOW + HOUR + 2, {
+      uploaded: [],
+    });
     expect(missing).toMatchObject({ applied: 0, missingBlobs: [newJob.facts.jdHash] });
     await blobs.put(jdKey(newJob.facts.jdHash), newJob.jd);
-    const fixed = await applyJobs(db, blobs, runId, [newJob.facts], NOW + HOUR + 3);
+    const fixed = await applyJobs(db, blobs, runId, [newJob.facts], NOW + HOUR + 3, {
+      uploaded: [newJob.facts.jdHash],
+    });
     expect(fixed).toMatchObject({ applied: 1, missingBlobs: [] });
     const confirmed = await drainBlobGc(db, blobs, NOW + 2 * HOUR + 2);
     expect(confirmed).toMatchObject({ selected: 1, referenced: 1, repaired: 0, deleted: 0 });
@@ -459,7 +473,7 @@ describe("retiring source state", () => {
       registered: 1,
       skippedRetiring: [source.id],
     });
-    expect(await sourceRow()).toMatchObject({ status: "retiring", tier: "rare" });
+    expect(await sourceRow()).toMatchObject({ status: "retiring", tier: "normal" });
     const [activeRow] = await db
       .select()
       .from(schema.sources)

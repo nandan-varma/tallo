@@ -425,54 +425,6 @@ describe("run time limit", () => {
     );
   });
 
-  it("treats an older API response without applied as applied", async () => {
-    let now = 1_800_000_000;
-    const step = 20;
-    const board: SourceConfig = {
-      id: "bamboohr:big",
-      platform: "bamboohr",
-      key: "big",
-      company: "Big",
-      params: {},
-    };
-    const template = JSON.parse(fx("bamboohr-list")).result[0];
-    const result = Array.from({ length: 8 }, (_, i) => ({ ...template, id: String(1000 + i) }));
-    const fetchImpl: typeof fetch = async (input) => {
-      const url = new URL(input instanceof Request ? input.url : String(input));
-      if (url.pathname.endsWith("/careers/list"))
-        return new Response(JSON.stringify({ meta: { totalCount: result.length }, result }));
-      now += step;
-      return new Response(fx("bamboohr-detail"));
-    };
-    const oldResult: FinalizeResult = {
-      status: "partial",
-      closureApplied: false,
-      closed: 0,
-      reopened: 0,
-    };
-    const { ingest, calls } = fakeIngest();
-    ingest.finalize = async (_runId, body) => {
-      calls.finalize.push(body);
-      return oldResult;
-    };
-    const outcome = await collectSource(board, meta, {
-      ...options(ingest),
-      fetch: fetchImpl,
-      detailConcurrency: 1,
-      now: () => now,
-      maxRunMs: 60_000,
-    });
-    expect(outcome).toMatchObject({
-      listingComplete: false,
-      detailsComplete: false,
-      stoppedByBudget: true,
-      progressed: true,
-    });
-    expect(outcome.notApplied).toBeUndefined();
-    expect(outcome.issues.some((i) => /no longer running/.test(i.message))).toBe(false);
-    expect(calls.finalize).toHaveLength(1);
-  });
-
   it("does not continue a budget stop when the server rejects progressed", async () => {
     let now = 1_800_000_000;
     const board: SourceConfig = {

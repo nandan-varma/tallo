@@ -19,6 +19,7 @@ import {
   jdKey,
   listRuns,
   listSources,
+  nowSeconds,
   rebuildDuplicates,
   runsSearchSchema,
   startRun,
@@ -185,16 +186,7 @@ export function ingestRoutes({
 
   routes.post("/v1/runs/:id/jobs", write, zValidator("json", jobsBatchSchema), async (c) => {
     const { jobs, uploaded } = c.req.valid("json");
-    return c.json(
-      await applyJobs(
-        db,
-        blobs,
-        c.req.param("id"),
-        jobs,
-        undefined,
-        uploaded === undefined ? undefined : { uploaded },
-      ),
-    );
+    return c.json(await applyJobs(db, blobs, c.req.param("id"), jobs, nowSeconds(), { uploaded }));
   });
 
   routes.post("/v1/runs/:id/finalize", write, zValidator("json", finalizeSchema), async (c) =>

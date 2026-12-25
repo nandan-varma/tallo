@@ -232,16 +232,4 @@ describe("uploaded descriptions skip R2 HEADs", () => {
     ).toMatchObject({ applied: 0, missingBlobs: [p.facts.jdHash] });
     expect(fourth.checked).toEqual([jdKey(p.facts.jdHash)]);
   });
-
-  it("keeps the old HEAD check for callers that do not declare uploaded hashes", async () => {
-    const runId = await start(source("legacy"));
-    const p = await prepare(source("legacy"), "1");
-    await blobs.put(jdKey(p.facts.jdHash), p.jd);
-    const { checked, store } = counting();
-    expect(await applyJobs(db, store, runId, [p.facts], T)).toMatchObject({
-      applied: 1,
-      missingBlobs: [],
-    });
-    expect(checked).toContain(jdKey(p.facts.jdHash));
-  });
 });

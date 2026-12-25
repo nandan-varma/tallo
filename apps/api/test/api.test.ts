@@ -202,48 +202,6 @@ describe("api", () => {
     expect((await app.request("/v1/admin/dedupe", { method: "POST", headers })).status).toBe(401);
   });
 
-  it("answers legacy raw-pack uploads with 404 and still accepts the old finalize body as partial", async () => {
-    const { call, db } = setup();
-    const runId = "run-old-client-1";
-    expect(
-      (
-        await call("/v1/runs", INGEST, {
-          method: "POST",
-          json: { runId, source, runnerId: "mac", collectorVersion: "t", startedAt: now() },
-        })
-      ).status,
-    ).toBe(201);
-
-    const raw = await call(`/v1/runs/${runId}/raw`, INGEST, {
-      method: "PUT",
-      body: new Uint8Array([1, 2, 3]),
-    });
-    expect(raw.status).toBe(404);
-    expect(await raw.text()).toBe("404 Not Found");
-    let [run] = await db.select().from(schema.runs).where(eq(schema.runs.id, runId));
-    expect(run?.status).toBe("running");
-
-    const finalized = await call(`/v1/runs/${runId}/finalize`, INGEST, {
-      method: "POST",
-      json: {
-        seenIds: [],
-        listingComplete: false,
-        detailsComplete: false,
-        emptyIsAuthoritative: false,
-        requests: 1,
-        finishedAt: now(),
-        rawKey: null,
-        issues: [{ code: "http", message: "Upload failed: 404 Not Found" }],
-        boardNotFound: false,
-        notModified: false,
-      },
-    });
-    expect(finalized.status).toBe(200);
-    expect(await finalized.json()).toMatchObject({ status: "partial", closureApplied: false });
-    [run] = await db.select().from(schema.runs).where(eq(schema.runs.id, runId));
-    expect(run?.status).toBe("partial");
-  });
-
   it("no longer serves the free-text feed or the POST search", async () => {
     const { call } = setup();
     expect((await call("/v1/jobs?q=software", null)).status).toBe(404);
@@ -334,7 +292,10 @@ describe("api", () => {
 
     // Applying before uploading the blob reports it as missing.
     const early = await (
-      await call(`/v1/runs/${runId}/jobs`, INGEST, { method: "POST", json: { jobs: [job.facts] } })
+      await call(`/v1/runs/${runId}/jobs`, INGEST, {
+        method: "POST",
+        json: { jobs: [job.facts], uploaded: [] },
+      })
     ).json();
     expect(early).toEqual({
       applied: 0,
@@ -359,7 +320,7 @@ describe("api", () => {
       await (
         await call(`/v1/runs/${runId}/jobs`, INGEST, {
           method: "POST",
-          json: { jobs: [job.facts] },
+          json: { jobs: [job.facts], uploaded: [job.facts.jdHash] },
         })
       ).json(),
     ).toEqual({ applied: 1, invalid: [], bounded: [], missingBlobs: [] });
@@ -519,7 +480,7 @@ describe("api", () => {
     await call(`/v1/blobs/jd/${austin.facts.jdHash}`, INGEST, { method: "PUT", body: austin.jd });
     await call(`/v1/runs/${runId}/jobs`, INGEST, {
       method: "POST",
-      json: { jobs: [austin.facts, denver.facts] },
+      json: { jobs: [austin.facts, denver.facts], uploaded: [austin.facts.jdHash] },
     });
 
     // Ingest stores the key the runner computed; the rebuild groups the two rows.
