@@ -206,7 +206,7 @@ struct PopoverRenderTests {
     let object: [String: Any] = [
       "updatedAt": iso(now),
       "staleHours": 24,
-      "heavyStaleHours": 48,
+      "heavyStaleHours": 24,
       "hours": 4,
       "lanes": [
         "greenhouse": ["heavy": false, "dueAt": due, "waitedAt": waited],

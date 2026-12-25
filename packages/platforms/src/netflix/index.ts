@@ -86,73 +86,86 @@ export const netflix: Platform = {
   },
 
   async *list(source, ctx) {
-    const seen = new Set<string>();
-    let total: number | undefined;
-    for (let start = 0; ; start += PAGE) {
-      const { data } = await ctx.http.getJson(pageUrl(source, start));
-      const page = rows(obj(data).positions, "positions");
-      const count = num(obj(data).count);
-      if (count === undefined || !Number.isInteger(count) || count < 0)
-        throw new SchemaError("Netflix listing has no valid count");
-      // A count that moves while paging means the result order was not stable. Reading on could
-      // silently skip a posting, so the run is incomplete rather than an inferred closure. This is a
-      // transient pagination gap, not a schema error: the next attempt lists again.
-      if (total === undefined) total = count;
-      else if (count !== total) {
-        ctx.record({
-          code: "pagination",
-          message: `Netflix listing count changed from ${total} to ${count}`,
-        });
-        return { complete: false, emptyIsAuthoritative: false };
-      }
-      if (page.length > PAGE)
-        throw new SchemaError(
-          `Netflix page ${start} returned ${page.length} rows, more than ${PAGE}`,
-        );
-
-      if (page.length === 0) {
-        if (seen.size !== total) {
+    // Postings are yielded as they arrive, so a restarted pass must not yield the same id twice.
+    const emitted = new Set<string>();
+    const MAX_PASSES = 3;
+    for (let pass = 1; pass <= MAX_PASSES; pass++) {
+      const seen = new Set<string>();
+      let total: number | undefined;
+      let restart = false;
+      for (let start = 0; ; start += PAGE) {
+        const { data } = await ctx.http.getJson(pageUrl(source, start));
+        const page = rows(obj(data).positions, "positions");
+        const count = num(obj(data).count);
+        if (count === undefined || !Number.isInteger(count) || count < 0)
+          throw new SchemaError("Netflix listing has no valid count");
+        // A count that moves while paging means the result order was not stable. Reading on could
+        // silently skip a posting, so start over from the first page; a full stable pass is required
+        // before claiming the listing is whole.
+        if (total === undefined) total = count;
+        else if (count !== total) {
           ctx.record({
             code: "pagination",
-            message: `Netflix listing ended at ${seen.size} of ${total} postings (start ${start})`,
+            message: `Netflix listing count changed from ${total} to ${count}`,
+          });
+          restart = true;
+          break;
+        }
+        if (page.length > PAGE)
+          throw new SchemaError(
+            `Netflix page ${start} returned ${page.length} rows, more than ${PAGE}`,
+          );
+
+        if (page.length === 0) {
+          if (seen.size !== total) {
+            ctx.record({
+              code: "pagination",
+              message: `Netflix listing ended at ${seen.size} of ${total} postings (start ${start})`,
+            });
+            return { complete: false, emptyIsAuthoritative: false };
+          }
+          // The API 404s an unknown domain, so a 200 with count 0 really is an empty board.
+          return { complete: true, emptyIsAuthoritative: true };
+        }
+
+        for (const job of page) {
+          const postingId = id(job.id);
+          if (!postingId || !/^\d+$/.test(postingId))
+            throw new SchemaError(`Netflix posting at start ${start} has no numeric id`);
+          if (seen.has(postingId)) {
+            ctx.record({
+              code: "pagination",
+              message: `Netflix listing repeated posting ${postingId} at start ${start}`,
+            });
+            restart = true;
+            break;
+          }
+          seen.add(postingId);
+          if (!emitted.has(postingId)) {
+            emitted.add(postingId);
+            yield { id: postingId, listing: job };
+          }
+        }
+        if (restart) break;
+
+        if (seen.size > total) {
+          ctx.record({
+            code: "pagination",
+            message: `Netflix listing returned ${seen.size} postings but reported ${total}`,
           });
           return { complete: false, emptyIsAuthoritative: false };
         }
-        // The API 404s an unknown domain, so a 200 with count 0 really is an empty board.
-        return { complete: true, emptyIsAuthoritative: true };
-      }
-
-      for (const job of page) {
-        const postingId = id(job.id);
-        if (!postingId || !/^\d+$/.test(postingId))
-          throw new SchemaError(`Netflix posting at start ${start} has no numeric id`);
-        if (seen.has(postingId)) {
+        if (seen.size === total) return { complete: true, emptyIsAuthoritative: true };
+        if (page.length < PAGE) {
           ctx.record({
             code: "pagination",
-            message: `Netflix listing repeated posting ${postingId} at start ${start}`,
+            message: `Netflix short page at start ${start}: ${seen.size} of ${total} postings`,
           });
           return { complete: false, emptyIsAuthoritative: false };
         }
-        seen.add(postingId);
-        yield { id: postingId, listing: job };
-      }
-
-      if (seen.size > total) {
-        ctx.record({
-          code: "pagination",
-          message: `Netflix listing returned ${seen.size} postings but reported ${total}`,
-        });
-        return { complete: false, emptyIsAuthoritative: false };
-      }
-      if (seen.size === total) return { complete: true, emptyIsAuthoritative: true };
-      if (page.length < PAGE) {
-        ctx.record({
-          code: "pagination",
-          message: `Netflix short page at start ${start}: ${seen.size} of ${total} postings`,
-        });
-        return { complete: false, emptyIsAuthoritative: false };
       }
     }
+    return { complete: false, emptyIsAuthoritative: false };
   },
 
   /** The listing carries no description; the job endpoint adds it plus the structured custom fields. */

@@ -187,6 +187,43 @@ describe("netflix", () => {
     expect(issues.at(-1)?.message).toMatch(/count changed from 12 to 13/);
   });
 
+  it("restarts after a count change and completes on a stable pass without duplicate postings", async () => {
+    let calls = 0;
+    const { ctx } = fakeCtx((url) => {
+      const start = Number(new URL(url).searchParams.get("start"));
+      calls++;
+      if (calls <= 2) return start === 0 ? page(12, range(1, 11)) : page(13, range(11, 13));
+      return start === 0 ? page(12, range(1, 11)) : page(12, range(11, 13));
+    });
+    const { items, result } = await drain(netflix.list(src, ctx));
+    expect(result).toEqual({ complete: true, emptyIsAuthoritative: true });
+    expect(items.map((i) => i.id)).toEqual(range(1, 13).map(String));
+  });
+
+  it("restarts after a repeated posting and completes on a stable pass", async () => {
+    let calls = 0;
+    const { ctx } = fakeCtx((url) => {
+      const start = Number(new URL(url).searchParams.get("start"));
+      calls++;
+      if (calls <= 2) return start === 0 ? page(12, range(1, 11)) : page(12, [9, 10]);
+      return start === 0 ? page(12, range(1, 11)) : page(12, range(11, 13));
+    });
+    const { items, result } = await drain(netflix.list(src, ctx));
+    expect(result).toEqual({ complete: true, emptyIsAuthoritative: true });
+    expect(items.map((i) => i.id)).toEqual(range(1, 13).map(String));
+  });
+
+  it("gives up after three unstable passes, keeping every posting seen without duplicates", async () => {
+    const { ctx, urls } = fakeCtx((url) => {
+      const start = Number(new URL(url).searchParams.get("start"));
+      return start === 0 ? page(12, range(1, 11)) : page(13, range(11, 13));
+    });
+    const { items, result } = await drain(netflix.list(src, ctx));
+    expect(result).toEqual({ complete: false, emptyIsAuthoritative: false });
+    expect(urls).toHaveLength(6);
+    expect(items.map((i) => i.id)).toEqual(range(1, 11).map(String));
+  });
+
   it("reports rows past the reported count as incomplete", async () => {
     for (const body of [
       { count: 0, positions: [{ id: 1 }] },

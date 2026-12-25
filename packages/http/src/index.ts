@@ -503,6 +503,8 @@ export function createHttp(options: HttpOptions): Http {
     headers: {
       "user-agent": options.userAgent ?? "TalloBot/0.1 (+https://tallo.nandan.fyi)",
       accept: "application/json, text/plain;q=0.9, */*;q=0.5",
+      // Node/undici defaults to `accept-language: *`, which some Workday tenants answer with 500.
+      "accept-language": "en-US,en;q=0.9",
     },
     // Retries run inside the single limiter.run task: a backing-off request keeps its per-host
     // slot (polite under 429s), but a retry does not wait for minHostIntervalMs.

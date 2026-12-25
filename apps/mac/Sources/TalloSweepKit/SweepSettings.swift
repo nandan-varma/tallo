@@ -11,7 +11,7 @@ public struct SweepSettings: Equatable, Codable, Sendable {
   /// hours old. Boards completed more recently are skipped, so a restart resumes where the last pass stopped.
   public var staleHours = 24
   /// The same for heavy lanes (hundreds to thousands of requests a board: Workday, Oracle, big employers' own sites).
-  public var heavyStaleHours = 48
+  public var heavyStaleHours = 24
   /// A pass starts once this many boards are due...
   public var batchBoards = 200
   /// ...or once a due board has waited this many hours.
@@ -26,8 +26,17 @@ public struct SweepSettings: Equatable, Codable, Sendable {
   public var cooldownMinutes = 30
   /// The owner pressed Pause. It outlasts a relaunch: only Resume lifts it.
   public var userPaused = false
+  /// Failing boards per lane the owner has already seen. Only failures above this baseline are new.
+  public var seenFailing: [String: Int] = [:]
+  /// Saved settings format version, so a changed default can be migrated once without touching custom values.
+  public var settingsVersion = SweepSettings.currentVersion
   public var rules = PauseRules()
   public var notifications = Notifications()
+
+  /// The current settings format. Version 1 (unversioned) used a 48-hour heavy refresh and no seen baselines.
+  public static let currentVersion = 2
+  /// The runner's default `budget.maxRowsWritten`; shown and restored in Settings.
+  public static let defaultRowBudget = 6_000_000
 
   /// How passes are grouped, for `RefreshPolicy`.
   public var batching: RefreshPolicy.Batching {
@@ -67,10 +76,13 @@ public struct SweepSettings: Equatable, Codable, Sendable {
   public init(from decoder: any Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     let d = SweepSettings()
+    let savedVersion = try c.decodeIfPresent(Int.self, forKey: .settingsVersion) ?? 1
     repoPath = try c.decodeIfPresent(String.self, forKey: .repoPath) ?? d.repoPath
     nodePath = try c.decodeIfPresent(String.self, forKey: .nodePath) ?? d.nodePath
     staleHours = try c.decodeIfPresent(Int.self, forKey: .staleHours) ?? d.staleHours
     heavyStaleHours = try c.decodeIfPresent(Int.self, forKey: .heavyStaleHours) ?? d.heavyStaleHours
+    // Before the daily schedule (D24) the heavy default was 48; move that old default once, leave custom values.
+    if savedVersion < Self.currentVersion, heavyStaleHours == 48 { heavyStaleHours = d.heavyStaleHours }
     batchBoards = try c.decodeIfPresent(Int.self, forKey: .batchBoards) ?? d.batchBoards
     maxWaitHours = try c.decodeIfPresent(Int.self, forKey: .maxWaitHours) ?? d.maxWaitHours
     lanes = try c.decodeIfPresent([String].self, forKey: .lanes) ?? d.lanes
@@ -78,6 +90,8 @@ public struct SweepSettings: Equatable, Codable, Sendable {
     keepRefreshing = try c.decodeIfPresent(Bool.self, forKey: .keepRefreshing) ?? d.keepRefreshing
     cooldownMinutes = try c.decodeIfPresent(Int.self, forKey: .cooldownMinutes) ?? d.cooldownMinutes
     userPaused = try c.decodeIfPresent(Bool.self, forKey: .userPaused) ?? d.userPaused
+    seenFailing = try c.decodeIfPresent([String: Int].self, forKey: .seenFailing) ?? d.seenFailing
+    settingsVersion = Self.currentVersion
     rules = try c.decodeIfPresent(PauseRules.self, forKey: .rules) ?? d.rules
     notifications = try c.decodeIfPresent(Notifications.self, forKey: .notifications) ?? d.notifications
     // A style written by a newer build is not a failure: show the default until this build knows it.
