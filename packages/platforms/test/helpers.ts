@@ -55,7 +55,8 @@ export async function drain<T, R>(gen: AsyncGenerator<T, R>): Promise<{ items: T
 }
 
 /** Fake Http whose `getText` answers `body` (for XML/HTML sources). */
-export function textCtx(body: string): { ctx: CollectContext; urls: string[] } {
+export function textCtx(body: string): { ctx: CollectContext; urls: string[]; issues: Issue[] } {
+  const issues: Issue[] = [];
   const urls: string[] = [];
   const http: Http = {
     getJson: async () => {
@@ -69,7 +70,7 @@ export function textCtx(body: string): { ctx: CollectContext; urls: string[] } {
       return { status: 200, url, data: body };
     },
   };
-  return { ctx: { http, maxPostings: 1_000_000, record: () => {} }, urls };
+  return { ctx: { http, maxPostings: 1_000_000, record: (i) => issues.push(i) }, urls, issues };
 }
 
 export const textFixture = (name: string): string =>

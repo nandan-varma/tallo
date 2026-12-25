@@ -19,7 +19,7 @@ import {
   workModeOf,
 } from "../kit.ts";
 
-/** The finder clamps any larger `limit` to 200 rows (checked live with 500), so a short page is always a real gap. */
+/** The finder clamps any larger `limit` to 200 rows (checked live with 500). */
 const PAGE = 200;
 /** The finder answers at most 10,000 results per query; offset 10000 is an empty page, not an error. */
 const CAP = 10_000;
@@ -86,13 +86,21 @@ const filterParts = (source: SourceConfig) =>
 const partitioned = (source: SourceConfig) =>
   keyParts(source).partition !== undefined || filterParts(source).length > 0;
 
-const finderUrl = (source: SourceConfig, site: string, limit: number, offset: number) => {
+type Order = "POSTING_DATES_DESC" | "POSTING_DATES_ASC";
+
+const finderUrl = (
+  source: SourceConfig,
+  site: string,
+  limit: number,
+  offset: number,
+  order: Order = "POSTING_DATES_DESC",
+) => {
   const filters = filterParts(source);
   return (
     `${api(source)}/recruitingCEJobRequisitions?onlyData=true` +
     `&expand=requisitionList.secondaryLocations` +
     // Newest first keeps offsets stable while postings arrive; facetsList=NONE drops nine unread facet arrays.
-    `&finder=findReqs;siteNumber=${site},limit=${limit},offset=${offset},keyword=,sortBy=POSTING_DATES_DESC,facetsList=NONE` +
+    `&finder=findReqs;siteNumber=${site},limit=${limit},offset=${offset},keyword=,sortBy=${order},facetsList=NONE` +
     (filters.length > 0 ? `,${filters.join(",")}` : "")
   );
 };
@@ -271,52 +279,68 @@ export const oraclecloud: Platform = {
   },
 
   async *list(source, ctx) {
+    const seen = new Set<string>();
     let total = Number.POSITIVE_INFINITY;
-    let complete = true;
     let siteChecked = false;
-    for (let offset = 0; offset < total; offset += PAGE) {
-      if (offset >= CAP) {
-        complete = false;
-        ctx.record({
-          code: "pagination",
-          message: `Oracle Cloud listing caps at ${CAP} results; board has ${total}`,
-        });
-        break;
+    /** One pass over the finder in `order`, noting every id it lists in `listed`; false when it stopped at a cap. */
+    async function* pass(order: Order, listed: Set<string>): AsyncGenerator<RawPosting, boolean> {
+      for (let offset = 0; offset < total; offset += PAGE) {
+        if (offset >= CAP) {
+          ctx.record({
+            code: "pagination",
+            message: `Oracle Cloud listing caps at ${CAP} results; board has ${total}`,
+            retryable: false,
+          });
+          return false;
+        }
+        const page = firstItem(
+          (await ctx.http.getJson(finderUrl(source, siteOf(source), PAGE, offset, order))).data,
+        );
+        const count = num(page.TotalJobsCount);
+        if (count === undefined)
+          throw new SchemaError("Oracle Cloud response without TotalJobsCount");
+        total = count;
+        // A partition is our configuration; if it exceeds the finder cap it cannot list completely,
+        // so fail fast and never let closure run on a truncated partition.
+        if (offset === 0 && partitioned(source) && total > CAP) {
+          ctx.record({
+            code: "pagination",
+            message: `Oracle Cloud partition ${source.key} has ${total} postings, over the ${CAP} cap`,
+            retryable: false,
+          });
+          return false;
+        }
+        const jobs = rows(page.requisitionList, "requisitionList");
+        if (!siteChecked && jobs.length > 0) {
+          await assertNotHostDefault(source, ctx, count, jobs[0]?.Id);
+          siteChecked = true;
+        }
+        for (const job of jobs) {
+          const postingId = id(job.Id);
+          if (!postingId) throw new SchemaError("Oracle Cloud requisition without Id");
+          listed.add(postingId);
+          if (seen.has(postingId)) continue;
+          seen.add(postingId);
+          yield { id: postingId, listing: job } satisfies RawPosting;
+        }
       }
-      const page = firstItem(
-        (await ctx.http.getJson(finderUrl(source, siteOf(source), PAGE, offset))).data,
-      );
-      const count = num(page.TotalJobsCount);
-      if (count === undefined)
-        throw new SchemaError("Oracle Cloud response without TotalJobsCount");
-      total = count;
-      // A partition is our configuration; if it exceeds the finder cap it cannot list completely,
-      // so fail fast and never let closure run on a truncated partition.
-      if (offset === 0 && partitioned(source) && total > CAP) {
-        ctx.record({
-          code: "pagination",
-          message: `Oracle Cloud partition ${source.key} has ${total} postings, over the ${CAP} cap`,
-        });
-        return { complete: false, emptyIsAuthoritative: false };
-      }
-      const jobs = rows(page.requisitionList, "requisitionList");
-      if (!siteChecked && jobs.length > 0) {
-        await assertNotHostDefault(source, ctx, count, jobs[0]?.Id);
-        siteChecked = true;
-      }
-      for (const job of jobs) {
-        const postingId = id(job.Id);
-        if (!postingId) throw new SchemaError("Oracle Cloud requisition without Id");
-        yield { id: postingId, listing: job } satisfies RawPosting;
-      }
-      if (jobs.length < PAGE && offset + jobs.length < total) {
-        complete = false;
-        ctx.record({ code: "pagination", message: `Short page at offset ${offset}` });
-        // The finder can omit rows within a page while later offsets still contain jobs.
-        // Keep collecting those pages, but never infer closure from the incomplete listing.
-      }
+      return true;
     }
-    return { complete, emptyIsAuthoritative: false };
+    if (!(yield* pass("POSTING_DATES_DESC", new Set())))
+      return { complete: false, emptyIsAuthoritative: false };
+    if (seen.size >= total) return { complete: true, emptyIsAuthoritative: false };
+    // Many tenants count a few requisitions the finder never lists (a short page, at the same offset every try).
+    // Read once more oldest first: a row lost at a page edge lands on another page there, while a counted but
+    // unlisted row is missing again. The same set in both orders is the whole listing; anything else is not.
+    const oldestFirst = new Set<string>();
+    if (!(yield* pass("POSTING_DATES_ASC", oldestFirst)))
+      return { complete: false, emptyIsAuthoritative: false };
+    if (oldestFirst.size === seen.size) return { complete: true, emptyIsAuthoritative: false };
+    ctx.record({
+      code: "pagination",
+      message: `Oracle Cloud listing differs by order: ${oldestFirst.size} oldest first, ${seen.size} in all, ${total} counted`,
+    });
+    return { complete: false, emptyIsAuthoritative: false };
   },
 
   async detail(source, posting, ctx) {

@@ -95,9 +95,8 @@ Work and decisions live in GitHub issues; this is only the map. Open issues afte
 - **Best Buy retired (#385):** `jobs.bestbuy.com` and `careers.bestbuy.com` redirect (302) to BrassRing, an
   unsupported ATS, and the ServiceNow sitemap answers 403. The `bestbuy` platform and its board are removed;
   Best Buy Canada may be added as a Workday board if a valid tenant is found.
-- **Oracle:** two boards (eeho, edel) end partial with "Short page": the finder's `TotalJobsCount` is higher
-  than the rows any query returns (measured 2026-12-24: eeho 3,319 vs 3,317; edel 1,123 vs 1,122). Partial
-  runs never close postings. Dollar General is split into 16 date/location/category sources under 10,000
+- **Oracle:** many tenants' `TotalJobsCount` is a few rows above what the finder lists in any order; the
+  collector confirms the set oldest first and then counts the listing complete (`docs/platforms.md`). Dollar General is split into 16 date/location/category sources under 10,000
   (`docs/platforms.md`); a partition that reports over the cap returns incomplete.
 - **Rippling:** `ats.rippling.com` answers a Cloudflare challenge; the collector uses the public
   `api.rippling.com/platform/api/ats/v1` board JSON (robots.txt 404). The API states no work mode, so

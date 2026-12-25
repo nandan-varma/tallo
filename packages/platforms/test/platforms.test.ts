@@ -1255,49 +1255,72 @@ describe("oraclecloud", () => {
     expect(issues[0]?.code).toBe("pagination");
   });
 
-  it("reports a short page before the reported total as incomplete", async () => {
-    const { ctx, issues } = fakeCtx((url) =>
-      siteOfUrl(url) === "CX_2001"
-        ? { items: [{ TotalJobsCount: 450, requisitionList: rowsFx }] }
-        : emptyBoard,
+  /**
+   * A board of `listed` postings (ids 0.. newest first) that counts `counted`. `skip` leaves one id out of the
+   * listing in that order, as the finder does at a page edge.
+   */
+  function finder(listed: number, counted: number, skip: { desc?: number; asc?: number } = {}) {
+    return fakeCtx((url) => {
+      if (siteOfUrl(url) !== "CX_2001") return emptyBoard;
+      const offset = Number(/offset=(\d+)/.exec(url)?.[1]);
+      const asc = url.includes("sortBy=POSTING_DATES_ASC");
+      const order = Array.from({ length: listed }, (_, i) => (asc ? listed - 1 - i : i)).filter(
+        (n) => n !== (asc ? skip.asc : skip.desc),
+      );
+      return {
+        items: [
+          {
+            TotalJobsCount: counted,
+            requisitionList: order
+              .slice(offset, offset + 200)
+              .map((n) => ({ Id: String(n), Title: `Job ${n}` })),
+          },
+        ],
+      };
+    });
+  }
+  const calls = (urls: string[]) =>
+    realCalls(urls).map(
+      (url) => `${/sortBy=POSTING_DATES_(\w+)/.exec(url)?.[1]}:${/offset=(\d+)/.exec(url)?.[1]}`,
     );
+
+  it("reads a whole board once when it lists every counted posting", async () => {
+    const { ctx, urls } = finder(450, 450);
     const { result } = await drain(oraclecloud.list(src, ctx));
-    expect(result.complete).toBe(false);
-    expect(issues[0]?.code).toBe("pagination");
+    expect(calls(urls)).toEqual(["DESC:0", "DESC:200", "DESC:400"]);
+    expect(result).toEqual({ complete: true, emptyIsAuthoritative: false });
   });
 
-  it.each([199, 0])(
-    "continues after an intermediate page with %i rows without claiming completeness",
-    async (shortRows) => {
-      const { ctx, urls, issues } = fakeCtx((url) => {
-        if (siteOfUrl(url) !== "CX_2001") return emptyBoard;
-        const offset = Number(/offset=(\d+)/.exec(url)?.[1]);
-        const size = offset === 0 ? 200 : offset === 200 ? shortRows : 50;
-        return {
-          items: [
-            {
-              TotalJobsCount: 450,
-              requisitionList: Array.from({ length: size }, (_, i) => ({
-                Id: String(offset + i),
-                Title: `Job ${offset + i}`,
-              })),
-            },
-          ],
-        };
-      });
-      const { items, result } = await drain(oraclecloud.list(src, ctx));
-      expect(realCalls(urls).map((url) => Number(/offset=(\d+)/.exec(url)?.[1]))).toEqual([
-        0, 200, 400,
-      ]);
-      expect(items).toHaveLength(250 + shortRows);
-      expect(items.at(-1)).toEqual({
-        id: "449",
-        listing: { Id: "449", Title: "Job 449" },
-      });
-      expect(result).toEqual({ complete: false, emptyIsAuthoritative: false });
-      expect(issues).toEqual([{ code: "pagination", message: "Short page at offset 200" }]);
-    },
-  );
+  it("recovers a row lost at a page edge by reading oldest first, and is complete", async () => {
+    const { ctx, urls, issues } = finder(450, 450, { desc: 250 });
+    const { items, result } = await drain(oraclecloud.list(src, ctx));
+    expect(calls(urls)).toEqual(["DESC:0", "DESC:200", "DESC:400", "ASC:0", "ASC:200", "ASC:400"]);
+    expect(items.map((i) => i.id).sort()).toEqual(
+      Array.from({ length: 450 }, (_, i) => String(i)).sort(),
+    );
+    expect(result).toEqual({ complete: true, emptyIsAuthoritative: false });
+    expect(issues).toEqual([]);
+  });
+
+  it("is complete when both orders list the same set, though the board counts more", async () => {
+    const { ctx, issues } = finder(450, 451);
+    const { items, result } = await drain(oraclecloud.list(src, ctx));
+    expect(items).toHaveLength(450);
+    expect(result).toEqual({ complete: true, emptyIsAuthoritative: false });
+    expect(issues).toEqual([]);
+  });
+
+  it("is incomplete when the two orders list different sets", async () => {
+    const { ctx, issues } = finder(450, 450, { desc: 250, asc: 10 });
+    const { result } = await drain(oraclecloud.list(src, ctx));
+    expect(result).toEqual({ complete: false, emptyIsAuthoritative: false });
+    expect(issues).toEqual([
+      {
+        code: "pagination",
+        message: "Oracle Cloud listing differs by order: 449 oldest first, 450 in all, 450 counted",
+      },
+    ]);
+  });
 
   it("bounds requests at the cap even when every page is unexpectedly empty", async () => {
     const { ctx, urls, issues } = fakeCtx((url) =>
@@ -1615,6 +1638,7 @@ describe("oraclecloud", () => {
         code: "pagination",
         message:
           "Oracle Cloud partition eluq.fa.us2.oraclecloud.com/2020-2021 has 11790 postings, over the 10000 cap",
+        retryable: false,
       },
     ]);
   });
