@@ -6,7 +6,7 @@ import type { SourceConfig } from "@tallo/contracts";
 import type { Command } from "commander";
 import type { Logger } from "pino";
 import { createApi } from "../api.ts";
-import { CLOUD_STALE_HOURS } from "../due.ts";
+import { STALE_HOURS } from "../due.ts";
 import { createPooledFetch } from "../net.ts";
 import { createCpuPool, defaultThreads } from "../pool.ts";
 import { createBoardRunner, duePlan, guardedFetch, planSweep } from "./board.ts";
@@ -50,9 +50,9 @@ export function registerSweep(program: Command, ctx: Context): void {
     )
     .option(
       "--stale-hours <h>",
-      `skip boards completed within h hours (default ${CLOUD_STALE_HOURS})`,
+      `skip boards completed within h hours (default ${STALE_HOURS})`,
       ctx.numberFlag("--stale-hours", 0),
-      CLOUD_STALE_HOURS,
+      STALE_HOURS,
     )
     .option(
       "--heavy-stale-hours <h>",
