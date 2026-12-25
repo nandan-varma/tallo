@@ -111,7 +111,8 @@ pod's 30 s cap, because a learned 2-minute gap stalled every Workday board. Reje
 from outside, and it would be a second write path beside `ingest.ts`), and raising the rule for everyone. A sweep's
 Cloudflare cost is unchanged: the same requests and rows, sooner.
 
-**D21. The country filter reports what it hid (2026-11-28).** `country=US` on a board whose source states no country
+**D21. The country filter reports what it hid (2026-11-28).** (The Eightfold sites do state a country: the ISO code ending
+each `standardizedLocations` entry, read since 2026-12-24.) `country=US` on a board whose source states no country
 (Greenhouse, Gem, Pinpoint, Jobvite, Personio, Netflix and the Eightfold sites state free-text places only; about 21%
 of open postings overall) returned nothing, silently. Nothing is inferred to fix that. Instead the search answer has
 `excludedNoCountry`: with a `country` filter, on the page where the list ends, the number of matching postings the

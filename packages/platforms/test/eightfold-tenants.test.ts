@@ -318,6 +318,33 @@ ${extra}</urlset>`;
     }
   });
 
+  it("takes each place's country code from the matching standardized location, only in its exact shape", () => {
+    const places = (locations: string[], standardizedLocations: string[]) =>
+      site.platform
+        .map(
+          {
+            id: postingId(),
+            listing: rowOf(),
+            detail: { ...obj(detail), locations, standardizedLocations },
+          },
+          src,
+        )
+        .locations.map((l) => [l.text, l.countryCode]);
+    expect(places(["Australia, NSW, Sydney", "Australia"], ["Sydney, NSW, AU", "AU"])).toEqual([
+      ["Australia, NSW, Sydney", "AU"],
+      ["Australia", "AU"],
+    ]);
+    // Lists of different lengths cannot be paired; an unassigned code or another shape states nothing.
+    expect(places(["Sydney", "Perth"], ["Sydney, NSW, AU"])).toEqual([
+      ["Sydney", undefined],
+      ["Perth", undefined],
+    ]);
+    expect(places(["Nowhere", "Sydney"], ["Nowhere, XX, ZZ", "Sydney, AU"])).toEqual([
+      ["Nowhere", undefined],
+      ["Sydney", undefined],
+    ]);
+  });
+
   it("validates the key, hosts and request host", () => {
     expect(() => platformFor(source(site.id, "evil.example"))).toThrow(new RegExp(site.name));
     expect(() => platformFor(src)).not.toThrow();

@@ -1,3 +1,4 @@
+import { isoAlpha2 } from "@tallo/catalog";
 import type { Issue, Json, JsonObject, Platform, RawPosting, WorkMode } from "@tallo/contracts";
 import { arr, id, isObject, num, obj, str } from "@tallo/contracts";
 import {
@@ -12,12 +13,21 @@ import {
 } from "../kit.ts";
 
 /**
+ * The ISO country code ending one of Eightfold's `standardizedLocations` (`Sydney, NSW, AU`, or a bare `AU`), read
+ * only from that exact shape and only when it is an assigned code. The site states it; nothing is parsed from prose.
+ */
+function standardizedCountry(value: unknown): string | undefined {
+  const code = /^(?:[^,]+, [^,]+, )?([A-Z]{2})$/.exec(str(value) ?? "")?.[1];
+  return code === undefined ? undefined : isoAlpha2(code);
+}
+
+/**
  * Eightfold "PCSX" career sites (Microsoft, Starbucks, Qualcomm, Morgan Stanley, Ericsson). Their search API pages 10
  * rows a request under a tight quota (Microsoft about 3 a minute, Qualcomm about 1 every 4 minutes after a burst), so
  * paging it to the end cannot finish in a run (#392). The listing is the site's own sitemap, which names every open
  * posting with its last change, plus the newest search page, which carries the reported count and the postings too new
- * for the sitemap: two requests a board. It is complete only when the distinct ids equal that count exactly; a stale
- * sitemap, a failed search or a malformed answer leaves it incomplete with an issue, so nothing closes. A posting's
+ * for the sitemap: two requests a board. It is complete only when the distinct ids equal that count exactly and the page
+ * overlaps the sitemap; a stale sitemap, a failed search or a malformed answer leaves it incomplete with an issue, so nothing closes. A posting's
  * text comes from one `position_details` call (a superset of the search row), made only when its sitemap `lastmod`
  * changed; a 404 there means the posting is gone.
  */
@@ -155,7 +165,7 @@ export function eightfold(site: EightfoldSite): Platform {
 
   return {
     id: site.id,
-    version: 5,
+    version: 6,
     hosts: [site.host],
     validate(source) {
       if (source.key !== site.domain)
@@ -305,7 +315,17 @@ export function eightfold(site: EightfoldSite): Platform {
         url,
         applyUrl: directApplyUrl ?? url,
         description: describe(j("jobDescription")),
-        locations: locations(places.map((value) => ({ text: value }))),
+        // `standardizedLocations` is the site's normalized form of `locations`, entry for entry; it carries the
+        // country code, so a place takes it only when both lists have the same length.
+        locations: locations(
+          places.map((value, i) => {
+            const countryCode =
+              standardized.length === places.length
+                ? standardizedCountry(standardized[i])
+                : undefined;
+            return { text: value, ...(countryCode ? { hints: { countryCode } } : {}) };
+          }),
+        ),
         workMode: workModeOf(j("workLocationOption"), WORK_MODES),
         department: str(j("department")),
         employmentType: employmentType ?? timeType,

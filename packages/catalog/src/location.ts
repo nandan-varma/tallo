@@ -44,6 +44,10 @@ const ALIASES: Record<string, string> = {
   "hong kong sar": "HK",
 };
 
+/** The code itself when it is an assigned ISO 3166-1 alpha-2 code (uppercase, as stated), else undefined. */
+export const isoAlpha2 = (code: string): string | undefined =>
+  /^[A-Z]{2}$/.test(code) && countries.isValid(code) ? code : undefined;
+
 /** ISO 3166-1 alpha-2 for a country the source named (an alpha-2 or alpha-3 code, or an English name). Undefined when unknown. */
 function countryCodeFor(name: string | undefined): string | undefined {
   if (!name) return undefined;
