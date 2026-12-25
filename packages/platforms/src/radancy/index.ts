@@ -175,10 +175,12 @@ async function* listSearch(
   // The split is complete only when it reaches every posting the site counts (a posting without a
   // country, or one added mid-listing, shows up as a shortfall).
   const complete = !overCap && seen.size >= total;
+  // A facet over the search cap is truncated on every try; a plain shortfall may page through next time.
   if (!complete)
     ctx.record({
       code: "pagination",
       message: `Search listing holds ${seen.size} of ${total} postings; it is truncated`,
+      ...(overCap ? { retryable: false } : {}),
     });
   return { complete, emptyIsAuthoritative: false };
 }
@@ -220,6 +222,8 @@ export const radancy: Platform = {
       ctx.record({
         code: "pagination",
         message: `Sitemap holds ${listed} postings, the TalentBrew cap; the listing is truncated`,
+        // The cap is the site's: every try lists the same truncated snapshot.
+        retryable: false,
       });
     // The sitemap is a snapshot; an empty one proves nothing.
     return { complete: !truncated, emptyIsAuthoritative: false };

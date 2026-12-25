@@ -31,12 +31,32 @@ describe("phenom", () => {
     expect(() => platformFor(source("phenom", "www.jobs-ups.com", { lang: "EN" }))).toThrow(/lang/);
   });
 
-  it("pages the widget by 100 until totalHits and is complete", async () => {
-    const { ctx, urls } = widget(250);
+  it("pages the widget by 500 until totalHits and is complete", async () => {
+    const { ctx, urls } = widget(1200);
     const { items, result } = await drain(phenom.list(src, ctx));
-    expect(items).toHaveLength(250);
+    expect(items).toHaveLength(1200);
     expect(urls).toEqual(Array(3).fill("https://www.jobs-ups.com/widgets"));
     expect(result).toEqual({ complete: true, emptyIsAuthoritative: false });
+  });
+
+  it("reads the next sort order when ties reorder rows across a page edge, until it holds every hit", async () => {
+    const sorts: string[] = [];
+    const { ctx, issues } = fakeCtx((_url, body) => {
+      const { from, sortBy } = obj(body) as { from: number; sortBy: string };
+      sorts.push(sortBy);
+      // The default order repeats row 499 at 500 and so never shows row 500; the next order is whole.
+      const index = (i: number) => (sortBy === "" && from + i === 500 ? 499 : from + i);
+      const jobs = Array.from({ length: Math.max(0, Math.min(500, 700 - from)) }, (_, i) => ({
+        ...obj(rows[0]),
+        jobId: `job-${index(i)}`,
+      }));
+      return { refineSearch: { status: 200, hits: jobs.length, totalHits: 700, data: { jobs } } };
+    });
+    const { items, result } = await drain(phenom.list(src, ctx));
+    expect(new Set(items.map((i) => i.id)).size).toBe(700);
+    expect(sorts).toEqual(["", "", "Most recent", "Most recent"]);
+    expect(result.complete).toBe(true);
+    expect(issues).toEqual([]);
   });
 
   it("sends the search page's own request and keeps each row untouched", async () => {
@@ -52,10 +72,64 @@ describe("phenom", () => {
       lang: "en_us",
       country: "us",
       from: 0,
-      size: 100,
+      size: 500,
+      sortBy: "",
     });
     expect(items.map((i) => i.id)).toEqual(["260d9feb-dfb0-4830-9da0-1346ba4e6f03", "R26042684"]);
     expect(items[0]?.listing).toEqual(rows[0]);
+  });
+
+  it("is incomplete when the count changes between sort orders, whatever the union holds", async () => {
+    const { ctx, issues } = fakeCtx((_url, body) => {
+      const { from, sortBy } = obj(body) as { from: number; sortBy: string };
+      // 700 hits with row 500 lost at the edge, then the board shrinks to 650.
+      const total = sortBy === "" ? 700 : 650;
+      const index = (i: number) => (sortBy === "" && from + i === 500 ? 499 : from + i);
+      const jobs = Array.from({ length: Math.max(0, Math.min(500, total - from)) }, (_, i) => ({
+        ...obj(rows[0]),
+        jobId: `job-${index(i)}`,
+      }));
+      return { refineSearch: { status: 200, hits: jobs.length, totalHits: total, data: { jobs } } };
+    });
+    const { result } = await drain(phenom.list(src, ctx));
+    expect(result.complete).toBe(false);
+    expect(issues.at(-1)?.message).toMatch(/700\/650 hits/);
+  });
+
+  it("advances by the rows a page returned, so a short page skips nothing", async () => {
+    const froms: number[] = [];
+    const { ctx } = fakeCtx((_url, body) => {
+      const { from } = obj(body) as { from: number };
+      froms.push(from);
+      // The widget answers at most 400 rows a request on this board.
+      const jobs = Array.from({ length: Math.max(0, Math.min(400, 1000 - from)) }, (_, i) => ({
+        ...obj(rows[0]),
+        jobId: `job-${from + i}`,
+      }));
+      return { refineSearch: { status: 200, hits: jobs.length, totalHits: 1000, data: { jobs } } };
+    });
+    const { items, result } = await drain(phenom.list(src, ctx));
+    expect(froms).toEqual([0, 400, 800]);
+    expect(items).toHaveLength(1000);
+    expect(result.complete).toBe(true);
+  });
+
+  it("tries every sort order up to the offset cap, then reports a non-retryable truncation", async () => {
+    const sorts = new Set<string>();
+    const { ctx, issues } = fakeCtx((_url, body) => {
+      const { from, sortBy } = obj(body) as { from: number; sortBy: string };
+      sorts.add(sortBy);
+      const jobs = Array.from({ length: 500 }, (_, i) => ({
+        ...obj(rows[0]),
+        jobId: `job-${from + i}`,
+      }));
+      return { refineSearch: { status: 200, hits: 500, totalHits: 12_000, data: { jobs } } };
+    });
+    const { items, result } = await drain(phenom.list(src, ctx));
+    expect(items).toHaveLength(10_000);
+    expect([...sorts]).toEqual(["", "Most recent", "Most relevant"]);
+    expect(result.complete).toBe(false);
+    expect(issues.at(-1)).toMatchObject({ code: "pagination", retryable: false });
   });
 
   it("is incomplete when the budget stops it or the board is cut short", async () => {
@@ -72,6 +146,7 @@ describe("phenom", () => {
       return { refineSearch: { status: 200, hits: jobs.length, totalHits: 300, data: { jobs } } };
     });
     expect((await drain(phenom.list(src, short.ctx))).result.complete).toBe(false);
+    expect(short.issues.at(-1)).toMatchObject({ code: "pagination", message: /2 of 300 hits/ });
   });
 
   it("throws on an unexpected shape instead of returning an empty listing", async () => {

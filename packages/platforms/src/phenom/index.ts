@@ -21,7 +21,7 @@ import {
  * Phenom career sites. Today one site: UPS (`www.jobs-ups.com`; key = host). robots.txt of the site disallows
  * only apply, cart, chatbot and `px-widgets` paths, so the page's own search call is read: `POST /widgets`
  * (`ddoKey: "refineSearch"`, the call `/us/en/search-results` makes itself) returns the whole board in pages of
- * 100 with `totalHits`, and each job page (`/<path>/job/<jobId>`, not disallowed) carries a schema.org
+ * up to 500 with `totalHits`, and each job page (`/<path>/job/<jobId>`, not disallowed) carries a schema.org
  * `JobPosting` JSON-LD with the description.
  *
  * The job page also embeds the whole requisition record (`phApp.ddo.jobDetail`). It holds internal HR fields that
@@ -43,9 +43,16 @@ const HOSTS = [
   "jobs.bechtel.com",
   "www.yelp.careers",
 ];
-const PAGE = 100;
+/** The widget's largest page: it answers at most 500 rows whatever `size` asks. */
+const PAGE = 500;
 /** The widget answers nothing past this offset, so a board larger than this cannot be listed whole. */
 const MAX_OFFSET = 10_000;
+/**
+ * The site's sort orders. None is stable across pages (ties reorder between requests, so a pass can skip rows that
+ * shifted across a page edge), so the listing reads one order after another until it holds every hit. Measured on
+ * RTX (3,338 hits): one pass of 500-row pages finds 3,255, the three together find all.
+ */
+const SORTS = ["", "Most recent", "Most relevant"] as const;
 const PATH = /^[a-z]{2,6}\/[a-z]{2}$/;
 const LANG = /^[a-z]{2}_[a-z]{2}$/;
 
@@ -55,7 +62,7 @@ const langOf = (source: SourceConfig) =>
   typeof source.params.lang === "string" ? source.params.lang : "en_us";
 
 /** The request body the site's own search page sends (everything but paging is its fixed default). */
-const searchBody = (source: SourceConfig, from: number): Json => ({
+const searchBody = (source: SourceConfig, from: number, sortBy: string): Json => ({
   lang: langOf(source),
   country: pathOf(source).split("/")[0] ?? "us",
   deviceType: "desktop",
@@ -63,7 +70,7 @@ const searchBody = (source: SourceConfig, from: number): Json => ({
   ddoKey: "refineSearch",
   pageId: "page4",
   siteType: "external",
-  sortBy: "",
+  sortBy,
   subsearch: "",
   keywords: "",
   global: true,
@@ -146,37 +153,63 @@ export const phenom: Platform = {
 
   async *list(source, ctx) {
     const seen = new Set<string>();
-    let total = 0;
-    for (let from = 0; ; from += PAGE) {
-      if (from >= MAX_OFFSET) return { complete: false, emptyIsAuthoritative: false };
-      const response = obj(
-        obj(
-          (await ctx.http.postJson(`https://${source.key}/widgets`, searchBody(source, from))).data,
-        ).refineSearch,
-      );
-      const data = obj(response.data);
-      if (
-        response.status !== 200 ||
-        !Array.isArray(data.jobs) ||
-        typeof response.totalHits !== "number"
-      )
-        throw new SchemaError("Phenom widget answered an unexpected shape");
-      total = response.totalHits;
-      for (const row of data.jobs) {
-        const id = str(obj(row).jobId);
-        if (!id) throw new SchemaError("Phenom listing row without jobId");
-        if (seen.has(id)) continue;
-        seen.add(id);
-        yield { id, listing: row } satisfies RawPosting;
-        if (seen.size >= ctx.maxPostings) {
-          ctx.record({ code: "budget", message: `Stopped at ${ctx.maxPostings} postings` });
-          return { complete: false, emptyIsAuthoritative: false };
+    const counts = new Set<number>();
+    let capped = false;
+    for (const sortBy of SORTS) {
+      capped = false;
+      for (let from = 0; ; ) {
+        if (from >= MAX_OFFSET) {
+          capped = true;
+          break;
         }
+        const response = obj(
+          obj(
+            (
+              await ctx.http.postJson(
+                `https://${source.key}/widgets`,
+                searchBody(source, from, sortBy),
+              )
+            ).data,
+          ).refineSearch,
+        );
+        const data = obj(response.data);
+        if (
+          response.status !== 200 ||
+          !Array.isArray(data.jobs) ||
+          typeof response.totalHits !== "number"
+        )
+          throw new SchemaError("Phenom widget answered an unexpected shape");
+        counts.add(response.totalHits);
+        for (const row of data.jobs) {
+          const id = str(obj(row).jobId);
+          if (!id) throw new SchemaError("Phenom listing row without jobId");
+          if (seen.has(id)) continue;
+          seen.add(id);
+          yield { id, listing: row } satisfies RawPosting;
+          if (seen.size >= ctx.maxPostings) {
+            ctx.record({ code: "budget", message: `Stopped at ${ctx.maxPostings} postings` });
+            return { complete: false, emptyIsAuthoritative: false };
+          }
+        }
+        // Advance by what came back, so a page shorter than asked skips nothing.
+        from += data.jobs.length;
+        if (data.jobs.length === 0 || from >= response.totalHits) break;
       }
-      if (data.jobs.length === 0 || from + data.jobs.length >= total) break;
+      // The union counts only under one count for the whole run: ids from a larger, earlier board must not stand in
+      // for a posting missing now.
+      const [total] = counts;
+      if (counts.size === 1 && total !== undefined && seen.size >= total)
+        return { complete: true, emptyIsAuthoritative: false };
     }
-    // Every page up to `totalHits` was read; a shorter list means the board changed under the run.
-    return { complete: seen.size >= total, emptyIsAuthoritative: false };
+    ctx.record({
+      code: "pagination",
+      message: capped
+        ? `Phenom widget stops at offset ${MAX_OFFSET}; the listing holds ${seen.size} of ${[...counts].join("/")} hits`
+        : `Phenom listing holds ${seen.size} of ${[...counts].join("/")} hits after every sort order`,
+      // Non-retryable only when the cap, not a changing board, is why the last order fell short.
+      ...(capped && counts.size === 1 ? { retryable: false } : {}),
+    });
+    return { complete: false, emptyIsAuthoritative: false };
   },
 
   async detail(source, posting, ctx) {

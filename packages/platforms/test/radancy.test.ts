@@ -67,10 +67,12 @@ describe("radancy", () => {
     const full = sitemap(
       ...Array.from({ length: 500 }, (_, i) => url("jobs.walgreens.com", i + 1)),
     );
-    const { ctx } = textCtx(full);
+    const { ctx, issues } = textCtx(full);
     const { items, result } = await drain(radancy.list(walgreens, ctx));
     expect(items).toHaveLength(500);
     expect(result.complete).toBe(false);
+    // The cap is structural: the sweep must not retry the same truncated snapshot.
+    expect(issues).toEqual([expect.objectContaining({ code: "pagination", retryable: false })]);
   });
 
   it("rejects an unexpected sitemap", async () => {
