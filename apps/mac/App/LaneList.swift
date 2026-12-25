@@ -66,6 +66,7 @@ struct LaneList: View {
       name: name,
       lane: model.status?.lanes.first { $0.name == name },
       fresh: model.freshness?.lanes[name],
+      baseline: model.settings.seenFailing[name] ?? 0,
       enabled: control?.enabled ?? true,
       paused: control?.paused ?? false,
       isAlive: model.isAlive,
@@ -92,6 +93,7 @@ private struct LaneTileData {
   let name: String
   let lane: SweepStatus.Lane?
   let fresh: Freshness.LaneFreshness?
+  let baseline: Int
   let enabled: Bool
   let paused: Bool
   let isAlive: Bool
@@ -109,6 +111,7 @@ private struct LaneTileData {
     fresh?.p90Age(now: now)
   }
   var failing: Int { fresh?.failing ?? 0 }
+  var newFailing: Int { max(0, failing - baseline) }
 }
 
 private struct LaneTile: View {
@@ -124,7 +127,9 @@ private struct LaneTile: View {
             .lineLimit(1)
             .layoutPriority(1)
           Spacer(minLength: 0)
-          LaneBadges(lane: data.lane, enabled: data.enabled, paused: data.paused, failing: data.failing)
+          LaneBadges(
+            lane: data.lane, enabled: data.enabled, paused: data.paused, failing: data.failing,
+            baseline: data.baseline, isAlive: data.isAlive)
         }
         HStack(spacing: 6) {
           ring
@@ -212,10 +217,10 @@ private struct LaneTile: View {
         parts.append("Oldest board completed \(Format.age(max(0, data.now.timeIntervalSince(oldest)))) ago.")
       }
       parts.append("\(fresh.total) boards.")
-      if fresh.failing > 0 { parts.append("\(fresh.failing) failed or never completed.") }
+      if data.newFailing > 0 { parts.append("\(data.newFailing) new boards failed or never completed.") }
     }
     if let lane = data.lane {
-      if lane.failedPermanent > 0 || lane.stuck > 0 {
+      if data.isAlive, lane.failedPermanent > 0 || lane.stuck > 0 {
         var failures: [String] = []
         if lane.failedPermanent > 0 { failures.append("\(lane.failedPermanent) failed") }
         if lane.stuck > 0 { failures.append("\(lane.stuck) stuck") }
@@ -236,15 +241,22 @@ private struct LaneTile: View {
   }
 }
 
-/// Pause/held and off glyphs plus the orange failed/stuck count badge.
+/// Pause/held and off glyphs plus an orange count of new failures or live failed/stuck boards. Known failures the
+/// owner marked as seen stay quiet on the lane page and in the logs.
 private struct LaneBadges: View {
   let lane: SweepStatus.Lane?
   let enabled: Bool
   let paused: Bool
   var failing: Int = 0
+  var baseline: Int = 0
+  var isAlive: Bool = false
 
-  private var liveProblems: Int { (lane?.failedPermanent ?? 0) + (lane?.stuck ?? 0) }
-  private var problemCount: Int { max(liveProblems, failing) }
+  private var liveProblems: Int {
+    guard isAlive, let lane else { return 0 }
+    return lane.failedPermanent + lane.stuck
+  }
+  private var newFailing: Int { max(0, failing - baseline) }
+  private var problemCount: Int { newFailing + liveProblems }
 
   var body: some View {
     HStack(spacing: 4) {
@@ -258,7 +270,7 @@ private struct LaneBadges: View {
       } else if paused {
         Image(systemName: "pause.fill")
           .font(.caption2.weight(.bold))
-          .foregroundStyle(.orange)
+          .foregroundStyle(.secondary)
           .help("This lane is held for now")
           .accessibilityLabel("This lane is held for now")
       }
@@ -282,21 +294,19 @@ private struct LaneBadges: View {
 
   private var badgeAccessibilityLabel: String {
     let count = problemCount
-    return count == 1 ? "1 board failed or needs attention" : "\(count) boards failed or need attention"
+    return count == 1 ? "1 new board failed or needs attention" : "\(count) new boards failed or need attention"
   }
 
   private var badgeHelp: String {
     var parts: [String] = []
-    let live = liveProblems
-    if let lane {
+    if newFailing > 0 { parts.append("\(newFailing) new: failed, partial or never completed") }
+    if isAlive, let lane {
       if lane.failedPermanent > 0 { parts.append("\(lane.failedPermanent) failed in this pass") }
       if lane.stuck > 0 { parts.append("\(lane.stuck) stuck in this pass") }
     }
-    if failing > live { parts.append("\(failing) failed, partial or never completed") }
     if parts.isEmpty { return "" }
     return parts.joined(separator: ", ") + ". Each is retried after a back-off: 1, 3, 6 hours, then daily."
   }
-
 }
 
 /// A small circular ring: progress while a lane works, or its freshness buckets when idle.
@@ -345,18 +355,21 @@ struct LaneDetailPage: View {
   private var paused: Bool { control?.paused ?? false }
   private var lane: SweepStatus.Lane? { model.status?.lanes.first { $0.name == name } }
   private var fresh: Freshness.LaneFreshness? { model.freshness?.lanes[name] }
+  private var baseline: Int { model.settings.seenFailing[name] ?? 0 }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       SubpageHeader(title: laneTitle(name), back: back) {
-        LaneBadges(lane: lane, enabled: enabled, paused: paused, failing: fresh?.failing ?? 0)
+        LaneBadges(
+          lane: lane, enabled: enabled, paused: paused, failing: fresh?.failing ?? 0, baseline: baseline,
+          isAlive: model.isAlive)
       }
       summary
       controls
       if let lane, !lane.inFlight.isEmpty {
         inFlight(lane)
       }
-      if let error = lane?.errors.last {
+      if model.isAlive, let error = lane?.errors.last {
         errorRow(error)
       }
     }
@@ -392,14 +405,34 @@ struct LaneDetailPage: View {
             accessibilityCaption: "Requests per minute")
           Metric(
             symbol: "exclamationmark.triangle", value: "\(lane.r429)", caption: "rate limits",
-            accessibilityCaption: "Rate limits", tint: lane.r429 > 0 ? .orange : .primary)
+            accessibilityCaption: "Rate limits")
           Metric(
             symbol: "arrow.triangle.2.circlepath", value: "\(lane.inFlight.count)", caption: "running",
             accessibilityCaption: "Boards running")
         }
       }
+      if let fresh, fresh.failing > 0 {
+        failingRow(fresh.failing)
+      }
     }
     .panel()
+  }
+
+  /// Failing boards are a quiet fact, not a warning: known ones show their count, new ones offer to be marked seen.
+  private func failingRow(_ failing: Int) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: 4) {
+      Text(failing == 1 ? "1 board failing" : "\(failing) boards failing")
+        .font(.caption)
+        .foregroundStyle(.secondary)
+      if failing > baseline {
+        Text("·").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+        Button("Mark as Seen") { model.markLaneSeen(name) }
+          .buttonStyle(.plain)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .help("Only failures above this count will be marked new")
+      }
+    }
   }
 
   private var summaryPrimary: String {
@@ -421,16 +454,13 @@ struct LaneDetailPage: View {
       return "boards done · \(lane.remaining.formatted()) left"
     }
     if let fresh {
-      var line: String
       if let age = fresh.p90Age(now: model.minute) {
-        line = "90% of \(Format.count(fresh.total)) boards within \(Format.age(age))"
+        return "90% of \(Format.count(fresh.total)) boards within \(Format.age(age))"
       } else if fresh.p90IsRecorded {
-        line = "\(Format.count(fresh.total)) boards · fewer than 90% completed"
+        return "\(Format.count(fresh.total)) boards · fewer than 90% completed"
       } else {
-        line = "\(Format.count(fresh.total)) boards · none completed yet"
+        return "\(Format.count(fresh.total)) boards · none completed yet"
       }
-      if fresh.failing > 0 { line += " · \(fresh.failing) failing" }
-      return line
     }
     return "No catalogue data for this lane yet"
   }
@@ -543,20 +573,20 @@ struct LaneDetailPage: View {
 
   private func errorRow(_ error: String) -> some View {
     HStack(alignment: .top, spacing: 8) {
-      Image(systemName: "exclamationmark.triangle.fill")
+      Image(systemName: "exclamationmark.triangle")
         .font(.caption)
         .symbolRenderingMode(.hierarchical)
-        .foregroundStyle(.orange)
+        .foregroundStyle(.secondary)
       Text(error)
         .font(.callout)
-        .foregroundStyle(.orange)
+        .foregroundStyle(.secondary)
         .lineLimit(4)
         .fixedSize(horizontal: false, vertical: true)
         .textSelection(.enabled)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(12)
-    .background(.orange.opacity(0.10), in: .rect(cornerRadius: 16))
+    .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 16))
     .help(error)
     .accessibilityElement(children: .combine)
   }

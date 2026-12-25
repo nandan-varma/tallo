@@ -48,11 +48,48 @@ private extension View {
   }
 }
 
+/// A form row label with a quiet default note, shown only when the value differs from `SweepSettings()`.
+private struct SettingTitle: View {
+  let title: String
+  var subtitle: String?
+  let isDefault: Bool
+  let defaultText: String
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 1) {
+      Text(title)
+      if let subtitle {
+        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+      }
+      if !isDefault {
+        Text("Default \(defaultText)").font(.caption).foregroundStyle(.secondary)
+      }
+    }
+  }
+}
+
+/// Restores one tab's fields to `SweepSettings()` defaults, at the bottom right of the tab.
+private struct RestoreDefaultsRow: View {
+  let canRestore: Bool
+  let help: String
+  let action: () -> Void
+
+  var body: some View {
+    HStack {
+      Spacer()
+      Button("Restore Defaults", action: action)
+        .disabled(!canRestore)
+        .help(help)
+    }
+  }
+}
+
 // MARK: - General
 
 private struct GeneralSettings: View {
   @Bindable var model: SweepModel
   @State private var launchAtLogin = LoginItem.isEnabled
+  private let defaults = SweepSettings()
 
   var body: some View {
     Form {
@@ -74,10 +111,15 @@ private struct GeneralSettings: View {
       }
 
       Section {
-        Picker("Menu bar shows", selection: $model.settings.menuBar) {
+        Picker(selection: $model.settings.menuBar) {
           Text("Symbol and catalogue age").tag(SweepSettings.MenuBarStyle.symbolAndAge)
           Text("Symbol only").tag(SweepSettings.MenuBarStyle.symbol)
+        } label: {
+          SettingTitle(
+            title: "Menu bar shows", isDefault: model.settings.menuBar == defaults.menuBar,
+            defaultText: "Symbol and catalogue age")
         }
+        .help("Default: Symbol and catalogue age")
         HStack {
           Text("Preview").foregroundStyle(.secondary)
           Spacer()
@@ -90,9 +132,24 @@ private struct GeneralSettings: View {
       }
 
       Section {
-        Toggle("Keep the Mac awake while collecting", isOn: $model.settings.keepAwake)
+        Toggle(isOn: $model.settings.keepAwake) {
+          SettingTitle(
+            title: "Keep the Mac awake while collecting", isDefault: model.settings.keepAwake == defaults.keepAwake,
+            defaultText: "On")
+        }
+        .help("Default: On")
       } footer: {
         Text("Stops idle sleep while a pass runs. Pausing, stopping, or closing the lid on battery lets the Mac sleep.")
+      }
+
+      Section {
+        RestoreDefaultsRow(
+          canRestore: model.settings.menuBar != defaults.menuBar || model.settings.keepAwake != defaults.keepAwake,
+          help: "Restore General settings to their defaults"
+        ) {
+          model.settings.menuBar = defaults.menuBar
+          model.settings.keepAwake = defaults.keepAwake
+        }
       }
     }
     .formStyle(.grouped)
@@ -124,14 +181,29 @@ private struct GeneralSettings: View {
 
 private struct ScheduleSettings: View {
   @Bindable var model: SweepModel
+  private let defaults = SweepSettings()
 
   var body: some View {
+    let budgetRows = budget.wrappedValue
+    let defaultBudget = SweepSettings.defaultRowBudget
     Form {
       Section {
-        Toggle("Keep refreshing", isOn: $model.settings.keepRefreshing)
-        Stepper(value: $model.settings.cooldownMinutes, in: 5...240, step: 5) {
-          LabeledContent("Rest between passes", value: Format.minutes(model.settings.cooldownMinutes))
+        Toggle(isOn: $model.settings.keepRefreshing) {
+          SettingTitle(
+            title: "Keep refreshing", isDefault: model.settings.keepRefreshing == defaults.keepRefreshing,
+            defaultText: "On")
         }
+        .help("Default: On")
+        Stepper(value: $model.settings.cooldownMinutes, in: 5...240, step: 5) {
+          LabeledContent {
+            Text(Format.minutes(model.settings.cooldownMinutes))
+          } label: {
+            SettingTitle(
+              title: "Rest between passes", isDefault: model.settings.cooldownMinutes == defaults.cooldownMinutes,
+              defaultText: Format.minutes(defaults.cooldownMinutes))
+          }
+        }
+        .help("Default: \(Format.minutes(defaults.cooldownMinutes))")
         .disabled(!model.settings.keepRefreshing)
       } header: {
         Text("Passes")
@@ -141,24 +213,52 @@ private struct ScheduleSettings: View {
 
       Section {
         Stepper(value: $model.settings.staleHours, in: 6...168, step: 6) {
-          LabeledContent("Light boards", value: "every \(Format.hours(model.settings.staleHours))")
+          LabeledContent {
+            Text("every \(Format.hours(model.settings.staleHours))")
+          } label: {
+            SettingTitle(
+              title: "Light boards", isDefault: model.settings.staleHours == defaults.staleHours,
+              defaultText: "every \(Format.hours(defaults.staleHours))")
+          }
         }
+        .help("Default: every \(Format.hours(defaults.staleHours))")
         Stepper(value: $model.settings.heavyStaleHours, in: 12...168, step: 12) {
-          LabeledContent("Heavy boards", value: "every \(Format.hours(model.settings.heavyStaleHours))")
+          LabeledContent {
+            Text("every \(Format.hours(model.settings.heavyStaleHours))")
+          } label: {
+            SettingTitle(
+              title: "Heavy boards", isDefault: model.settings.heavyStaleHours == defaults.heavyStaleHours,
+              defaultText: "every \(Format.hours(defaults.heavyStaleHours))")
+          }
         }
+        .help("Default: every \(Format.hours(defaults.heavyStaleHours))")
       } header: {
         Text("Refresh each board")
       } footer: {
-        Text("Light boards cost a request or two (Greenhouse, Lever, Ashby, SmartRecruiters). Heavy ones cost hundreds to thousands (Workday, Oracle, iCIMS, big employers' own sites), so they wait longer. A board is never collected sooner than this.")
+        Text("The server decides when a board is due; every board is due daily. A board is never collected sooner than this. Heavy boards cost hundreds to thousands of requests (Workday, Oracle, iCIMS, big employers' own sites), so they can be made to wait longer than light ones.")
       }
 
       Section {
         Stepper(value: $model.settings.batchBoards, in: 25...2000, step: 25) {
-          LabeledContent("Start when", value: "\(model.settings.batchBoards) boards are due")
+          LabeledContent {
+            Text("\(model.settings.batchBoards) boards are due")
+          } label: {
+            SettingTitle(
+              title: "Start when", isDefault: model.settings.batchBoards == defaults.batchBoards,
+              defaultText: "\(defaults.batchBoards) boards")
+          }
         }
+        .help("Default: \(defaults.batchBoards) boards are due")
         Stepper(value: $model.settings.maxWaitHours, in: 1...48) {
-          LabeledContent("…or when a due board has waited", value: Format.hours(model.settings.maxWaitHours))
+          LabeledContent {
+            Text(Format.hours(model.settings.maxWaitHours))
+          } label: {
+            SettingTitle(
+              title: "…or when a due board has waited", isDefault: model.settings.maxWaitHours == defaults.maxWaitHours,
+              defaultText: Format.hours(defaults.maxWaitHours))
+          }
         }
+        .help("Default: \(Format.hours(defaults.maxWaitHours))")
       } header: {
         Text("Batch passes")
       } footer: {
@@ -167,20 +267,49 @@ private struct ScheduleSettings: View {
 
       Section {
         Stepper(value: budget, in: 500_000...50_000_000, step: 500_000) {
-          Text("Row budget per pass: \(Format.count(budget.wrappedValue))")
+          LabeledContent {
+            Text(Format.count(budgetRows))
+          } label: {
+            SettingTitle(
+              title: "Row budget per pass", isDefault: budgetRows == defaultBudget,
+              defaultText: "\(Format.count(defaultBudget)) rows")
+          }
         }
+        .help("Default: \(Format.count(defaultBudget)) rows")
       } header: {
         Text("Row budget")
       } footer: {
         Text("The most rows a pass may write to D1; when it reaches this, every lane holds until you raise it.")
       }
+
+      Section {
+        RestoreDefaultsRow(canRestore: canRestore(budgetRows: budgetRows), help: "Restore Schedule settings to their defaults") {
+          model.settings.keepRefreshing = defaults.keepRefreshing
+          model.settings.cooldownMinutes = defaults.cooldownMinutes
+          model.settings.staleHours = defaults.staleHours
+          model.settings.heavyStaleHours = defaults.heavyStaleHours
+          model.settings.batchBoards = defaults.batchBoards
+          model.settings.maxWaitHours = defaults.maxWaitHours
+          if budgetRows != SweepSettings.defaultRowBudget { model.setBudget(SweepSettings.defaultRowBudget) }
+        }
+      }
     }
     .formStyle(.grouped)
   }
 
+  private func canRestore(budgetRows: Int) -> Bool {
+    model.settings.keepRefreshing != defaults.keepRefreshing
+      || model.settings.cooldownMinutes != defaults.cooldownMinutes
+      || model.settings.staleHours != defaults.staleHours
+      || model.settings.heavyStaleHours != defaults.heavyStaleHours
+      || model.settings.batchBoards != defaults.batchBoards
+      || model.settings.maxWaitHours != defaults.maxWaitHours
+      || budgetRows != SweepSettings.defaultRowBudget
+  }
+
   private var budget: Binding<Int> {
     Binding(
-      get: { min(max(model.budget ?? 6_000_000, 500_000), 50_000_000) },
+      get: { min(max(model.budget ?? SweepSettings.defaultRowBudget, 500_000), 50_000_000) },
       set: { model.setBudget($0) })
   }
 }
@@ -189,30 +318,73 @@ private struct ScheduleSettings: View {
 
 private struct PausingSettings: View {
   @Bindable var model: SweepModel
+  private let defaults = SweepSettings()
 
   var body: some View {
+    let rules = defaults.rules
     Form {
       Section {
-        Toggle("Pause when the Mac sleeps", isOn: $model.settings.rules.pauseOnSleep)
-        Stepper(value: settle, in: 0...60, step: 5) {
-          Text(settleText)
+        Toggle(isOn: $model.settings.rules.pauseOnSleep) {
+          SettingTitle(
+            title: "Pause when the Mac sleeps", isDefault: model.settings.rules.pauseOnSleep == rules.pauseOnSleep,
+            defaultText: "On")
         }
+        .help("Default: On")
+        Stepper(value: settle, in: 0...60, step: 5) {
+          SettingTitle(
+            title: settleText, isDefault: model.settings.rules.settleAfterWake == rules.settleAfterWake,
+            defaultText: "\(Int(rules.settleAfterWake)) seconds")
+        }
+        .help("Default: \(Int(rules.settleAfterWake)) seconds")
         .disabled(!model.settings.rules.pauseOnSleep)
-        Toggle("Pause when offline", isOn: $model.settings.rules.pauseWhenOffline)
-        Toggle("Pause when the Mac gets hot", isOn: $model.settings.rules.pauseWhenHot)
-        Toggle("Pause in Low Power Mode", isOn: $model.settings.rules.pauseInLowPowerMode)
+        Toggle(isOn: $model.settings.rules.pauseWhenOffline) {
+          SettingTitle(
+            title: "Pause when offline", isDefault: model.settings.rules.pauseWhenOffline == rules.pauseWhenOffline,
+            defaultText: "On")
+        }
+        .help("Default: On")
+        Toggle(isOn: $model.settings.rules.pauseWhenHot) {
+          SettingTitle(
+            title: "Pause when the Mac gets hot", isDefault: model.settings.rules.pauseWhenHot == rules.pauseWhenHot,
+            defaultText: "On")
+        }
+        .help("Default: On")
+        Toggle(isOn: $model.settings.rules.pauseInLowPowerMode) {
+          SettingTitle(
+            title: "Pause in Low Power Mode",
+            isDefault: model.settings.rules.pauseInLowPowerMode == rules.pauseInLowPowerMode, defaultText: "On")
+        }
+        .help("Default: On")
       } footer: {
         Text("Sleep covers the lid, the Apple menu and idle sleep; display sleep and screen lock do not pause. Your Pause button always wins.")
       }
 
       Section {
-        Toggle("Pause on low battery", isOn: $model.settings.rules.pauseOnLowBattery)
-        Stepper(value: $model.settings.rules.batteryFloorPercent, in: 5...80, step: 5) {
-          Text("Pause below \(model.settings.rules.batteryFloorPercent)% battery")
+        Toggle(isOn: $model.settings.rules.pauseOnLowBattery) {
+          SettingTitle(
+            title: "Pause on low battery", isDefault: model.settings.rules.pauseOnLowBattery == rules.pauseOnLowBattery,
+            defaultText: "Off")
         }
+        .help("Default: Off")
+        Stepper(value: $model.settings.rules.batteryFloorPercent, in: 5...80, step: 5) {
+          SettingTitle(
+            title: "Pause below \(model.settings.rules.batteryFloorPercent)% battery",
+            isDefault: model.settings.rules.batteryFloorPercent == rules.batteryFloorPercent,
+            defaultText: "\(rules.batteryFloorPercent)%")
+        }
+        .help("Default: \(rules.batteryFloorPercent)%")
         .disabled(!model.settings.rules.pauseOnLowBattery)
       } footer: {
         Text("Pauses on battery below this level and resumes on power or five points higher.")
+      }
+
+      Section {
+        RestoreDefaultsRow(
+          canRestore: model.settings.rules != rules,
+          help: "Restore Pausing settings to their defaults. Your Pause button is kept."
+        ) {
+          model.settings.rules = rules
+        }
       }
     }
     .formStyle(.grouped)
@@ -235,6 +407,7 @@ private struct PausingSettings: View {
 private struct RunnerSettings: View {
   @Bindable var model: SweepModel
   @State private var problems: [SetupProblem] = []
+  private let defaults = SweepSettings()
 
   var body: some View {
     Form {
@@ -253,12 +426,18 @@ private struct RunnerSettings: View {
           }
           Spacer()
         }
-        HStack(spacing: 8) {
-          TextField("Node", text: $model.settings.nodePath, prompt: Text("Found automatically"))
-            .accessibilityLabel("Node path")
-          Button("Choose…") { chooseNode() }
-            .accessibilityLabel("Choose Node executable")
+        VStack(alignment: .leading, spacing: 2) {
+          HStack(spacing: 8) {
+            TextField("Node", text: $model.settings.nodePath, prompt: Text("Found automatically"))
+              .accessibilityLabel("Node path")
+            Button("Choose…") { chooseNode() }
+              .accessibilityLabel("Choose Node executable")
+          }
+          if model.settings.nodePath != defaults.nodePath {
+            Text("Default automatic").font(.caption).foregroundStyle(.secondary)
+          }
         }
+        .help("Default: Found automatically")
       } header: {
         Text("Runner")
       } footer: {
@@ -298,9 +477,27 @@ private struct RunnerSettings: View {
       }
 
       Section {
+        laneTuning
+      } header: {
+        Text("Lane tuning")
+      } footer: {
+        Text("Tuning set by hand in control.json. Reset removes it from the file; the runner keeps the current value until the next pass, which then starts from what it has learned.")
+      }
+
+      Section {
         Button("Show sweep files in Finder") { model.openLogs() }
       } footer: {
         Text("Opens the folder holding status.json, the logs and the boards list.")
+      }
+
+      Section {
+        RestoreDefaultsRow(
+          canRestore: model.settings.nodePath != defaults.nodePath || model.settings.lanes != defaults.lanes,
+          help: "Restore Node and lanes to their defaults. The tallo folder stays."
+        ) {
+          model.settings.nodePath = defaults.nodePath
+          model.settings.lanes = defaults.lanes
+        }
       }
     }
     .formStyle(.grouped)
@@ -315,19 +512,78 @@ private struct RunnerSettings: View {
     }
   }
 
+  private var tunedLanes: [String] {
+    SweepStatus.Lane.sortedNames(model.laneControls.filter { $0.value.hasTuning }.map(\.key))
+  }
+
+  @ViewBuilder private var laneTuning: some View {
+    let names = tunedLanes
+    if names.isEmpty {
+      Text("No lane overrides").foregroundStyle(.secondary)
+    } else {
+      ForEach(names, id: \.self) { name in
+        if let control = model.laneControls[name] {
+          HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text(laneTitle(name)).font(.callout.weight(.medium))
+              Text(tuningPhrases(control).joined(separator: " · "))
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button("Reset") { model.resetLaneTuning(name) }
+              .accessibilityValue("\(laneTitle(name)) tuning")
+              .help("Reset \(laneTitle(name)) tuning")
+          }
+        }
+      }
+    }
+    HStack {
+      Spacer()
+      Button("Reset All") { model.resetAllLaneTuning() }
+        .disabled(names.isEmpty)
+        .help("Remove every lane tuning override from control.json")
+    }
+  }
+
+  private func tuningPhrases(_ control: ControlFile.LaneControl) -> [String] {
+    var parts: [String] = []
+    if let n = control.perHost {
+      parts.append("\(n) \(n == 1 ? "board" : "boards") per host")
+    }
+    if let n = control.perHostCeiling {
+      parts.append("up to \(n) \(n == 1 ? "board" : "boards") per host")
+    }
+    if let n = control.gapMs {
+      parts.append("\(n) ms between requests")
+    }
+    if let n = control.concurrency {
+      parts.append("\(n) \(n == 1 ? "board" : "boards") at once")
+    }
+    if let ceiling = control.ceiling {
+      if let concurrency = control.concurrency {
+        if concurrency != ceiling { parts.append("up to \(ceiling) at once") }
+      } else {
+        parts.append("up to \(ceiling) \(ceiling == 1 ? "board" : "boards") at once")
+      }
+    }
+    return parts
+  }
+
   @ViewBuilder private var lanes: some View {
     let known = knownLanes
     if known.isEmpty {
       TextField("Lanes", text: lanesText, prompt: Text("All"))
         .accessibilityLabel("Lanes, separated by spaces")
+        .help("Default: All lanes")
     } else {
       Toggle(isOn: allLanes) {
-        VStack(alignment: .leading, spacing: 1) {
-          Text("All lanes")
-          Text(model.settings.lanes.isEmpty ? "Running every lane" : "Running only the lanes below")
-            .font(.caption).foregroundStyle(.secondary)
-        }
+        SettingTitle(
+          title: "All lanes",
+          subtitle: model.settings.lanes.isEmpty ? "Running every lane" : "Running only the lanes below",
+          isDefault: model.settings.lanes == defaults.lanes, defaultText: "All lanes")
       }
+      .help("Default: All lanes")
       .accessibilityValue(
         model.settings.lanes.isEmpty
           ? "On, running every lane" : "Off, running \(model.settings.lanes.count) of \(known.count) lanes")
@@ -416,8 +672,10 @@ private struct RunnerSettings: View {
 
 private struct NotificationSettings: View {
   @Bindable var model: SweepModel
+  private let defaults = SweepSettings.Notifications()
 
   var body: some View {
+    let notifications = model.settings.notifications
     Form {
       if model.notificationsAllowed == false {
         Section {
@@ -428,7 +686,8 @@ private struct NotificationSettings: View {
             Text("Notifications are turned off for Tallo Sweep.")
             Spacer()
             Button("Open System Settings") { model.openNotificationSettings() }
-              .accessibilityLabel("Open notification settings in System Settings")
+              .accessibilityLabel("Open System Settings")
+              .accessibilityHint("Opens notification settings in System Settings")
           }
         } footer: {
           Text("Allow Tallo Sweep in System Settings to receive these alerts.")
@@ -437,19 +696,41 @@ private struct NotificationSettings: View {
 
       Section {
         Toggle(isOn: $model.settings.notifications.finished) {
-          VStack(alignment: .leading, spacing: 1) {
-            Text("A pass finishes")
-            Text("Only matters when Keep refreshing is off; otherwise passes finish all day.")
-              .font(.caption).foregroundStyle(.secondary)
-          }
+          SettingTitle(
+            title: "A pass finishes",
+            subtitle: "Only matters when Keep refreshing is off; otherwise passes finish all day.",
+            isDefault: notifications.finished == defaults.finished, defaultText: "On")
         }
-        Toggle("A board is 10 days old", isOn: $model.settings.notifications.stale)
-        Toggle("Something goes wrong", isOn: $model.settings.notifications.problems)
-        Toggle("The budget passes 80%", isOn: $model.settings.notifications.budget)
+        .help("Default: On")
+        Toggle(isOn: $model.settings.notifications.stale) {
+          SettingTitle(
+            title: "A board is 10 days old", isDefault: notifications.stale == defaults.stale, defaultText: "On")
+        }
+        .help("Default: On")
+        Toggle(isOn: $model.settings.notifications.problems) {
+          SettingTitle(
+            title: "Something goes wrong", isDefault: notifications.problems == defaults.problems,
+            defaultText: "On")
+        }
+        .help("Default: On")
+        Toggle(isOn: $model.settings.notifications.budget) {
+          SettingTitle(
+            title: "The budget passes 80%", isDefault: notifications.budget == defaults.budget, defaultText: "On")
+        }
+        .help("Default: On")
       } header: {
         Text("Notify me when")
       } footer: {
         Text("Alerts appear in Notification Center while Tallo Sweep runs in the background.")
+      }
+
+      Section {
+        RestoreDefaultsRow(
+          canRestore: model.settings.notifications != defaults,
+          help: "Restore Notifications settings to their defaults"
+        ) {
+          model.settings.notifications = defaults
+        }
       }
     }
     .formStyle(.grouped)
@@ -485,7 +766,7 @@ private struct AboutSettings: View {
         }
         HStack(spacing: 8) {
           Button(copied ? "Copied" : "Copy diagnostics") { copyDiagnostics() }
-            .accessibilityLabel("Copy diagnostics")
+            .accessibilityLabel(copied ? "Copied" : "Copy diagnostics")
           if copied {
             Label("Copied to clipboard", systemImage: "checkmark")
               .font(.caption).foregroundStyle(.secondary)
@@ -493,7 +774,7 @@ private struct AboutSettings: View {
           Spacer()
         }
       } footer: {
-        Text("Diagnostics hold the app and macOS version, the sweep state, the settings and the folder path. No tokens.")
+        Text("Diagnostics hold the app and macOS version, the sweep state, the settings, per-lane failing counts, seen baselines and lane overrides, and the folder path. No tokens.")
       }
     }
     .formStyle(.grouped)
@@ -523,6 +804,10 @@ private struct AboutSettings: View {
     Sweep folder: \(model.paths.directory.path)
     Settings:
     \(settings)
+    Lane failing counts: \(failingCounts())
+    Seen failing baselines: \(seenBaselines())
+    Lane overrides:
+    \(laneOverrides())
     """
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(text, forType: .string)
@@ -531,5 +816,36 @@ private struct AboutSettings: View {
       try? await Task.sleep(for: .seconds(2))  // cancelled when the window closes
       copied = false
     }
+  }
+
+  private func failingCounts() -> String {
+    guard let lanes = model.freshness?.lanes, !lanes.isEmpty else { return "none" }
+    let names = SweepStatus.Lane.sortedNames(Array(lanes.keys))
+    return names.map { "\($0)=\(lanes[$0]?.failing ?? 0)" }.joined(separator: ", ")
+  }
+
+  private func seenBaselines() -> String {
+    let seen = model.settings.seenFailing
+    guard !seen.isEmpty else { return "none" }
+    let names = SweepStatus.Lane.sortedNames(Array(seen.keys))
+    return names.map { "\($0)=\(seen[$0] ?? 0)" }.joined(separator: ", ")
+  }
+
+  private func laneOverrides() -> String {
+    let names = SweepStatus.Lane.sortedNames(Array(model.laneControls.keys))
+    let lines = names.compactMap { name -> String? in
+      guard let control = model.laneControls[name] else { return nil }
+      var parts: [String] = []
+      if let value = control.enabled { parts.append("enabled=\(value)") }
+      if let value = control.paused { parts.append("paused=\(value)") }
+      if let value = control.concurrency { parts.append("concurrency=\(value)") }
+      if let value = control.ceiling { parts.append("ceiling=\(value)") }
+      if let value = control.perHost { parts.append("perHost=\(value)") }
+      if let value = control.perHostCeiling { parts.append("perHostCeiling=\(value)") }
+      if let value = control.gapMs { parts.append("gapMs=\(value)") }
+      guard !parts.isEmpty else { return nil }
+      return "  \(name): \(parts.joined(separator: ", "))"
+    }
+    return lines.isEmpty ? "  none" : lines.joined(separator: "\n")
   }
 }

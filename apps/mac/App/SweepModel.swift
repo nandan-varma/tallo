@@ -459,6 +459,7 @@ final class SweepModel {
     lastRead = .now
     let minute = Self.startOfMinute(.now)
     if minute != self.minute { self.minute = minute }
+    let previousFreshness = freshness
     if snapshot.status != status { status = snapshot.status }
     if snapshot.freshness != freshness { freshness = snapshot.freshness }
     if snapshot.plan != plan { plan = snapshot.plan }
@@ -478,7 +479,51 @@ final class SweepModel {
     handle(.clock)
     notifyOnTransitions(from: previous)
     noticeStaleCatalogue()
+    if snapshot.freshness != previousFreshness {
+      reconcileSeenFailing(from: previousFreshness, to: snapshot.freshness)
+    }
     refreshKeepAwake()
+  }
+
+  /// Lowers a seen baseline when a lane's failing count drops, and logs every change of a lane's failing count.
+  private func reconcileSeenFailing(from old: Freshness?, to new: Freshness?) {
+    guard let new else { return }
+    let previous = old?.lanes ?? [:]
+    var seen = settings.seenFailing
+    for name in SweepStatus.Lane.sortedNames(Array(new.lanes.keys)) {
+      guard let lane = new.lanes[name] else { continue }
+      let oldFailing = previous[name]?.failing ?? 0
+      let oldBaseline = seen[name] ?? 0
+      var newBaseline = oldBaseline
+      if let stored = seen[name], lane.failing < stored {
+        newBaseline = lane.failing
+        if newBaseline == 0 { seen.removeValue(forKey: name) } else { seen[name] = newBaseline }
+      }
+      if lane.failing != oldFailing || newBaseline != oldBaseline {
+        logFailing(name, old: oldFailing, new: lane.failing, oldBaseline: oldBaseline, newBaseline: newBaseline)
+      }
+    }
+    if seen != settings.seenFailing { settings.seenFailing = seen }
+  }
+
+  /// Records the lane's current failing count as seen, so only failures above it keep showing in orange.
+  func markLaneSeen(_ lane: String) {
+    let failing = freshness?.lanes[lane]?.failing ?? 0
+    let oldBaseline = settings.seenFailing[lane] ?? 0
+    if failing == 0 {
+      settings.seenFailing.removeValue(forKey: lane)
+    } else {
+      settings.seenFailing[lane] = failing
+    }
+    logFailing(lane, old: failing, new: failing, oldBaseline: oldBaseline, newBaseline: failing, reason: "marked as seen")
+  }
+
+  private func logFailing(
+    _ lane: String, old oldFailing: Int, new newFailing: Int, oldBaseline: Int, newBaseline: Int, reason: String? = nil
+  ) {
+    let suffix = reason.map { " (\($0))" } ?? ""
+    let line = "lane \(lane): failing \(oldFailing) -> \(newFailing), seen baseline \(oldBaseline) -> \(newBaseline)\(suffix)"
+    SweepLog.model.info("\(line, privacy: .public)")
   }
 
   /// Remembers when a pass ended: the clock the cooldown runs from. A finished pass left by an earlier run counts from
@@ -757,6 +802,49 @@ final class SweepModel {
       noteWriteError("Could not write the control file: \(error.localizedDescription)")
     }
     do { orderedBudget = try control.maxRowsWritten() }
+    catch { noteReadError("Could not read control.json: \(error.localizedDescription)") }
+  }
+
+  /// Removes one lane's hand-set tuning from `control.json`; its enabled and paused orders stay.
+  func resetLaneTuning(_ lane: String) {
+    let keys = laneControls[lane]?.tuningKeys ?? []
+    guard removeTuning(lane, keys: keys) else { return }
+    reloadLaneControls()
+    readSoon()
+  }
+
+  /// Removes every lane's hand-set tuning from `control.json`; enabled and paused orders stay.
+  func resetAllLaneTuning() {
+    let lanes = SweepStatus.Lane.sortedNames(laneControls.filter { $0.value.hasTuning }.keys.map { $0 })
+    var changed = false
+    for lane in lanes {
+      changed = removeTuning(lane, keys: laneControls[lane]?.tuningKeys ?? []) || changed
+    }
+    guard changed else { return }
+    reloadLaneControls()
+    readSoon()
+  }
+
+  private func removeTuning(_ lane: String, keys: [String]) -> Bool {
+    guard !keys.isEmpty else { return false }
+    var removed: [String] = []
+    for key in keys {
+      do {
+        try control.remove(["lanes", lane, key])
+        removed.append(key)
+        writeError = nil
+      } catch {
+        noteWriteError("Could not write the control file: \(error.localizedDescription)")
+      }
+    }
+    guard !removed.isEmpty else { return false }
+    SweepLog.model.info(
+      "lane \(lane, privacy: .public): reset tuning \(removed.joined(separator: ", "), privacy: .public)")
+    return true
+  }
+
+  private func reloadLaneControls() {
+    do { laneControls = try control.lanes() }
     catch { noteReadError("Could not read control.json: \(error.localizedDescription)") }
   }
 

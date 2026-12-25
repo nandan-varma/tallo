@@ -43,8 +43,8 @@ struct PassCard: View {
         }
         if bad > 0 {
           ValuePill(
-            text: "\(bad)", symbol: "exclamationmark.triangle.fill", tint: .orange, fill: Color.orange.opacity(0.16),
-            horizontalPadding: 5
+            text: "\(bad)", symbol: "exclamationmark.triangle.fill", tint: .secondary,
+            fill: Color.secondary.opacity(0.14), horizontalPadding: 5
           )
           .help(problemDetail(failed: status.boardsFailed, stuck: status.boardsStuck))
           .accessibilityLabel(bad == 1 ? "1 failed or stuck" : "\(bad) failed or stuck")
