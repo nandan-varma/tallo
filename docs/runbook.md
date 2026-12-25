@@ -261,11 +261,10 @@ a dry run reports `seen: 0` / `nextCursor: null`. `tallo maintenance status` sho
 ## Status page
 
 `https://tallo.nandan.fyi/status` shows catalog size (open jobs, boards, platforms), freshness (share of boards
-listed in the last day and week) and per-platform health (boards, open jobs, 7-day listing share, failing and partial
-boards). The snapshot is computed by the API's hourly scheduled cron via `refreshSiteStats`, which refreshes boards, freshness
+listed in the last day and week) and per-platform health (boards, open jobs, 7-day listing share, failing
+boards: `failure_count` > 0, failed runs since the last complete listing). The snapshot is computed by the API's hourly scheduled cron via `refreshSiteStats`, which refreshes boards, freshness
 and health every 4 hours (about 30k rows read) and recounts the catalog (every open job, once, paged by id, about 1.5M
-rows) weekly. The daily history point uses the last catalog count between weekly recounts. That is roughly a tenth of
-the earlier hourly/daily site-stats reads, well inside the plan's 25B rows a month. A page view served from the edge HTML cache costs one Worker request and
+rows, about 16M rows read with its joins) daily, well inside the plan's 25B rows a month. A page view served from the edge HTML cache costs one Worker request and
 no API or D1 work. On a miss, the web Worker asks the internal route `GET /v1/site-stats` (one row; refused on the
 API's own host like the other public reads, not in `PUBLIC_PATHS`, `llms.txt` or OpenAPI; 503 until the first cron
 run), keeps that JSON at the edge for an hour, renders the page and keeps the HTML at the edge for 12 hours
@@ -276,7 +275,7 @@ leaves the last row in place (logged as `job: "site-stats"`). To refresh by hand
 `packages/db/src/site-stats.ts`.
 
 `GET /status.json` returns `asOf`, `boards`, freshness (`listed1d`, `listed7d`, `newestRunAt`) and health
-(`failing`, `partial`, `dead`) for `scripts/liveness.ts` and the daily `liveness` workflow. The workflow first checks
+(`failing`, `dead`) for `scripts/liveness.ts` and the daily `liveness` workflow. The workflow first checks
 that `/`, `/llms.txt`, `/status`, `/v1/search?title=engineer&limit=1` and `/v1/openapi.json` answer 200; then
 `liveness.ts` fails when fewer than 70% of boards listed in the last day (`LISTED_1D_FLOOR`), when the snapshot is
 more than 6 hours old (`MAX_AGE_SECONDS`), or when the newest collection run is more than 24 hours old

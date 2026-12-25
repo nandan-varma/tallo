@@ -24,9 +24,8 @@ export interface Env {
   READS_BLOCKED_HOST?: string;
 }
 
-/** The /status snapshot is recomputed every 4h (its page is cached 12h, JSON 1h; liveness fails past 6h); the catalog count weekly. 15m of margin keeps an early tick on every fourth hour. */
+/** The /status snapshot is recomputed every 4h (its page is cached 12h, JSON 1h; liveness fails past 6h); the catalog count daily. 15m of margin keeps an early tick on every fourth hour. */
 const SITE_STATS_REFRESH_SECONDS = 4 * 3600 - 900;
-const SITE_STATS_CATALOG_SECONDS = 7 * 24 * 3600;
 
 const deps = (env: Env) => ({
   db: drizzle(meterD1(env.DB), { schema }),
@@ -51,7 +50,7 @@ export default {
   /**
    * Hourly housekeeping: mark runs whose collector went silent as partial, purge closed jobs and drain blob GC,
    * prune old runs, regroup duplicate postings, repair stranded schedules and store /status (the snapshot itself
-   * refreshes every 4h, the catalog recount weekly).
+   * refreshes every 4h, the catalog recount daily).
    */
   async scheduled(_event: ScheduledController, env: Env) {
     const { db, blobs } = deps(env);
@@ -68,11 +67,10 @@ export default {
       (event) => console.error(JSON.stringify({ job: "hourly", ...event })),
       (summary) => saveHousekeepingRun(db, summary),
     );
-    // The /status snapshot: one stored row, the catalog count inside it repeated about daily. Its failure is not
+    // The /status snapshot: one stored row, the catalog count inside it repeated daily. Its failure is not
     // the housekeeping's, and the page keeps the last stored row.
     await refreshSiteStats(db, undefined, {
       minIntervalSeconds: SITE_STATS_REFRESH_SECONDS,
-      catalogEverySeconds: SITE_STATS_CATALOG_SECONDS,
     }).catch((error) =>
       console.error(
         JSON.stringify({

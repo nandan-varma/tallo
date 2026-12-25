@@ -3,8 +3,7 @@ import { platforms } from "@tallo/platforms";
 
 /**
  * How hard to lean on one platform's hosts. Public JSON boards tolerate many parallel reads; the
- * tenant-based platforms (Workday, Oracle Cloud) get a start gap per host, enforced globally by the
- * Worker's per-host gate, and little parallelism.
+ * tenant-based platforms (Workday, Oracle Cloud) get a start gap per host and little parallelism.
  */
 export interface HostPolicy {
   /** In-flight requests per host within one invocation. */
@@ -87,7 +86,7 @@ export function policyForHost(host: string): HostPolicy {
   return TENANT;
 }
 
-/** Shared Mac/default limits; sweep and cloud add their adaptive/distributed coordination. */
+/** The per-host limiter for one collector process (the Mac sweep and runner, the AWS canary). */
 export function createPlatformLimiter(overrides: { concurrency?: number; gapMs?: number } = {}) {
   return createHostLimiter({
     hostKey: podKey,

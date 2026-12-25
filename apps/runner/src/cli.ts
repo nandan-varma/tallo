@@ -379,9 +379,7 @@ program
 
 program
   .command("register")
-  .description(
-    "Send sources/*.json and sources/hot.json to the API (the Worker collects from them)",
-  )
+  .description("Send sources/*.json and sources/hot.json to the API (the catalog's board list)")
   .action(async () => {
     const api = createApi(need("TALLO_API_URL"), need("TALLO_INGEST_TOKEN"));
     const sources = loadSources(SOURCES_DIR);

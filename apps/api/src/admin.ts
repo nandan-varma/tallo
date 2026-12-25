@@ -98,7 +98,7 @@ export function adminRoutes({
 
   /**
    * Release boards whose collector process was stopped: their `running` runs become partial now (closing nothing)
-   * instead of holding the board for the 2 hour lease. A stop is the runner's doing, not the source's, so the board's
+   * instead of holding the board until its lease lapses. A stop is the runner's doing, not the source's, so the board's
    * failure count is left alone and it is due again at once. Only for runs the operator knows are dead: a live run
    * that is abandoned finishes into a run that is no longer running.
    */

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * The numbers behind the /status page. One snapshot, computed by the API's scheduled cron (every 4 hours, the catalog
- * part once a week) and stored as a single row, so a page view never reads the catalog: the web Worker fetches that one
+ * part once a day) and stored as a single row, so a page view never reads the catalog: the web Worker fetches that one
  * row and keeps it at the edge for an hour, and the rendered page for longer. Figures are exact counts of what the
  * catalog holds, as of `asOf` / `catalogAsOf`.
  */
@@ -24,8 +24,7 @@ export const siteStatsSchema = z.object({
   boards: count,
   platforms: count,
   freshness: z.object({
-    /** Added after the first snapshots; absent only until the next hourly refresh. */
-    listed1d: count.optional(),
+    listed1d: count,
     listed7d: count,
     listed14d: count,
     newestRunAt: count.nullable(),
@@ -34,22 +33,16 @@ export const siteStatsSchema = z.object({
     closed7d: count,
   }),
   health: z.object({
+    /**
+     * Active boards with failed runs since their last complete listing (`failure_count` > 0). A run that continues
+     * across budget stops, or one the operator abandoned, is not a failure and is not counted.
+     */
     failing: count,
-    partial: count.default(0),
     dead: count,
-    /** Per-platform health, added after the first snapshots: defaults to empty until the next hourly refresh. */
-    byPlatform: z
-      .record(
-        z.string(),
-        z.object({
-          boards: count,
-          listed1d: count,
-          listed7d: count,
-          failing: count,
-          partial: count.default(0),
-        }),
-      )
-      .default({}),
+    byPlatform: z.record(
+      z.string(),
+      z.object({ boards: count, listed1d: count, listed7d: count, failing: count }),
+    ),
   }),
   byPlatform: z.array(z.object({ platform: z.string(), boards: count, open: count })),
   topEmployers: z.array(z.object({ name: z.string(), open: count })),
