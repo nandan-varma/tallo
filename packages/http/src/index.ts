@@ -404,33 +404,13 @@ export function hostAllowed(hostname: string, patterns: readonly string[]): bool
   });
 }
 
-/** Special-use IPv4 ranges that are not the public internet. */
-function privateV4(a: number, b: number, c: number): boolean {
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    (a === 100 && b >= 64 && b <= 127) || // CGNAT
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 0 && (c === 0 || c === 2)) || // IETF protocol assignments, TEST-NET-1
-    (a === 192 && b === 168) ||
-    (a === 198 && (b === 18 || b === 19)) || // benchmarking
-    (a === 198 && b === 51 && c === 100) || // TEST-NET-2
-    (a === 203 && b === 0 && c === 113) || // TEST-NET-3
-    a >= 224 // multicast, reserved, broadcast
-  );
-}
-
-export function isPrivateHost(hostname: string): boolean {
-  if (hostname === "localhost" || hostname.endsWith(".local") || hostname.endsWith(".internal"))
-    return true;
-  // A literal IPv6 host (a URL hostname keeps the brackets) is refused outright: that covers ::1, ULA fc00::/7,
-  // link-local fe80::/10 and IPv4-mapped ::ffff:a.b.c.d alike.
-  if (hostname.startsWith("[")) return true;
-  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(hostname);
-  return m ? privateV4(Number(m[1]), Number(m[2]), Number(m[3])) : false;
-}
+/**
+ * Whether a URL hostname is an IP address rather than a name. Sources are always named hosts on an allowlist, so an
+ * address (private or public, IPv4 or bracketed IPv6) is refused outright and no private network can be reached by
+ * naming it. The URL parser has already normalized `0x7f.1` and similar spellings to dotted decimal.
+ */
+export const isAddressLiteral = (hostname: string): boolean =>
+  hostname.startsWith("[") || /^\d+\.\d+\.\d+\.\d+$/.test(hostname);
 
 /**
  * Reads the body up to `max` bytes, within `timeoutMs`. On either limit the body stream is cancelled, which
@@ -543,7 +523,7 @@ export function createHttp(options: HttpOptions): Http {
     }
     if (url.protocol !== "https:") throw new HttpError("blocked", "Only https is allowed", raw);
     if (url.username || url.password) throw new HttpError("blocked", "Credentials in URL", raw);
-    if (isPrivateHost(url.hostname) || !hostAllowed(url.hostname, options.allowedHosts)) {
+    if (isAddressLiteral(url.hostname) || !hostAllowed(url.hostname, options.allowedHosts)) {
       throw new HttpError("blocked", `Host not allowed: ${url.hostname}`, raw);
     }
     return url;

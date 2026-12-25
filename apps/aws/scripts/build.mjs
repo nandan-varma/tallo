@@ -19,7 +19,7 @@ for (const name of entries) {
     bundle: true,
     format: "esm",
     platform: "node",
-    target: "node22",
+    target: "node26",
     // The Node.js Lambda runtime ships AWS SDK v3; bundling it would only grow the zip and the cold start.
     external: ["@aws-sdk/*"],
     minify: false,

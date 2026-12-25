@@ -14,9 +14,6 @@ import { runs } from "../schema.ts";
 export const live = (now: number, leaseSeconds: number = SCHEDULE.leaseSeconds): SQL =>
   sql`coalesce(${runs.heartbeatAt}, ${runs.startedAt}) > ${now - leaseSeconds} AND ${runs.startedAt} > ${now - SCHEDULE.runMaxSeconds}`;
 
-/** Hashes per retirement reference lookup: larger is fewer D1 round trips, still a small SQL text. */
-export const RETIRE_HASH_CHUNK = 500;
-
 /** Equal as stored. JSON columns compare by value, since they come back parsed. */
 export const same = (stored: unknown, next: unknown) =>
   stored === next ||

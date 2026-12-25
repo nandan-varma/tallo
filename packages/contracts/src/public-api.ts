@@ -471,12 +471,11 @@ function checksum(query: CursorQuery, offset: number): string {
 }
 
 const toBase64url = (text: string) =>
-  btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  new TextEncoder().encode(text).toBase64({ alphabet: "base64url", omitPadding: true });
 
 function fromBase64url(text: string): string | null {
   try {
-    const base64 = text.replace(/-/g, "+").replace(/_/g, "/");
-    return atob(base64 + "=".repeat((4 - (base64.length % 4)) % 4));
+    return new TextDecoder().decode(Uint8Array.fromBase64(text, { alphabet: "base64url" }));
   } catch {
     return null;
   }

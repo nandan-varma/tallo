@@ -23,6 +23,7 @@ import {
   syncRun,
 } from "@tallo/db";
 import { Hono, type MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 
 const MAX_BLOB_BYTES = 25 * 1024 * 1024;
@@ -38,10 +39,6 @@ const claimSchema = z.object({
   platforms: z.array(z.string().min(1).max(50)).min(1).max(10),
   limit: z.number().int().min(1).max(50),
 });
-
-function fromBase64(text: string): Uint8Array {
-  return Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0));
-}
 
 /**
  * Whether `gz` inflates, within `limit` bytes, to text whose sha256 is `expected`, and how many bytes it inflated
@@ -66,29 +63,9 @@ async function verifyJd(
   return { inflated: text.byteLength };
 }
 
-/**
- * The request body as bytes, or null when it is over `max`. A declared length is refused before anything is read;
- * an undeclared one is counted as it streams in, and the stream is cancelled at the first byte past the limit.
- */
-async function bodyBytes(request: Request, max: number): Promise<Uint8Array | null> {
-  const declared = Number(request.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > max) return null;
-  if (!request.body) return new Uint8Array();
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > max) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  return new Uint8Array(await new Blob(chunks as Uint8Array<ArrayBuffer>[]).arrayBuffer());
-}
+/** A request body cap: a declared length over `maxSize` is refused unread, an undeclared one when it streams past. */
+const capped = (maxSize: number) =>
+  bodyLimit({ maxSize, onError: (c) => c.json({ error: "Too large" }, 413) });
 
 /**
  * Sources and runs (read by the runner and the operator), plus the runner's ingest writes. Every route needs the
@@ -135,14 +112,19 @@ export function ingestRoutes({
   );
 
   /** Description blobs are addressed by the sha256 of their text; the address is verified. */
-  routes.put("/v1/blobs/jd/:hash", write, zValidator("param", z.object({ hash })), async (c) => {
-    const bytes = await bodyBytes(c.req.raw, MAX_BLOB_BYTES);
-    if (!bytes) return c.json({ error: "Too large" }, 413);
-    const { error } = await verifyJd(bytes, c.req.valid("param").hash);
-    if (error) return c.json({ error: error.message }, error.status);
-    await blobs.put(jdKey(c.req.valid("param").hash), bytes);
-    return c.body(null, 204);
-  });
+  routes.put(
+    "/v1/blobs/jd/:hash",
+    write,
+    capped(MAX_BLOB_BYTES),
+    zValidator("param", z.object({ hash })),
+    async (c) => {
+      const bytes = new Uint8Array(await c.req.arrayBuffer());
+      const { error } = await verifyJd(bytes, c.req.valid("param").hash);
+      if (error) return c.json({ error: error.message }, error.status);
+      await blobs.put(jdKey(c.req.valid("param").hash), bytes);
+      return c.body(null, 204);
+    },
+  );
 
   /**
    * Up to JD_BATCH_MAX descriptions in one request. Each is verified like a PUT, one at a time (its text is dropped
@@ -150,30 +132,27 @@ export function ingestRoutes({
    * the whole request is refused with 413 and nothing is stored. A description whose address does not match its text
    * is not stored and is named in `rejected`; the rest of the batch is stored.
    */
-  routes.post("/v1/blobs/jd", write, async (c) => {
-    const bytes = await bodyBytes(c.req.raw, MAX_BATCH_BODY_BYTES);
-    if (!bytes) return c.json({ error: "Too large" }, 413);
-    let parsed: ReturnType<typeof jdBatchSchema.safeParse>;
-    try {
-      parsed = jdBatchSchema.safeParse(JSON.parse(new TextDecoder().decode(bytes)));
-    } catch {
-      return c.json({ error: "Invalid JSON" }, 400);
-    }
-    if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    const accepted: { hash: string; gz: Uint8Array }[] = [];
-    const rejected: { hash: string; error: string }[] = [];
-    let budget = MAX_BATCH_INFLATED_BYTES;
-    for (const blob of parsed.data.blobs) {
-      const gz = fromBase64(blob.gz);
-      const { inflated, error } = await verifyJd(gz, blob.hash, budget);
-      budget -= inflated;
-      if (error?.status === 413) return c.json({ error: "Too large" }, 413);
-      if (error) rejected.push({ hash: blob.hash, error: error.message });
-      else accepted.push({ hash: blob.hash, gz });
-    }
-    await Promise.all(accepted.map((item) => blobs.put(jdKey(item.hash), item.gz)));
-    return c.json({ stored: accepted.length, rejected });
-  });
+  routes.post(
+    "/v1/blobs/jd",
+    write,
+    capped(MAX_BATCH_BODY_BYTES),
+    zValidator("json", jdBatchSchema),
+    async (c) => {
+      const accepted: { hash: string; gz: Uint8Array }[] = [];
+      const rejected: { hash: string; error: string }[] = [];
+      let budget = MAX_BATCH_INFLATED_BYTES;
+      for (const blob of c.req.valid("json").blobs) {
+        const gz = Uint8Array.fromBase64(blob.gz);
+        const { inflated, error } = await verifyJd(gz, blob.hash, budget);
+        budget -= inflated;
+        if (error?.status === 413) return c.json({ error: "Too large" }, 413);
+        if (error) rejected.push({ hash: blob.hash, error: error.message });
+        else accepted.push({ hash: blob.hash, gz });
+      }
+      await Promise.all(accepted.map((item) => blobs.put(jdKey(item.hash), item.gz)));
+      return c.json({ stored: accepted.length, rejected });
+    },
+  );
 
   routes.post("/v1/runs/:id/jobs", write, zValidator("json", jobsBatchSchema), async (c) => {
     const { jobs, uploaded } = c.req.valid("json");

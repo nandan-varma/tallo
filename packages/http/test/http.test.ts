@@ -5,7 +5,7 @@ import {
   failureOf,
   HttpError,
   hostAllowed,
-  isPrivateHost,
+  isAddressLiteral,
 } from "../src/index.ts";
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -43,41 +43,27 @@ describe("time accounting", () => {
   });
 });
 
-describe("isPrivateHost", () => {
-  it("refuses special-use addresses and names", () => {
+describe("isAddressLiteral", () => {
+  it("refuses every IP address, private or public", () => {
     for (const host of [
-      "localhost",
       "0.0.0.0",
       "10.1.2.3",
-      "100.64.0.1",
-      "100.127.255.254",
       "127.0.0.1",
       "169.254.169.254",
-      "172.16.0.1",
-      "192.0.0.1",
       "192.168.1.1",
-      "198.18.0.1",
-      "198.19.255.255",
-      "224.0.0.1",
-      "255.255.255.255",
+      "8.8.8.8",
       "[::1]",
-      "[fc00::1]",
       "[fe80::1]",
       "[::ffff:7f00:1]",
     ])
-      expect(isPrivateHost(host), host).toBe(true);
+      expect(isAddressLiteral(host), host).toBe(true);
+    // The URL parser normalizes other IPv4 spellings to dotted decimal first.
+    expect(isAddressLiteral(new URL("https://0x7f.1/").hostname)).toBe(true);
   });
 
-  it("lets public addresses through", () => {
-    for (const host of [
-      "8.8.8.8",
-      "100.63.255.255",
-      "100.128.0.1",
-      "172.32.0.1",
-      "198.17.0.1",
-      "api.example.com",
-    ])
-      expect(isPrivateHost(host), host).toBe(false);
+  it("lets names through to the allowlist", () => {
+    for (const host of ["api.example.com", "1password.com", "jobs.3m.com"])
+      expect(isAddressLiteral(host), host).toBe(false);
   });
 
   it("is what the client applies to a literal URL host", async () => {

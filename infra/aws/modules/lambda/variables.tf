@@ -14,7 +14,7 @@ variable "handler" {
 
 variable "runtime" {
   type    = string
-  default = "nodejs22.x"
+  default = "nodejs26.x"
 }
 
 variable "memory_size" {
