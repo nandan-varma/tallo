@@ -21,6 +21,11 @@ import {
 
 /** The finder clamps any larger `limit` to 200 rows (checked live with 500). */
 const PAGE = 200;
+/**
+ * The most of a board's count the finder may leave unlisted in both orders for the listing to count as whole. Measured
+ * 2026-12-25 on six tenants: 1 to 5 rows, 0.06% to 0.64% of the count. A larger gap is not explained by that.
+ */
+const UNLISTED_SHARE = 0.01;
 /** The finder answers at most 10,000 results per query; offset 10000 is an empty page, not an error. */
 const CAP = 10_000;
 /** Recruiting pods seen in seeds: `<tenant>.fa.oraclecloud.com`, `.fa.us2.`, `.fa.ocs.`. Not all of `*.oraclecloud.com`. */
@@ -282,9 +287,17 @@ export const oraclecloud: Platform = {
     const seen = new Set<string>();
     let total = Number.POSITIVE_INFINITY;
     let siteChecked = false;
-    /** One pass over the finder in `order`, noting every id it lists in `listed`; false when it stopped at a cap. */
-    async function* pass(order: Order, listed: Set<string>): AsyncGenerator<RawPosting, boolean> {
-      for (let offset = 0; offset < total; offset += PAGE) {
+    /**
+     * One pass over the finder in `order` at `limit` rows a page, noting every id it lists in `listed` and the count
+     * it reports in `counts`; false when it stopped at a cap.
+     */
+    async function* pass(
+      order: Order,
+      limit: number,
+      listed: Set<string>,
+      counts: Set<number>,
+    ): AsyncGenerator<RawPosting, boolean> {
+      for (let offset = 0; offset < total; offset += limit) {
         if (offset >= CAP) {
           ctx.record({
             code: "pagination",
@@ -294,12 +307,13 @@ export const oraclecloud: Platform = {
           return false;
         }
         const page = firstItem(
-          (await ctx.http.getJson(finderUrl(source, siteOf(source), PAGE, offset, order))).data,
+          (await ctx.http.getJson(finderUrl(source, siteOf(source), limit, offset, order))).data,
         );
         const count = num(page.TotalJobsCount);
         if (count === undefined)
           throw new SchemaError("Oracle Cloud response without TotalJobsCount");
         total = count;
+        counts.add(count);
         // A partition is our configuration; if it exceeds the finder cap it cannot list completely,
         // so fail fast and never let closure run on a truncated partition.
         if (offset === 0 && partitioned(source) && total > CAP) {
@@ -326,19 +340,27 @@ export const oraclecloud: Platform = {
       }
       return true;
     }
-    if (!(yield* pass("POSTING_DATES_DESC", new Set())))
+    const counts = new Set<number>();
+    const newestFirst = new Set<string>();
+    if (!(yield* pass("POSTING_DATES_DESC", PAGE, newestFirst, counts)))
       return { complete: false, emptyIsAuthoritative: false };
     if (seen.size >= total) return { complete: true, emptyIsAuthoritative: false };
-    // Many tenants count a few requisitions the finder never lists (a short page, at the same offset every try).
-    // Read once more oldest first: a row lost at a page edge lands on another page there, while a counted but
-    // unlisted row is missing again. The same set in both orders is the whole listing; anything else is not.
+    // Many tenants count a few requisitions the finder never lists: one page comes back short, at the same offset on
+    // every try. Read once more oldest first, one row a page shorter, so no page edge falls where it did: a row lost
+    // at an edge shows up there, while a counted but unlisted row is missing again. The listing is whole only when
+    // both passes list exactly the same set under one unchanged count, a few rows short of it at most.
     const oldestFirst = new Set<string>();
-    if (!(yield* pass("POSTING_DATES_ASC", oldestFirst)))
+    if (!(yield* pass("POSTING_DATES_ASC", PAGE - 1, oldestFirst, counts)))
       return { complete: false, emptyIsAuthoritative: false };
-    if (oldestFirst.size === seen.size) return { complete: true, emptyIsAuthoritative: false };
+    const same =
+      counts.size === 1 &&
+      oldestFirst.size === newestFirst.size &&
+      [...newestFirst].every((postingId) => oldestFirst.has(postingId));
+    if (same && total - seen.size <= Math.ceil(total * UNLISTED_SHARE))
+      return { complete: true, emptyIsAuthoritative: false };
     ctx.record({
       code: "pagination",
-      message: `Oracle Cloud listing differs by order: ${oldestFirst.size} oldest first, ${seen.size} in all, ${total} counted`,
+      message: `Oracle Cloud listing is not confirmed: ${newestFirst.size} newest first, ${oldestFirst.size} oldest first, ${seen.size} in all, counts ${[...counts].join("/")}`,
     });
     return { complete: false, emptyIsAuthoritative: false };
   },
