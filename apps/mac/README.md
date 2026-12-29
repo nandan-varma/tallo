@@ -65,7 +65,7 @@ Boards on a platform no lane collects (a few, at the time of writing) are counte
 - Popover: the main round button is Pause, Resume or Start (Try Again after a failed start); beside it Stop while a sweep
   runs (Stop Now while it drains) or Refresh Now between sweeps (⌘R). The Auto chip toggles Keep refreshing. A problem
   banner carries the button that fixes it, such as using a tallo checkout found in a usual place, with secondary
-  actions in its menu. The footer has Boards (⌘B), Activity, Settings (⌘,), More (Refresh Now, Stop This Sweep, Open in
+  actions in its menu. The footer has Boards (⌘B), Activity, Settings (⌘,), More (Refresh Now, Stop This Pass, Open in
   Window, Show Sweep Files) and Quit (⌘Q).
 - Per board (Boards window): a table sortable by name, platform, lane, age and status; search; filter by lane, stale,
   failed, pinned, skipped. Select several and right-click (or use the bar below) to pin, skip, copy IDs or collect
