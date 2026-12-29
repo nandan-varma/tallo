@@ -7,6 +7,7 @@ import { Command, InvalidArgumentError } from "commander";
 import PQueue from "p-queue";
 import pino from "pino";
 import { createApi } from "./api.ts";
+import { defaultCachePath, openDetailCache } from "./detail-cache.ts";
 import { discover, writeAccepted } from "./discover.ts";
 import { deadSources, dueSources, formatDead, STALE_HOURS } from "./due.ts";
 import { createPooledFetch } from "./net.ts";
@@ -131,6 +132,7 @@ program
       gapMs: hostIntervalMs,
     });
     const cpu = threads > 0 ? createCpuPool(threads) : undefined;
+    const detailCache = openDetailCache(defaultCachePath(), (m) => log.warn(m));
     const queue = new PQueue({ concurrency });
     let failed = 0;
     await Promise.all(
@@ -144,6 +146,7 @@ program
               limiter,
               fetch: net.fetch,
               ...(cpu ? { cpu } : {}),
+              detailCache,
               runnerId: process.env.TALLO_RUNNER_ID ?? hostname(),
               version: process.env.npm_package_version ?? "dev",
             });
@@ -157,6 +160,7 @@ program
     );
     await cpu?.close();
     await net.close();
+    detailCache.close();
     log.info({ sources: due.length, incomplete: failed, threads }, "sync finished");
     if (failed > 0) process.exitCode = 1;
   });

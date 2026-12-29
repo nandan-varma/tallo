@@ -1,4 +1,4 @@
-import type { Cpu } from "@tallo/collect";
+import type { Cpu, DetailCache } from "@tallo/collect";
 import type { SourceConfig } from "@tallo/contracts";
 import type { Logger } from "pino";
 import type { Api } from "../api.ts";
@@ -155,6 +155,7 @@ interface BoardDeps {
   api: Api;
   net: typeof fetch;
   cpu?: Cpu;
+  detailCache?: DetailCache;
   log: Logger;
   runnerId: string;
   version: string;
@@ -228,6 +229,7 @@ export function createBoardRunner(deps: BoardDeps): RunBoard {
       detailConcurrency: DETAIL_MAX,
       fetch: laneFetch,
       ...(deps.cpu ? { cpu: deps.cpu } : {}),
+      ...(deps.detailCache ? { detailCache: deps.detailCache } : {}),
       runnerId: deps.runnerId,
       version: deps.version,
     });
