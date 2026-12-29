@@ -33,16 +33,19 @@ The plan is looked at again hourly while the app waits, and right after each swe
 starts by itself, and the popover says so. Pause means paused until Resume, across relaunches; it is saved apart from
 the automatic holds below, which are never saved and lift themselves. Stop and Quit leave the next launch to start again.
 
-The menu bar shows a state glyph and the 90th-percentile board age (`3h`, `2d`): 90% of boards had a complete listing
-within that age, so a few permanently failing boards cannot turn the whole catalogue or a lane red; the oldest age and
-the failing-board count remain in the detail text and the ring's buckets. The glyph turns to a warning at 10 days, and
-a notification goes out then (Tallo hides a board's postings after 14 days without a complete listing). The popover is built around a freshness ring (the 90%-within
-age in the middle, a segment per age group), the phase with one short value line and round glass Pause/Resume/Start and
-Stop/Refresh controls plus the Auto chip for Keep refreshing. Below are a compact problem banner with its fix, the
-current sweep (or the next sweep as one row) and the lanes as two-column tiles: working lanes first, idle lanes dimmed,
-and an orange badge only for new failures above the lane's seen baseline or live failed/stuck boards. Tapping a lane
+The menu bar shows a state glyph and the share of boards updated in the last 24 hours (`92%`), the sweep's daily goal.
+The glyph turns to a warning when 90% of boards pass 10 days, and a notification goes out then (Tallo hides a board's
+postings after 14 days without a complete listing). The popover is built around a freshness ring (the same share in the
+middle, a segment per age group: today, this week, aging, stale, never), the phase with one short value line (time left
+lives here only) and round glass Pause/Resume/Start and Stop/Refresh controls plus the Auto chip for Keep refreshing.
+Below are a compact problem banner with its fix, this pass (boards done, failed or stuck, a progress bar; the row budget
+once it passes 80%) or the next pass as one row, and the lanes as one grouped list. Lanes that want a look stay open:
+working ones (boards done and time left, or how long a one-board lane has run), held or off ones, ones past the 10-day
+line and ones with failures not yet marked seen. The rest fold into one row with their combined share, and the fold is
+remembered. Failure counts are grey once seen and orange only while new. Selecting a lane
 opens its detail page (Collect, Hold, Boards at once, in-flight boards, requests and rate limits, failing boards with
-Mark as Seen, and the last error while a sweep runs) inside the popover; the Activity page holds the event log. The footer has
+Mark as Seen, and the last error while a sweep runs) inside the popover; the Activity page holds the event log. Progress,
+counts and the fold animate, and stay still under Reduce Motion. The footer has
 icon-only Boards, Activity, Settings, More and Quit buttons. Explanations live in tooltips and VoiceOver.
 
 Where the numbers come from, with no extra queries: the runner writes `freshness.json` (aggregates, overall and per
@@ -60,7 +63,7 @@ Boards on a platform no lane collects (a few, at the time of writing) are counte
 
 ## Controls
 
-- Per lane (tap a lane tile): collect it or not, hold it for now, boards at once. These are `tallo sweep set` orders
+- Per lane (select its row): collect it or not, hold it for now, boards at once. These are `tallo sweep set` orders
   written to `control.json`, so they also hold for the next refill and the next sweep.
 - Popover: the main round button is Pause, Resume or Start (Try Again after a failed start); beside it Stop while a sweep
   runs (Stop Now while it drains) or Refresh Now between sweeps (⌘R). The Auto chip toggles Keep refreshing. A problem

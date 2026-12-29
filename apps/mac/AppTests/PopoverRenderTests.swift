@@ -75,28 +75,28 @@ struct PopoverRenderTests {
     let lanes: [String: Any] = [
       "greenhouse": laneFreshness(
         4095, oldest: now.addingTimeInterval(-2 * 3600 - 100),
-        buckets(lt1d: 120, d1to3: 3960, d3to7: 0, d7to10: 10, d10to14: 5, d14plus: 0, never: 0)),
+        buckets(lt1d: 3960, d1to3: 120, d3to7: 0, d7to10: 10, d10to14: 5, d14plus: 0, never: 0)),
       "lever": laneFreshness(
         1741, oldest: now.addingTimeInterval(-70 * 60),
-        buckets(lt1d: 90, d1to3: 1640, d3to7: 0, d7to10: 11, d10to14: 0, d14plus: 0, never: 0)),
+        buckets(lt1d: 1640, d1to3: 90, d3to7: 0, d7to10: 11, d10to14: 0, d14plus: 0, never: 0)),
       "ashby": laneFreshness(
         2811, oldest: now.addingTimeInterval(-3 * 3600 - 10 * 60),
-        buckets(lt1d: 180, d1to3: 2610, d3to7: 0, d7to10: 16, d10to14: 5, d14plus: 0, never: 0)),
+        buckets(lt1d: 2610, d1to3: 180, d3to7: 0, d7to10: 16, d10to14: 5, d14plus: 0, never: 0)),
       "smartrecruiters": laneFreshness(
         498, oldest: now.addingTimeInterval(-5 * 86_400 - 600),
-        buckets(lt1d: 0, d1to3: 10, d3to7: 460, d7to10: 24, d10to14: 4, d14plus: 0, never: 0)),
+        buckets(lt1d: 10, d1to3: 0, d3to7: 460, d7to10: 24, d10to14: 4, d14plus: 0, never: 0)),
       "workday": laneFreshness(
         549, oldest: now.addingTimeInterval(-4 * 86_400 - 3 * 3600),
-        buckets(lt1d: 0, d1to3: 20, d3to7: 510, d7to10: 12, d10to14: 5, d14plus: 0, never: 2)),
+        buckets(lt1d: 20, d1to3: 0, d3to7: 510, d7to10: 12, d10to14: 5, d14plus: 0, never: 2)),
       "oracle-icims": laneFreshness(
         107, oldest: now.addingTimeInterval(-11 * 86_400 - 3600),
         buckets(lt1d: 0, d1to3: 0, d3to7: 0, d7to10: 67, d10to14: 0, d14plus: 0, never: 40)),
       "small-ats": laneFreshness(
         1218, oldest: now.addingTimeInterval(-50 * 3600),
-        buckets(lt1d: 30, d1to3: 1170, d3to7: 10, d7to10: 4, d10to14: 0, d14plus: 0, never: 4)),
+        buckets(lt1d: 1170, d1to3: 30, d3to7: 10, d7to10: 4, d10to14: 0, d14plus: 0, never: 4)),
       "big-sites": laneFreshness(
         5, oldest: now.addingTimeInterval(-9 * 86_400 - 3600),
-        buckets(lt1d: 0, d1to3: 4, d3to7: 0, d7to10: 0, d10to14: 1, d14plus: 0, never: 0)),
+        buckets(lt1d: 4, d1to3: 0, d3to7: 0, d7to10: 0, d10to14: 1, d14plus: 0, never: 0)),
     ]
     let object: [String: Any] = [
       "updatedAt": iso(now),
@@ -104,7 +104,7 @@ struct PopoverRenderTests {
       "oldestCompletedAt": iso(oldest),
       "medianCompletedAt": iso(median),
       "buckets": buckets(
-        lt1d: 420, d1to3: 10780, d3to7: 120, d7to10: 130, d10to14: 42, d14plus: 6, never: 31),
+        lt1d: 10780, d1to3: 420, d3to7: 120, d7to10: 130, d10to14: 42, d14plus: 6, never: 31),
       "dueNow": 1250,
       "staleHours": 24,
       "skipped": 2,
@@ -183,6 +183,8 @@ struct PopoverRenderTests {
         "done", 120, 120, 0, 0, 0, 120, 0, [], [], ["etaMin": NSNull(), "concurrency": 16, "ceiling": 16]),
       "big-sites": boards(
         "done", 0, 0, 0, 0, 0, 0, 0, [], [], ["etaMin": NSNull(), "concurrency": 2, "ceiling": 2]),
+      "microsoft": boards(
+        "running", 1, 0, 0, 0, 0, 40, 2, ["microsoft:microsoft@745"], [], ["etaMin": NSNull(), "concurrency": 1, "ceiling": 1]),
     ]
     let object: [String: Any] = [
       "updatedAt": iso(now.addingTimeInterval(-1)),
@@ -268,9 +270,13 @@ struct PopoverRenderTests {
   }
 
   private func render(_ model: SweepModel, page: PopoverView.Page = .home, name: String) throws {
+    try render(PopoverView(model: model, initialPage: page), name: name)
+  }
+
+  private func render(_ content: some View, name: String) throws {
     try FileManager.default.createDirectory(at: Self.outputDirectory, withIntermediateDirectories: true)
     for (scheme, label) in [(ColorScheme.light, "light"), (ColorScheme.dark, "dark")] {
-      let view = PopoverView(model: model, initialPage: page)
+      let view = content
         .background(
           scheme == .dark
             ? Color(red: 0.12, green: 0.12, blue: 0.13)
@@ -304,6 +310,11 @@ struct PopoverRenderTests {
     try render(running.model, name: "running")
     try render(running.model, page: .lane("workday"), name: "lane-detail")
     try render(running.model, page: .activity, name: "activity")
+    UserDefaults.standard.set(true, forKey: "lanes.restExpanded")
+    defer { UserDefaults.standard.removeObject(forKey: "lanes.restExpanded") }
+    // The expanded list outgrows the popover, which then scrolls, and ImageRenderer cannot draw a ScrollView.
+    try render(LaneList(model: running.model, openLane: { _ in }).padding(16).frame(width: 340), name: "lanes-expanded")
+    UserDefaults.standard.removeObject(forKey: "lanes.restExpanded")
 
     let waiting = try await waitingRig(now: now)
     rigs.append(waiting)
@@ -318,7 +329,7 @@ struct PopoverRenderTests {
     try render(problem.model, name: "problem")
 
     let files = try FileManager.default.contentsOfDirectory(atPath: Self.outputDirectory.path)
-    for name in ["running", "waiting", "paused", "problem", "lane-detail", "activity"] {
+    for name in ["running", "lanes-expanded", "waiting", "paused", "problem", "lane-detail", "activity"] {
       for scheme in ["light", "dark"] {
         #expect(files.contains("\(name)-\(scheme).png"))
       }

@@ -9,6 +9,13 @@ private func fixture(_ name: String) throws -> Data {
 }
 
 struct FreshnessTests {
+  @Test func todayIsTheShareOfBoardsCompletedInTheLastDay() {
+    let buckets = Freshness.Buckets(lt1d: 60, d1to3: 20, d3to7: 10, d14plus: 5, never: 5)
+    #expect(buckets.count == 100)
+    #expect(buckets.todayFraction == 0.6)
+    #expect(Freshness.Buckets().todayFraction == nil)
+  }
+
   @Test func decodesWhatTheRunnerWrote() throws {
     let f = try Freshness.decode(fixture("freshness"))
     #expect(f.total > 10_000)

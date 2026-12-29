@@ -54,6 +54,12 @@ public struct Freshness: Decodable, Equatable, Sendable {
 
     /// Boards close to being hidden: 10 days or more, or never completed is counted apart.
     public var tenDaysOrOlder: Int { d10to14 + d14plus }
+
+    /// Every board counted, never-completed included.
+    public var count: Int { lt1d + d1to3 + d3to7 + d7to10 + d10to14 + d14plus + never }
+
+    /// The share of boards completed in the last 24 hours, the sweep's daily goal. Nil with no boards.
+    public var todayFraction: Double? { count > 0 ? Double(lt1d) / Double(count) : nil }
   }
 
   public struct LaneFreshness: Decodable, Equatable, Sendable {
