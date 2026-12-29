@@ -111,11 +111,19 @@ replace fewer boards on the busiest pods (D22); Oracle runs 8. Workday lane defa
 gap 250 ms and the lane-wide 8 req/s cap: do not raise concurrency or perHost — a 6×16 Workday run drew a Cloudflare
 challenge from `wd3`. A multi-host lane's gap is every pod's floor,
 so it never goes above a pod's own 30 s cap. Each lane has its own queue, host limiter and settings (concurrency, ceiling, perHost, gapMs,
-paused, enabled), so a rate-limited host slows only its lane. The work list is computed once at start with the staleness
-horizon fixed then (`--stale-hours`, default 20, and `--heavy-stale-hours` for the heavy lanes, default 48): never-synced
-boards first, then the oldest completed run; boards done meanwhile are not repeated and boards that age out meanwhile
-are not added. A board whose last run failed or was partial waits out the server's back-off (`nextDueAt`: 1, 3, 6 h,
-then 24 h), and one that listed nothing for a week waits out the empty-board back-off.
+paused, enabled), so a rate-limited host slows only its lane. The work list is computed at start with the staleness
+horizon (`--stale-hours`, default 20, and `--heavy-stale-hours` for the heavy lanes, default 48): never-synced boards
+first, then the oldest completed run. While any lane has run out of work, the sweep reads the list again (one
+`GET /v1/sources`, at most every 30 minutes, 5 after a failed read) and queues the boards that came due since, so a slow
+lane (Workday at 3 requests a second) never holds the fast lanes to its pace. A board already queued or running is not
+queued twice; one completed this sweep is parked for an hour (a read made just before it finished still lists it),
+and one that failed for good, got stuck or was refused is parked for 6 hours (refused: until
+its host's hold ends). The sweep ends only when every lane is idle and a read made after that found nothing; a stop
+drains it as before. Rate-limit gaps also walk back down on the clock (halving after a quiet spell of 2 minutes or five
+requests at the current gap, whichever is longer), so a single-board lane such as Microsoft recovers without finishing
+boards. `events.jsonl` moves to `events.jsonl.1` past 5 MB. A board whose last run failed or was partial waits out the
+server's back-off (`nextDueAt`: 1, 3, 6 h, then 24 h), and one that listed nothing for a week waits out the empty-board
+back-off.
 
 ```sh
 tallo sweep start --dry-run          # due boards per lane and the first few; collects nothing (refreshes freshness.json, boards-index.json and plan.json)

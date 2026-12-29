@@ -7,8 +7,9 @@ person is stored. Design reasons: `docs/decisions.md`; operating: `docs/runbook.
 
 ## Collection (v1 shape, 2026-12-24; architecture and diagrams in `docs/architecture.md`)
 
-- **Mac menu-bar app (the collector):** `apps/mac` keeps `tallo sweep` running pass after pass, pausing on sleep,
-  offline, heat and low battery. It collects every board; `tallo sync` runs by hand. Unreadable or corrupt sweep
+- **Mac menu-bar app (the collector):** `apps/mac` keeps `tallo sweep` running, pausing on sleep,
+  offline, heat and low battery. A running sweep tops up idle lanes with boards that came due (2026-12-28: one
+  fixed-list pass had run 73 hours behind the Workday lane, leaving 97% of boards 3-7 days old). It collects every board; `tallo sync` runs by hand. Unreadable or corrupt sweep
   files, failed settings/control writes and launch failures raise the problem banner and log (#383).
 - **AWS canary:** one Lambda a day (08:00 UTC) claims up to 20 due Ashby, Greenhouse and Lever boards and alarms by
   email if any fails. Inside the AWS free tier; `schedules_enabled = false` switches it off (`infra/aws/README.md`).

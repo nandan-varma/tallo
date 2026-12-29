@@ -36,6 +36,20 @@ struct SweepStatusTests {
     #expect(status.cost.budgetUsedPct == 0)
   }
 
+  @Test func readsTheOptionalRefillFieldAndToleratesItMissingOrNull() throws {
+    let absent = try SweepStatus.decode(Data(#"{"pid":7}"#.utf8))
+    #expect(absent.refill == nil)
+    let null = try SweepStatus.decode(Data(#"{"pid":7,"refill":null}"#.utf8))
+    #expect(null.refill == nil)
+    let present = try SweepStatus.decode(
+      Data(#"{"pid":7,"refill":{"lastAt":"2026-11-27T06:39:10Z","added":12,"failed":false}}"#.utf8))
+    let refill = try #require(present.refill)
+    #expect(refill.added == 12 && !refill.failed)
+    #expect(refill.lastAt == ISO8601DateFormatter().date(from: "2026-11-27T06:39:10Z"))
+    let partial = try SweepStatus.decode(Data(#"{"refill":{}}"#.utf8))
+    #expect(partial.refill == SweepStatus.Refill())
+  }
+
   @Test func anUnknownStateIsKeptNotRejected() throws {
     let status = try SweepStatus.decode(Data(#"{"state":"hibernating"}"#.utf8))
     #expect(status.state == .unknown("hibernating"))

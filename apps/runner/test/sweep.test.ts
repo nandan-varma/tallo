@@ -10,6 +10,7 @@ import { estimateCost, guardedFetch, planSweep, withErrorText } from "../src/swe
 import { classifyError, classifyOutcome } from "../src/sweep/classify.ts";
 import {
   LONG_BOARD_MS,
+  type Refill,
   type RunBoard,
   Sweep,
   sweepPaths,
@@ -84,6 +85,8 @@ const fast: Timing = {
   learnedMaxAgeMs: 7 * 24 * 3_600_000,
   sleptAfterMs: 30_000,
   wakeSettleMs: 30_000,
+  refillMs: 50,
+  refillRetryMs: 50,
 };
 const tuning: Tuning = { ...TUNING, deferBaseMs: 40, deferCapMs: 200, decreaseWindowMs: 10 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -100,7 +103,12 @@ function setup(
   lanes: LaneDef[],
   boards: Record<string, string[]>,
   runBoard: RunBoard,
-  extra: { tuning?: Tuning; timing?: Timing; now?: () => number } = {},
+  extra: {
+    tuning?: Tuning;
+    timing?: Timing;
+    now?: () => number;
+    refill?: () => Promise<Refill>;
+  } = {},
 ) {
   dir = mkdtempSync(join(tmpdir(), "sweep-"));
   const paths = sweepPaths(dir);
@@ -116,6 +124,7 @@ function setup(
     timing: extra.timing ?? fast,
     now: extra.now,
     random: () => 0.5,
+    ...(extra.refill ? { refill: extra.refill } : {}),
   });
   const control = (value: unknown) => writeFileSync(paths.control, JSON.stringify(value));
   return { sweep, paths, control, lane: (n: string) => sweep.lanes.find((l) => l.name === n)! };
@@ -201,6 +210,31 @@ describe("AIMD", () => {
     expect(l.settings.gapMs).toBe(16000);
     l.on429(undefined, 9000);
     expect(l.settings.concurrency).toBe(1);
+  });
+
+  it("walks a 429 gap back down on the clock when no board finishes", () => {
+    const { lane: l, events } = lane(1);
+    l.on429(undefined, 0);
+    l.on429(undefined, 20);
+    l.on429(undefined, 40);
+    expect(l.settings.gapMs).toBe(32_000);
+    // Quiet for less than five requests at the current gap: no change.
+    l.tick(100_000);
+    expect(l.settings.gapMs).toBe(32_000);
+    l.tick(170_000);
+    expect(l.settings.gapMs).toBe(20_000);
+    // The 25% margin around the last gap that drew a 429 (16 s) holds until it fades.
+    l.tick(400_000);
+    expect(l.settings.gapMs).toBe(20_000);
+    l.tick(tuning.badGapForgetMs + 40);
+    expect(l.settings.gapMs).toBe(10_000);
+    expect(events.at(-1)).toBe("ashby: quiet 30 min, gap 20000 -> 10000 ms");
+    let now = tuning.badGapForgetMs + 40;
+    for (let i = 0; i < 20; i++) {
+      now += tuning.badGapForgetMs;
+      l.tick(now);
+    }
+    expect(l.settings.gapMs).toBe(0);
   });
 
   it("starts at a short gap when the host sends Retry-After, and holds the lane for it", () => {
@@ -841,6 +875,170 @@ describe("409 busy", () => {
       2, 4, 8, 15, 15, 15,
     ]);
     expect(l.busyDelay(1, () => 0)).toBe(90_000);
+  });
+});
+
+describe("refill", () => {
+  const work = (lanes: Record<string, string[]>): Refill => ({
+    work: new Map(Object.entries(lanes).map(([l, keys]) => [l, keys.map((k) => board(l, k))])),
+  });
+
+  it("tops up an idle lane while a slow lane runs, without queueing a board twice", async () => {
+    let releaseSlow: () => void = () => {};
+    const ran: string[] = [];
+    let refills = 0;
+    const t = setup(
+      [def("fast", 2), def("slow", 1)],
+      { fast: ["a"], slow: ["big"] },
+      async (source) => {
+        ran.push(source.id);
+        if (source.key === "big") await new Promise<void>((r) => (releaseSlow = r));
+        return ok;
+      },
+      {
+        refill: async () => {
+          refills++;
+          // The slow board is still due (it is running); the fast lane gets new boards twice.
+          if (refills === 1) return work({ fast: ["b"], slow: ["big"] });
+          if (refills === 2) return work({ fast: ["c"], slow: ["big"] });
+          return work({ fast: [], slow: [] });
+        },
+      },
+    );
+    const done = t.sweep.run();
+    await until(() => ran.includes("fast:c"));
+    expect(ran.filter((id) => id === "slow:big")).toHaveLength(1);
+    expect(ran.filter((id) => id === "fast:a")).toHaveLength(1);
+    releaseSlow();
+    expect(await done).toBe("finished");
+    expect(ran.sort()).toEqual(["fast:a", "fast:b", "fast:c", "slow:big"]);
+    expect(t.lane("fast").due).toBe(3);
+    expect(t.lane("fast").done).toBe(3);
+    expect(readFileSync(t.paths.events, "utf8")).toMatch(/refill: 1 board came due \(fast 1\)/);
+  });
+
+  it("ends only after a refill made once every lane went idle finds nothing", async () => {
+    let refills = 0;
+    let runs = 0;
+    const t = setup(
+      [def("a", 1)],
+      { a: ["x"] },
+      async () => {
+        runs++;
+        return ok;
+      },
+      {
+        refill: async () => {
+          refills++;
+          return work({ a: refills === 1 ? ["y"] : [] });
+        },
+      },
+    );
+    expect(await t.sweep.run()).toBe("finished");
+    expect(runs).toBe(2);
+    expect(refills).toBe(2);
+  });
+
+  it("does not run a board again when a stale refill still lists it as due", async () => {
+    let runs = 0;
+    const t = setup(
+      [def("a", 1)],
+      { a: ["x"] },
+      async () => {
+        runs++;
+        return ok;
+      },
+      { refill: async () => work({ a: ["x"] }) },
+    );
+    expect(await t.sweep.run()).toBe("finished");
+    expect(runs).toBe(1);
+  });
+
+  it("leaves out parked boards until their time is up", () => {
+    const l = new Lane(def("a", 1), [], tuning, () => {});
+    l.park("a:x", 1000);
+    expect(l.add([board("a", "x"), board("a", "y")], 500, new Set())).toBe(1);
+    expect(l.add([board("a", "x")], 1000, new Set(["a:x"]))).toBe(1);
+    expect(l.pending.map((s) => s.id)).toEqual(["a:x", "a:y"]);
+    expect(l.due).toBe(2);
+  });
+
+  it("does not queue a board that failed for good again", async () => {
+    let runs = 0;
+    let refills = 0;
+    const t = setup(
+      [def("a", 1)],
+      { a: ["x"] },
+      async () => {
+        runs++;
+        return {
+          outcome: outcome({ listingComplete: false, boardNotFound: true }),
+          cost: { rows: 0, r2Puts: 0 },
+        };
+      },
+      {
+        refill: async () => {
+          refills++;
+          return work({ a: ["x"] });
+        },
+      },
+    );
+    expect(await t.sweep.run()).toBe("finished");
+    expect(runs).toBe(1);
+    expect(refills).toBe(1);
+    expect(t.lane("a").failedPermanent).toBe(1);
+  });
+
+  it("ends when the refill made after going idle fails, and retries one that fails mid-run", async () => {
+    let releaseSlow: () => void = () => {};
+    let refills = 0;
+    const t = setup(
+      [def("fast", 1), def("slow", 1)],
+      { fast: [], slow: ["big"] },
+      async (source) => {
+        if (source.key === "big") await new Promise<void>((r) => (releaseSlow = r));
+        return ok;
+      },
+      {
+        refill: async () => {
+          refills++;
+          throw new Error("network down");
+        },
+      },
+    );
+    const done = t.sweep.run();
+    await until(() => refills >= 2);
+    releaseSlow();
+    expect(await done).toBe("finished");
+    expect(readFileSync(t.paths.events, "utf8")).toMatch(
+      /refill failed, trying again in .*network down/,
+    );
+  });
+
+  it("does not refill while stopping", async () => {
+    let refills = 0;
+    let release: () => void = () => {};
+    const t = setup(
+      [def("a", 1), def("b", 1)],
+      { a: ["x"], b: [] },
+      async (source) => {
+        if (source.key === "x") await new Promise<void>((r) => (release = r));
+        return ok;
+      },
+      {
+        refill: async () => {
+          refills++;
+          return work({ b: ["late"] });
+        },
+      },
+    );
+    const done = t.sweep.run();
+    await until(() => refills >= 1);
+    t.sweep.stop();
+    const before = refills;
+    release();
+    expect(await done).toBe("stopped");
+    expect(refills).toBe(before);
   });
 });
 

@@ -13,9 +13,11 @@ public struct SweepStatus: Decodable, Equatable, Sendable {
   public var global: Global
   public var cost: Cost
   public var lanes: [Lane]
+  /// The last time the sweep looked for boards that came due; absent on runners without continuous top-up.
+  public var refill: Refill?
 
   enum CodingKeys: String, CodingKey {
-    case updatedAt, startedAt, elapsedSec, pid, state, global, cost, lanes
+    case updatedAt, startedAt, elapsedSec, pid, state, global, cost, lanes, refill
   }
 
   public init(from decoder: any Decoder) throws {
@@ -29,11 +31,13 @@ public struct SweepStatus: Decodable, Equatable, Sendable {
     cost = try c.decodeIfPresent(Cost.self, forKey: .cost) ?? Cost()
     let byName = try c.decodeIfPresent([String: Lane.Body].self, forKey: .lanes) ?? [:]
     lanes = byName.map { Lane(name: $0.key, body: $0.value) }.sorted(by: Lane.displayOrder)
+    refill = try c.decodeIfPresent(Refill.self, forKey: .refill)
   }
 
   public init(
     updatedAt: Date = .now, startedAt: Date = .now, elapsedSec: Int = 0, pid: Int = 0,
-    state: RunState = .running, global: Global = Global(), cost: Cost = Cost(), lanes: [Lane] = []
+    state: RunState = .running, global: Global = Global(), cost: Cost = Cost(), lanes: [Lane] = [],
+    refill: Refill? = nil
   ) {
     self.updatedAt = updatedAt
     self.startedAt = startedAt
@@ -43,6 +47,7 @@ public struct SweepStatus: Decodable, Equatable, Sendable {
     self.global = global
     self.cost = cost
     self.lanes = lanes
+    self.refill = refill
   }
 
   public static func decode(_ data: Data) throws -> SweepStatus {
@@ -115,6 +120,28 @@ public enum RunState: Equatable, Sendable, Decodable {
 }
 
 extension SweepStatus {
+  /// `refill` in `status.json`: the last look for boards that came due while the sweep ran.
+  public struct Refill: Decodable, Equatable, Sendable {
+    public var lastAt: Date?
+    public var added: Int
+    public var failed: Bool
+
+    public init(lastAt: Date? = nil, added: Int = 0, failed: Bool = false) {
+      self.lastAt = lastAt
+      self.added = added
+      self.failed = failed
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      lastAt = try c.decodeIfPresent(Date.self, forKey: .lastAt)
+      added = try c.count(.added) ?? 0
+      failed = try c.decodeIfPresent(Bool.self, forKey: .failed) ?? false
+    }
+
+    enum CodingKeys: String, CodingKey { case lastAt, added, failed }
+  }
+
   public struct Global: Decodable, Equatable, Sendable {
     public var inFlight = 0
     public var maxInFlight = 0

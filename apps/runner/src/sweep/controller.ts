@@ -1,4 +1,12 @@
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import type { Outcome } from "@tallo/collect";
 import type { SourceConfig } from "@tallo/contracts";
@@ -82,6 +90,10 @@ export interface Timing {
   sleptAfterMs: number;
   /** After a suspension, hold new starts this long so stale in-flight calls can settle. */
   wakeSettleMs: number;
+  /** While a lane has nothing to do, look for boards that came due at most this often (one `GET /v1/sources`). */
+  refillMs: number;
+  /** After a failed refill, try again this soon. */
+  refillRetryMs: number;
 }
 export const TIMING: Timing = {
   tickMs: 250,
@@ -95,12 +107,37 @@ export const TIMING: Timing = {
   learnedMaxAgeMs: 7 * 24 * 3_600_000,
   sleptAfterMs: 30_000,
   wakeSettleMs: 30_000,
+  refillMs: 30 * 60_000,
+  refillRetryMs: 5 * 60_000,
 };
+
+/** events.jsonl is moved aside past this size. */
+export const EVENTS_MAX_BYTES = 5 * 1024 * 1024;
+
+/** A board that failed for good, got stuck or stayed held is not queued again by a refill for this long. */
+export const PARK_MS = 6 * 3_600_000;
+/** A board completed this sweep is not queued again by a refill for this long (far under any staleness horizon). */
+export const DONE_PARK_MS = 3_600_000;
+
+/** What is due now, read again while the sweep runs. */
+export interface Refill {
+  /** Due boards by lane name, in work order (as `planSweep` returns them). */
+  work: Map<string, SourceConfig[]>;
+  /** Every configured board, from the same read: replaces the index the freshness files are written from. */
+  index?: BoardEntry[];
+}
 
 export interface SweepOptions {
   lanes: LaneDef[];
-  /** Due boards by lane name, in work order. Fixed for the whole sweep. */
+  /** Due boards by lane name, in work order, at the start. */
   work: Map<string, SourceConfig[]>;
+  /**
+   * Reads what is due now. While any lane has run out of work the sweep calls it (at most every `refillMs`) and queues
+   * the boards that came due, so a slow lane (Workday) never holds the fast ones to its pace. The sweep ends only when
+   * every lane is idle and a refill made after that found nothing. Absent: the work is fixed and the sweep ends when
+   * it is done.
+   */
+  refill?: () => Promise<Refill>;
   runBoard: RunBoard;
   paths: SweepPaths;
   /** Every configured board; the sweep keeps it current and writes the freshness files. Absent: no files. */
@@ -182,6 +219,13 @@ export class Sweep {
   private lastIndexAt = 0;
   private learnedFile: Record<string, LearnedLane> = {};
   private learnedBreakers: LearnedBreakers = {};
+  private eventsWritten = 0;
+  private choices: BoardChoices = { pinned: new Set(), skipped: new Set() };
+  private refilling = false;
+  /** The last refill: when it started, how many boards it queued, and whether it failed. */
+  private lastRefill: { at: number; added: number; failed: boolean } | undefined;
+  /** When every lane last became idle; 0 while some lane has work. */
+  private idleSince = 0;
   private resolveDone?: (reason: "finished" | "stopped") => void;
   private timer?: ReturnType<typeof setInterval>;
   private state: "running" | "draining" | "finished" | "stopped" = "running";
@@ -206,8 +250,16 @@ export class Sweep {
     this.events.push(line);
     if (this.events.length > 200) this.events.shift();
     try {
-      mkdirSync(dirname(this.opts.paths.events), { recursive: true });
-      appendFileSync(this.opts.paths.events, `${line}\n`);
+      const file = this.opts.paths.events;
+      mkdirSync(dirname(file), { recursive: true });
+      // A sweep can run for weeks: past the cap the log moves to `.1` (replacing the older one) and starts over.
+      if (
+        ++this.eventsWritten % 100 === 1 &&
+        existsSync(file) &&
+        statSync(file).size > EVENTS_MAX_BYTES
+      )
+        renameSync(file, `${file}.1`);
+      appendFileSync(file, `${line}\n`);
     } catch (error) {
       this.reportingError(error);
     }
@@ -307,9 +359,11 @@ export class Sweep {
     for (const lane of this.lanes) lane.tick(now);
     this.pump();
     this.reportBottlenecks(now);
-    const over =
-      this.lanes.every((l) => !l.settings.enabled || l.finished) ||
-      (this.stopping && this.inFlight() === 0);
+    const idle = this.lanes.every((l) => !l.settings.enabled || l.finished);
+    if (!idle) this.idleSince = 0;
+    else if (!this.idleSince) this.idleSince = now;
+    this.maybeRefill(now);
+    const over = this.stopping ? this.inFlight() === 0 : idle && this.nothingMoreDue();
     if (now - this.lastStatusAt >= this.timing.statusMs || over) this.writeStatus();
     if (now - this.lastLearnedAt >= this.timing.learnedSaveMs || over) this.saveLearned();
     if (over) {
@@ -351,6 +405,79 @@ export class Sweep {
         this.start(lane, next.source, next.attempts);
         started = true;
       }
+    }
+  }
+
+  /** True when no more work can come: there is no refill, or one made since every lane went idle found nothing. */
+  private nothingMoreDue(): boolean {
+    if (!this.opts.refill || this.budgetHeld) return true;
+    if (!this.lanes.some((l) => l.settings.enabled && !l.settings.paused)) return true;
+    if (this.refilling || !this.lastRefill) return false;
+    return (
+      this.lastRefill.at >= this.idleSince &&
+      (this.lastRefill.added === 0 || this.lastRefill.failed)
+    );
+  }
+
+  /**
+   * Top up idle lanes with boards that came due. Only while a lane that may run has nothing to do (a busy lane
+   * reaches its new boards at the next refill anyway), at most every `refillMs`, and at once when every lane has
+   * gone idle, to decide whether the sweep is over. Never while stopping, paused or held by the budget.
+   */
+  private maybeRefill(now: number): void {
+    if (
+      !this.opts.refill ||
+      this.refilling ||
+      this.stopping ||
+      this.global.paused ||
+      this.budgetHeld
+    )
+      return;
+    const idleLane = this.lanes.some((l) => l.settings.enabled && !l.settings.paused && l.finished);
+    if (!idleLane) return;
+    const last = this.lastRefill;
+    const settle = this.idleSince > 0 && (!last || last.at < this.idleSince);
+    const wait = last?.failed ? this.timing.refillRetryMs : this.timing.refillMs;
+    if (!settle && now - (last?.at ?? this.startedAt) < wait) return;
+    void this.refillNow(now);
+  }
+
+  private async refillNow(at: number): Promise<void> {
+    const refill = this.opts.refill;
+    if (!refill) return;
+    this.refilling = true;
+    try {
+      const { work, index } = await refill();
+      const now = this.now();
+      const added: string[] = [];
+      let total = 0;
+      for (const lane of this.lanes) {
+        const boards = (work.get(lane.name) ?? []).filter((s) => !this.choices.skipped.has(s.id));
+        const n = lane.add(boards, now, this.choices.pinned);
+        if (n) added.push(`${lane.name} ${n}`);
+        total += n;
+      }
+      if (index) {
+        this.entries = new Map(index.map((e) => [e.source, e]));
+        for (const e of this.entries.values()) {
+          e.pinned = this.choices.pinned.has(e.source);
+          e.skipped = this.choices.skipped.has(e.source);
+        }
+        this.freshnessDirty = true;
+      }
+      this.lastRefill = { at, added: total, failed: false };
+      if (total)
+        this.event(
+          `refill: ${total} board${total === 1 ? "" : "s"} came due (${added.join(", ")})`,
+        );
+    } catch (error) {
+      this.lastRefill = { at, added: 0, failed: true };
+      this.event(
+        `refill failed, trying again in ${minutes(this.timing.refillRetryMs)}: ${String(error)}`,
+        "warn",
+      );
+    } finally {
+      this.refilling = false;
     }
   }
 
@@ -465,7 +592,7 @@ export class Sweep {
       this.held.delete(source.id);
       lane.note(`${name}: ${verdict.reason}`);
       if (verdict.retryAfterMs > this.tuning.refusalWaitMs) {
-        lane.skipRefused(source, verdict.host, verdict.retryAfterMs);
+        lane.skipRefused(source, verdict.host, verdict.retryAfterMs, now);
       } else {
         lane.deferred.push({
           source,
@@ -517,11 +644,14 @@ export class Sweep {
     this.held.delete(source.id);
     if (verdict.kind === "ok") {
       this.mark(source.id, "complete", new Date(now).toISOString());
+      // A refill read before this completion landed still lists the board as due.
+      lane.park(source.id, now + DONE_PARK_MS);
       lane.done++;
       lane.completions.push(now);
       if (clean) lane.onClean(now);
     } else if (verdict.kind === "permanent") {
       this.mark(source.id, "failed");
+      lane.park(source.id, now + PARK_MS);
       lane.failedPermanent++;
       lane.note(`${name}: ${verdict.reason}`);
       this.event(`${lane.name}: ${name} failed:permanent (${verdict.reason})`, "warn");
@@ -531,6 +661,7 @@ export class Sweep {
       if (tried >= this.tuning.maxAttempts) {
         this.held.delete(source.id);
         this.mark(source.id, "failed");
+        lane.park(source.id, now + PARK_MS);
         lane.stuck++;
         this.event(
           `${lane.name}: ${name} stuck after ${tried} attempts (${verdict.reason})`,
@@ -597,6 +728,7 @@ export class Sweep {
     const left = held.since + this.tuning.busyMaxMs - now;
     if (left <= 0) {
       this.held.delete(source.id);
+      lane.park(source.id, now + PARK_MS);
       lane.stuck++;
       this.event(
         `${lane.name}: ${name} stuck (held by another run for over ${minutes(this.tuning.busyMaxMs)})`,
@@ -808,6 +940,13 @@ export class Sweep {
             : null,
         ingestLatencyMs: Math.round(this.latency),
       },
+      refill: this.lastRefill
+        ? {
+            lastAt: new Date(this.lastRefill.at).toISOString(),
+            added: this.lastRefill.added,
+            failed: this.lastRefill.failed,
+          }
+        : null,
       cost: {
         rowsWritten: Math.round(this.rows),
         r2Puts: this.r2Puts,
@@ -857,6 +996,7 @@ export class Sweep {
   }
 
   private applyChoices(next: BoardChoices, quiet: boolean): void {
+    this.choices = next;
     let skippedNow = 0;
     for (const lane of this.lanes) {
       const before = lane.pending.length + lane.deferred.length;

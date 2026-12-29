@@ -33,8 +33,8 @@ export function estimateCost(usage: {
 }
 
 /**
- * Due boards by lane. Computed once, with the staleness horizon fixed at `now`: boards completed after
- * it are never due again, and boards that age out later are not queued. Order is dueSources' order:
+ * Due boards by lane at `now`: at the start of a sweep and again at each refill (the sweep leaves out boards it
+ * already holds). Order is dueSources' order:
  * never synced first, then the oldest completed run. Boards the owner skips are left out; pinned ones go first in
  * their lane.
  */

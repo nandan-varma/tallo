@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import TalloSweepKit
 
@@ -37,7 +38,12 @@ final class SweepProcess {
       try? output.close()  // the process is gone; closing its pipe cannot be acted on
       Task { @MainActor in onExit(exit) }
     }
-    try process.run()
+    do {
+      try process.run()
+    } catch {
+      try? output.close()
+      throw error
+    }
     self.process = process
   }
 
@@ -47,14 +53,13 @@ final class SweepProcess {
     process.interrupt()
   }
 
+  /// Opens the log with `O_APPEND` so the file can be truncated under the running child and its next write still
+  /// lands at the end (not at an offset past the new end).
   private static func openForAppending(_ url: URL) throws -> FileHandle {
     try FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    if !FileManager.default.fileExists(atPath: url.path) {
-      FileManager.default.createFile(atPath: url.path, contents: nil)
-    }
-    let handle = try FileHandle(forWritingTo: url)
-    try handle.seekToEnd()
-    return handle
+    let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, mode_t(0o644))
+    guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    return FileHandle(fileDescriptor: fd, closeOnDealloc: false)
   }
 }
