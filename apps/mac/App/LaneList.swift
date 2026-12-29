@@ -8,6 +8,8 @@ struct LaneList: View {
   let model: SweepModel
   let openLane: (String) -> Void
   @AppStorage("lanes.restExpanded") private var restExpanded = false
+  /// This copy of the list is on screen (the menu-bar window stays alive when closed; the dashboard has its own).
+  @Environment(\.popoverOnScreen) private var onScreen
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private var names: [String] {
@@ -84,7 +86,7 @@ struct LaneList: View {
       isAlive: model.isAlive,
       isHeld: model.heldReason != nil,
       isEstimating: model.status?.isEstimating ?? false,
-      isVisible: model.isVisible,
+      isVisible: onScreen,
       now: model.minute)
   }
 }
@@ -98,6 +100,24 @@ private extension SweepStatus.Lane {
 
 private func laneRingTint(enabled: Bool, paused: Bool, held: Bool) -> Color {
   enabled && !paused && !held ? .green : .gray
+}
+
+/// A lane's failing boards, one rule for its row and its page. The count is the catalogue's failing boards, or this
+/// pass's failed and stuck ones when those are ahead of the catalogue file. Orange means catalogue failures above the
+/// count the owner marked seen (the same number Mark as Seen records); live pass failures alone stay grey.
+struct LaneFailures {
+  let catalogue: Int
+  let live: Int
+  let baseline: Int
+
+  init(fresh: Freshness.LaneFreshness?, lane: SweepStatus.Lane?, isAlive: Bool, baseline: Int) {
+    catalogue = fresh?.failing ?? 0
+    live = isAlive ? (lane.map { $0.failedPermanent + $0.stuck } ?? 0) : 0
+    self.baseline = baseline
+  }
+
+  var count: Int { max(catalogue, live) }
+  var unseen: Int { max(0, catalogue - baseline) }
 }
 
 /// Tint for a freshness age: orange from the 10-day warning line, red past the 14-day hide line.
@@ -126,21 +146,18 @@ private struct LaneRowData {
   var showsProgress: Bool {
     lane?.showsProgress(isAlive: isAlive, enabled: enabled, paused: paused) ?? false
   }
-  /// Boards failed or stuck in the running pass, as the lane page's badge counts them.
-  private var liveProblems: Int {
-    guard isAlive, let lane else { return 0 }
-    return lane.failedPermanent + lane.stuck
-  }
-  /// Failing boards: the catalogue's count, or this pass's when it is ahead of the catalogue file.
-  var failing: Int { max(fresh?.failing ?? 0, liveProblems) }
-  /// Failures above the count the owner marked seen: what turns the count orange.
-  var newFailing: Int { max(0, failing - baseline) }
+  var failures: LaneFailures { LaneFailures(fresh: fresh, lane: lane, isAlive: isAlive, baseline: baseline) }
+  var failing: Int { failures.count }
+  var newFailing: Int { failures.unseen }
   /// The age that decides overdue: the 90th percentile, or the oldest board when too many never completed for one.
   var overdueAge: TimeInterval? { fresh?.p90Age(now: now) ?? fresh?.oldestAge(now: now) }
   var today: Double? { fresh?.buckets.todayFraction }
-  /// Stays out of the fold: working, set by hand, past the warning line, or with failures not yet marked seen.
+  /// Boards exist but none has ever completed.
+  private var neverCompleted: Bool { (fresh?.total ?? 0) > 0 && fresh?.oldestCompletedAt == nil }
+  /// Stays out of the fold: working, set by hand, past the warning line, never completed, or with failures not yet
+  /// marked seen.
   var wantsLook: Bool {
-    showsProgress || !enabled || paused || ageTint(overdueAge) != nil || newFailing > 0
+    showsProgress || !enabled || paused || ageTint(overdueAge) != nil || neverCompleted || newFailing > 0
   }
 }
 
@@ -379,22 +396,17 @@ private struct FoldRow: View {
   }
 }
 
-/// Pause/held and off glyphs plus an orange count of new failures or live failed/stuck boards. Known failures the
-/// owner marked as seen stay quiet on the lane page and in the logs.
+/// Pause/held and off glyphs plus the lane's failing count (`LaneFailures`): orange while some are unseen, grey once
+/// seen.
 private struct LaneBadges: View {
   let lane: SweepStatus.Lane?
   let enabled: Bool
   let paused: Bool
-  var failing: Int = 0
-  var baseline: Int = 0
-  var isAlive: Bool = false
+  let failures: LaneFailures
 
-  private var liveProblems: Int {
-    guard isAlive, let lane else { return 0 }
-    return lane.failedPermanent + lane.stuck
-  }
-  private var newFailing: Int { max(0, failing - baseline) }
-  private var problemCount: Int { newFailing + liveProblems }
+  private var liveProblems: Int { failures.live }
+  private var newFailing: Int { failures.unseen }
+  private var problemCount: Int { failures.count }
 
   var body: some View {
     HStack(spacing: 4) {
@@ -418,10 +430,10 @@ private struct LaneBadges: View {
           Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 9, weight: .semibold))
           Text("\(count)").font(.caption2.weight(.semibold)).monospacedDigit()
         }
-        .foregroundStyle(.orange)
+        .foregroundStyle(newFailing > 0 ? Color.orange : Color.secondary)
         .padding(.horizontal, 5)
         .padding(.vertical, 1.5)
-        .background(.orange.opacity(0.16), in: .capsule)
+        .background((newFailing > 0 ? Color.orange : Color.secondary).opacity(0.16), in: .capsule)
         .fixedSize()
         .help(badgeHelp)
         .accessibilityElement(children: .ignore)
@@ -433,13 +445,13 @@ private struct LaneBadges: View {
 
   private var badgeAccessibilityLabel: String {
     let count = problemCount
-    return count == 1 ? "1 new board failed or needs attention" : "\(count) new boards failed or need attention"
+    return count == 1 ? "1 board failing" : "\(count) boards failing"
   }
 
   private var badgeHelp: String {
     var parts: [String] = []
-    if newFailing > 0 { parts.append("\(newFailing) new: failed, partial or never completed") }
-    if isAlive, let lane {
+    if newFailing > 0 { parts.append("\(newFailing) not yet seen: failed, partial or never completed") }
+    if liveProblems > 0, let lane {
       if lane.failedPermanent > 0 { parts.append("\(lane.failedPermanent) failed in this pass") }
       if lane.stuck > 0 { parts.append("\(lane.stuck) stuck in this pass") }
     }
@@ -500,8 +512,8 @@ struct LaneDetailPage: View {
     VStack(alignment: .leading, spacing: 16) {
       SubpageHeader(title: laneTitle(name), back: back) {
         LaneBadges(
-          lane: lane, enabled: enabled, paused: paused, failing: fresh?.failing ?? 0, baseline: baseline,
-          isAlive: model.isAlive)
+          lane: lane, enabled: enabled, paused: paused,
+          failures: LaneFailures(fresh: fresh, lane: lane, isAlive: model.isAlive, baseline: baseline))
       }
       summary
       controls

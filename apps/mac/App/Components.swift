@@ -274,6 +274,9 @@ private struct FlatGlassRenderingKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+  /// The popover showing this view is on screen; loops (the moving bar) run only then.
+  @Entry var popoverOnScreen = false
+
   var flatGlassRendering: Bool {
     get { self[FlatGlassRenderingKey.self] }
     set { self[FlatGlassRenderingKey.self] = newValue }

@@ -12,6 +12,7 @@ struct PopoverView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var page: Page
   @State private var contentHeight: CGFloat = 420
+  @State private var onScreen = false
 
   enum Page: Hashable {
     case home
@@ -42,6 +43,7 @@ struct PopoverView: View {
       footer
     }
     .frame(width: 340)
+    .environment(\.popoverOnScreen, onScreen)
     .background {
       // Refresh Now (⌘R) works from every page, with the same availability as the hero's Refresh button.
       Button("Refresh Now") { model.start() }
@@ -54,6 +56,7 @@ struct PopoverView: View {
     }
     // Reads quickly only while this is on screen; the app idles otherwise. Closing returns to the main page.
     .onScreenChange { visible in
+      onScreen = visible
       if visible {
         model.viewerAppeared()
       } else {
