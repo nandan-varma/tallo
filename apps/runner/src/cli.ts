@@ -146,7 +146,7 @@ program
               limiter,
               fetch: net.fetch,
               ...(cpu ? { cpu } : {}),
-              detailCache,
+              ...(detailCache ? { detailCache } : {}),
               runnerId: process.env.TALLO_RUNNER_ID ?? hostname(),
               version: process.env.npm_package_version ?? "dev",
             });
@@ -160,7 +160,7 @@ program
     );
     await cpu?.close();
     await net.close();
-    detailCache.close();
+    detailCache?.close();
     log.info({ sources: due.length, incomplete: failed, threads }, "sync finished");
     if (failed > 0) process.exitCode = 1;
   });

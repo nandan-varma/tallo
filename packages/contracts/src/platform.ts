@@ -104,7 +104,7 @@ export interface CollectContext {
  */
 export interface Platform {
   id: string;
-  /** Bump when `map` changes so retained postings are re-processed. */
+  /** Bump when `map` changes so retained postings are re-mapped (from the runner's detail cache when it has them). */
   version: number;
   /** Hosts this platform may contact (allowlist). Supports leading "*.". */
   hosts: string[];

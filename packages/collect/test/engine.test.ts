@@ -200,11 +200,11 @@ describe("detail cache", () => {
   const memoryCache = () => {
     const rows = new Map<string, { key: string; detail: Json }>();
     const cache: DetailCache = {
-      get: (s, p, key) => {
+      get: async (s, p, key) => {
         const row = rows.get(`${s}|${p}`);
         return row?.key === key ? row.detail : undefined;
       },
-      set: (s, p, key, value) => void rows.set(`${s}|${p}`, { key, detail: value }),
+      set: async (s, p, key, value) => void rows.set(`${s}|${p}`, { key, detail: value }),
       retain: (s, ids) => {
         for (const id of rows.keys())
           if (id.startsWith(`${s}|`) && !ids.includes(id.slice(s.length + 1))) rows.delete(id);
@@ -247,6 +247,13 @@ describe("detail cache", () => {
     expect(rows.size).toBe(2);
     await run(["R-2"], cache);
     expect([...rows.keys()]).toEqual(["walmart:walmart|R-2"]);
+  });
+
+  it("keeps the cache when a listing comes back empty without proof", async () => {
+    const { cache, rows } = memoryCache();
+    await run(["R-1"], cache);
+    await run([], cache);
+    expect([...rows.keys()]).toEqual(["walmart:walmart|R-1"]);
   });
 });
 

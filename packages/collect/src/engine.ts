@@ -410,8 +410,8 @@ async function listAndDiff(
       message: "Listing is empty and the platform does not vouch for it",
     });
 
-  // A complete listing names every open posting: cached details of the others can go.
-  if (listing.complete && platform.detail)
+  // A complete, proven listing names every open posting: cached details of the others can go.
+  if (listing.complete && (listed.length > 0 || listing.emptyIsAuthoritative) && platform.detail)
     options.detailCache?.retain(
       source.id,
       listed.map((p) => p.id),
@@ -565,7 +565,7 @@ async function fetchDetails(
     detailFn: NonNullable<typeof platform.detail>,
   ): Promise<Json | undefined> => {
     const key = cache ? await detailKey(platform, posting.listing) : "";
-    const cached = cache?.get(plan.source.id, posting.id, key);
+    const cached = await cache?.get(plan.source.id, posting.id, key);
     if (cached !== undefined) {
       cacheHits++;
       return cached;
@@ -573,7 +573,7 @@ async function fetchDetails(
     const detail = await timed(options.meter, "detailMs", () =>
       detailFn(plan.source, posting, ctx),
     );
-    if (detail !== undefined) cache?.set(plan.source.id, posting.id, key, detail);
+    if (detail !== undefined) await cache?.set(plan.source.id, posting.id, key, detail);
     return detail;
   };
   let cacheHits = 0;

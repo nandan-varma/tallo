@@ -157,8 +157,10 @@ requests/min, ETA, last 3 errors; globally in-flight, estimated D1 rows and R2 p
 **Detail cache.** `tallo sync` and the sweep keep each posting's raw detail in
 `~/Library/Caches/tallo/details.sqlite` (`TALLO_CACHE_PATH` to move it), keyed by the listing fingerprint. After a
 `version` or `PREPARE_VERSION` bump, a posting whose listing is unchanged is re-mapped from it with no request to the
-source, so a bump costs one listing per board instead of one detail per posting. A complete listing drops the board's
-closed postings. Deleting the file is safe while nothing runs; the next sync re-fetches what it needs. A cache error is
+source, so a bump costs one listing per board instead of one detail per posting. Entries older than 30 days are
+re-fetched, so platforms whose listing never changes (FedEx, Walmart, Radancy, SuccessFactors) still pick up source edits
+on a bump. A complete, proven listing drops the board's closed postings. If the file cannot be opened, the run warns and
+collects without it. Deleting the file is safe while nothing runs; the next sync re-fetches what it needs. A cache error is
 logged once and that posting is fetched normally.
 
 How it steers itself. **Rate (AIMD per lane):** a 429 halves the lane's concurrency (minimum 1) and raises its gap

@@ -8,7 +8,9 @@ the rates their hosts allow. The runner now keeps each posting's detail in one l
 (`~/Library/Caches/tallo/details.sqlite`; `node:sqlite` and `node:zlib`, no dependency), keyed by the listing
 fingerprint without the versions, and a changed posting with an unchanged fingerprint is re-mapped from it with no
 request. Local, not R2: only the Mac collects detail platforms, R2 would bill one write per changed posting, and raw
-details can name recruiters, which should not sit in Cloudflare. A complete listing drops the board's closed postings,
+details can name recruiters, which should not sit in Cloudflare. An entry is served for 30 days only: some listings
+(FedEx, Walmart, Radancy, SuccessFactors) are bare ids, so before the cache a bump was their only refresh, and it
+still is for details older than that. A complete, proven listing drops the board's closed postings,
 so the file holds about the open postings of detail platforms. Losing it costs one re-fetch, nothing else.
 
 **D28. One collector, one engine path, one call per unchanged board (2026-12-24).** The Mac menu-bar sweep collects

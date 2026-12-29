@@ -156,7 +156,7 @@ export function registerSweep(program: Command, ctx: Context): void {
           api,
           net: net.fetch,
           ...(cpu ? { cpu } : {}),
-          detailCache,
+          ...(detailCache ? { detailCache } : {}),
           log: ctx.log,
           runnerId: process.env.TALLO_RUNNER_ID ?? hostname(),
           version: process.env.npm_package_version ?? "dev",
@@ -213,7 +213,7 @@ export function registerSweep(program: Command, ctx: Context): void {
       const reason = await running.run();
       await cpu?.close();
       await net.close();
-      detailCache.close();
+      detailCache?.close();
       keepAwake?.kill();
       ctx.log.info({ reason }, "sweep ended");
     });
