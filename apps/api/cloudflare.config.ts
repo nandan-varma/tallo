@@ -18,6 +18,9 @@ export default defineConfig({
       },
     },
     limits: { cpuMs: config.limits.cpu_ms },
+    // Smart Placement: the API makes several D1 round trips a request, so it runs near the database; the web Worker
+    // stays at the edge with the cache and reaches it by service binding.
+    placement: { mode: config.placement.mode as "smart" },
     domains: config.routes.map((route) => route.pattern),
     triggers: config.triggers.crons.map((schedule) => triggers.scheduled({ schedule })),
     // Tombstone for the removed cloud collector's host gate: deploying it retires the namespace. Drop it after the
