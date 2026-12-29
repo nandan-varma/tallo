@@ -5,6 +5,7 @@ import {
   applicantRegions,
   definedOnly,
   describe,
+  firstIso,
   htmlFragments,
   jobPostingLd,
   jsonLdMoney,
@@ -141,7 +142,7 @@ export const requestHosts = (source: SourceConfig): string[] => [source.key];
 
 export const phenom: Platform = {
   id: "phenom",
-  version: 3,
+  version: 4,
   hosts: HOSTS,
   validate(source) {
     if (!HOSTS.includes(source.key))
@@ -346,7 +347,7 @@ export const phenom: Platform = {
       department: rowCategory ?? ldCategory,
       employmentType: types.length > 0 ? types.join(", ") : rowType,
       requisitionId: reqId,
-      postedAt: postedDate ?? ldDatePosted,
+      postedAt: firstIso(postedDate, ldDatePosted),
       compensation,
       experience: [],
       extras,

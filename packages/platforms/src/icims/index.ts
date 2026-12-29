@@ -197,7 +197,7 @@ export const IGNORED_FIELDS = [
 
 export const icims: Platform = {
   id: "icims",
-  version: 7,
+  version: 8,
   hosts: ["*.icims.com", ...JIBE_HOSTS],
 
   validate(source) {
@@ -384,7 +384,7 @@ function mapJibe(postingId: string, listing: Json, host: string) {
           city: str(j("city")),
           region: str(j("state")),
           country: str(j("country")),
-          countryCode: country?.toUpperCase(),
+          countryCode: country,
         },
       },
     ]),

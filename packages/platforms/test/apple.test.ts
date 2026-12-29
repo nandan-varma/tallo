@@ -129,6 +129,34 @@ describe("apple", () => {
     expect(job.department).toBe("Apple Retail");
   });
 
+  it("takes the first posted date candidate that passes the strict ISO parser", () => {
+    const detail = obj(obj(fixture("apple-detail")).res);
+    const postedAt = (overrides: JsonObject) =>
+      apple.map({ id: "1", listing: {}, detail: { ...detail, ...overrides } }, src).postedAt;
+    expect(
+      postedAt({
+        postingDateMeta: "not a date",
+        postDateInGMT: "2026-11-21T01:46:02.874+00:00",
+      }),
+    ).toBe("2026-11-21T01:46:02.874+00:00");
+    expect(
+      postedAt({ postingDateMeta: "2026-02-30", postDateInGMT: "2026-11-21T01:46:02.874Z" }),
+    ).toBe("2026-11-21T01:46:02.874Z");
+    expect(
+      postedAt({ postingDateMeta: "2026-02-30", postDateInGMT: "2026-13-01T00:00:00Z" }),
+    ).toBeUndefined();
+    expect(
+      apple.map(
+        {
+          id: "1",
+          listing: { postDateInGMT: "2026-11-22T00:00:00.000Z" },
+          detail: { ...detail, postingDateMeta: "bad", postDateInGMT: "bad" },
+        },
+        src,
+      ).postedAt,
+    ).toBe("2026-11-22T00:00:00.000Z");
+  });
+
   it("fingerprints a search row without its request-time post date", () => {
     const first = row(0);
     const later = { ...first, postDateInGMT: "2030-01-01T00:00:00.000000000Z" };

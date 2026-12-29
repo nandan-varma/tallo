@@ -79,10 +79,9 @@ function countryCodeFor(name: string | undefined): string | undefined {
  * unknown. A country name only becomes a code through the ISO tables.
  */
 export function sourceLocation(text: string, hints: Partial<JobLocation> = {}): JobLocation {
-  const countryCode = hints.countryCode ?? countryCodeFor(hints.country);
-  return {
-    ...hints,
-    text: text.replace(/\s+/g, " ").trim(),
-    ...(countryCode ? { countryCode } : {}),
-  };
+  const countryCode = countryCodeFor(hints.countryCode) ?? countryCodeFor(hints.country);
+  const out: JobLocation = { ...hints, text: text.replace(/\s+/g, " ").trim() };
+  if (countryCode === undefined) delete out.countryCode;
+  else out.countryCode = countryCode;
+  return out;
 }

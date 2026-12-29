@@ -255,7 +255,7 @@ export const IGNORED_FIELDS = [
 
 export const workday: Platform = {
   id: "workday",
-  version: 6,
+  version: 7,
   hosts: ["*.myworkdayjobs.com"],
   validate: (source) => void parts(source),
 
@@ -308,7 +308,7 @@ export const workday: Platform = {
     const country = str(obj(info.country).descriptor);
     // The requisition location states an ISO alpha-2 code. It describes the primary place only.
     const alpha2 = str(obj(obj(info.jobRequisitionLocation).country).alpha2Code);
-    const extra = arr(info.additionalLocations).map((text) => ({ text, hints: { country } }));
+    const extra = arr(info.additionalLocations).map((text) => ({ text }));
     const detailTitle = str(info.title);
     const listingTitle = str(l.title);
     const detailLocation = str(info.location);

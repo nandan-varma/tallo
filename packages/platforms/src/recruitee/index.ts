@@ -1,3 +1,4 @@
+import { isoToMs } from "@tallo/catalog";
 import type { Json, Money, PayInterval, Platform, SourceConfig, WorkMode } from "@tallo/contracts";
 import { arr, id, isObject, obj, str } from "@tallo/contracts";
 import { describe, locations, lookup, requireKey, SchemaError } from "../kit.ts";
@@ -14,7 +15,9 @@ const INTERVALS: Record<string, PayInterval> = {
 function isoOf(value: unknown): string | undefined {
   const text = str(value);
   const m = text?.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) UTC$/);
-  return m ? `${m[1]}T${m[2]}.000Z` : undefined;
+  if (!m) return undefined;
+  const iso = `${m[1]}T${m[2]}.000Z`;
+  return isoToMs(iso) === undefined ? undefined : iso;
 }
 
 /** Amounts arrive as strings ("110000.00"). */
@@ -43,7 +46,7 @@ export const requestHosts = (source: SourceConfig): string[] => [`${source.key}.
 
 export const recruitee: Platform = {
   id: "recruitee",
-  version: 2,
+  version: 3,
   hosts: ["*.recruitee.com"],
   validate: (source) => requireKey(source, /^[A-Za-z0-9][A-Za-z0-9-]*$/),
 

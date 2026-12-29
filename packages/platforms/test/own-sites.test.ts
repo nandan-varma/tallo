@@ -122,6 +122,15 @@ describe("ibm", () => {
     expect(jobFactsSchema.safeParse(prepared.facts).success).toBe(true);
   });
 
+  it("keeps indexedDate only for a real calendar date", () => {
+    const base = obj(hits()[0]);
+    const source = obj(base._source);
+    for (const dcdate of ["2026-02-30", "2026-13-01", "not-a-date"]) {
+      const job = ibm.map({ id: "x", listing: { ...base, _source: { ...source, dcdate } } }, src);
+      expect(job.extras).not.toHaveProperty("indexedDate");
+    }
+  });
+
   it("fingerprints only the stored source fields", () => {
     const row = obj(hits()[0]);
     const a = ibm.fingerprint?.({ ...row, _index: "one", sort: [1], _score: 1 });

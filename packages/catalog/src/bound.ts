@@ -21,9 +21,9 @@ const NULLABLE_TEXT = {
   requisitionId: 200,
 } as const;
 
-const clip = (value: string, max: number): string => {
+export const clip = (value: string, max: number, trimEnd = false): string => {
   if (value.length <= max) return value;
-  const cut = value.slice(0, max - 1);
+  const cut = trimEnd ? value.slice(0, max - 1).trimEnd() : value.slice(0, max - 1);
   // Do not end on half a surrogate pair.
   return `${/[\ud800-\udbff]$/.test(cut) ? cut.slice(0, -1) : cut}…`;
 };

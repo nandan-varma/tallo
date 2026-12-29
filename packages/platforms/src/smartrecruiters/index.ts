@@ -22,12 +22,12 @@ function compensation(value: unknown): Money[] {
   const c = obj(value);
   const min = num(c.min);
   const max = num(c.max);
-  if (!min && !max) return [];
+  if (min === undefined && max === undefined) return [];
   const currency = str(c.currency);
   return [
     {
-      ...(min ? { min } : {}),
-      ...(max ? { max } : {}),
+      ...(min !== undefined ? { min } : {}),
+      ...(max !== undefined ? { max } : {}),
       ...(currency ? { currency } : {}),
       interval: PERIODS[(str(c.period) ?? "").toUpperCase()] ?? "unknown",
       component: "base",
@@ -62,7 +62,7 @@ export const IGNORED_FIELDS = [
 
 export const smartrecruiters: Platform = {
   id: "smartrecruiters",
-  version: 4,
+  version: 5,
   hosts: ["api.smartrecruiters.com"],
   validate: (source) => requireKey(source),
 
@@ -130,12 +130,12 @@ export const smartrecruiters: Platform = {
           hints: {
             city: str(loc.city),
             region: str(loc.region),
-            countryCode: str(loc.country)?.toUpperCase(),
+            countryCode: str(loc.country),
             remote: remote || undefined,
           },
         },
       ]),
-      workMode: remote ? "remote" : hybrid ? "hybrid" : undefined,
+      workMode: remote === hybrid ? undefined : remote ? "remote" : "hybrid",
       department: str(obj(j("department")).label),
       team: str(obj(j("function")).label),
       employmentType: str(obj(j("typeOfEmployment")).label),
