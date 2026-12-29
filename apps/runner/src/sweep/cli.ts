@@ -124,9 +124,29 @@ export function registerSweep(program: Command, ctx: Context): void {
       const threads = (opts.threads as number | undefined) ?? defaultThreads();
       const cpu = threads > 0 ? createCpuPool(threads) : undefined;
       const lanes = only.length ? LANES.filter((l) => only.includes(l.name)) : LANES;
+      // Read again what is due, the way the start did. `state` is updated in place: the board runner reads each
+      // board's listing validator from it.
+      const refill = async () => {
+        const rows = await api.sources();
+        state.clear();
+        for (const row of rows) state.set(row.id, row);
+        const sources = ctx.loadSources();
+        const picked = readChoices(p.boards);
+        return {
+          work: planSweep(sources, state, LANES, {
+            staleHours: opts.staleHours as number,
+            heavyStaleHours,
+            now: Date.now(),
+            only,
+            choices: picked,
+          }),
+          index: buildIndex(sources, state, LANES, picked),
+        };
+      };
       current = new Sweep({
         lanes,
         work,
+        refill,
         paths: p,
         index,
         staleHours: opts.staleHours as number,

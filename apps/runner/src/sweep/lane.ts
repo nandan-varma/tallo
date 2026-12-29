@@ -168,6 +168,8 @@ export class Lane {
   stuck = 0;
   /** Boards dropped from this pass because their host refused us for longer than refusalWaitMs. */
   refused = 0;
+  /** Boards a refill may not queue again before the time given: failed for good, stuck, refused or held. */
+  private parked = new Map<string, number>();
   /** Host key -> id of the single probe board this lane started for a tripped breaker. */
   private probeBoard = new Map<string, string>();
   private probePlatform = new Map<string, string>();
@@ -185,6 +187,8 @@ export class Lane {
   private burst = 0;
   /** The largest gap at which a 429 still came: the gap never shrinks to within 25% of it. */
   private badGap = 0;
+  private badGapForgotAt = -Infinity;
+  private gapRecoveredAt = -Infinity;
   private baseGap: number;
   private perHostClean = 0;
   private perHostHoldUntil = 0;
@@ -427,8 +431,37 @@ export class Lane {
       }
   }
 
+  /** Keep a board out of refills until `until`. */
+  park(id: string, until: number): void {
+    this.parked.set(id, Math.max(until, this.parked.get(id) ?? 0));
+  }
+
+  /**
+   * Queue boards that came due while the sweep ran. A board already queued, running or parked is left out, so a
+   * refill never runs a board twice at once nor retries one this sweep gave up on. Pinned boards go first.
+   * Returns how many were added.
+   */
+  add(sources: SourceConfig[], now: number, pinned: ReadonlySet<string>): number {
+    const known = new Set([
+      ...this.pending.map((s) => s.id),
+      ...this.deferred.map((d) => d.source.id),
+      ...this.inFlight.keys(),
+    ]);
+    for (const [id, until] of this.parked) if (until <= now) this.parked.delete(id);
+    const fresh = sources.filter((s) => !known.has(s.id) && !this.parked.has(s.id));
+    if (!fresh.length) return 0;
+    const queue = [...this.pending, ...fresh];
+    this.pending = [
+      ...queue.filter((s) => pinned.has(s.id)),
+      ...queue.filter((s) => !pinned.has(s.id)),
+    ];
+    this.due += fresh.length;
+    return fresh.length;
+  }
+
   /** Drop a board for the rest of this pass because its host refuses us longer than refusalWaitMs. */
-  skipRefused(source: SourceConfig, host: string, retryAfterMs: number): void {
+  skipRefused(source: SourceConfig, host: string, retryAfterMs: number, now: number): void {
+    this.park(source.id, now + retryAfterMs);
     this.refused++;
     this.emit(
       `${this.name}: ${nameOf(source.id)} skipped this pass: ${host || boardGroup(source) || source.platform} refusing for ${Math.ceil(retryAfterMs / 60_000)} min`,
@@ -500,7 +533,11 @@ export class Lane {
       this.perHostBad = l.perHostBad;
       this.perHostBadAt = l.last429At ?? l.at;
     }
-    if (l.last429At) this.last429At = l.last429At;
+    if (l.last429At) {
+      this.last429At = l.last429At;
+      // The clock recovery of a learned gap counts from its last 429, not from this start.
+      this.lastDecrease = l.last429At;
+    }
     for (const [host, h] of Object.entries(l.hosts))
       this.hosts.set(host, {
         limit: 0,
@@ -695,7 +732,8 @@ export class Lane {
    * there for the rest of the sweep because its boards are big and clean requests are few.
    */
   tick(now: number): void {
-    this.dropLongRefusals();
+    this.dropLongRefusals(now);
+    this.recoverGap(now);
     for (const host of [...this.probeBoard.keys()]) {
       const platform = this.probePlatform.get(host);
       if (!platform || !breakerFor(this.limiterFor(platform)).state(host).tripped) {
@@ -718,6 +756,37 @@ export class Lane {
     }
   }
 
+  /**
+   * The lane-wide gap walks back down on the clock, not only on finished boards: a lane of one multi-hour board
+   * (Microsoft, Apple) finishes no boards, so a gap a 429 storm doubled to 2 minutes stayed there for days. After a
+   * quiet spell of `hostRecoverMs`, and at least five requests at the current gap, the gap halves toward its floor;
+   * the 25% margin around a gap that drew a 429 fades after `badGapForgetMs` without one.
+   */
+  private recoverGap(now: number): void {
+    const t = this.tuning;
+    const s = this.settings;
+    const quiet = now - this.lastDecrease;
+    if (
+      this.badGap > 0 &&
+      quiet >= t.badGapForgetMs &&
+      now - this.badGapForgotAt >= t.badGapForgetMs
+    ) {
+      this.badGapForgotAt = now;
+      this.badGap = this.badGap < 500 ? 0 : Math.floor(this.badGap / 2);
+    }
+    const wait = Math.max(t.hostRecoverMs, 5 * s.gapMs);
+    if (quiet < wait || now - this.gapRecoveredAt < wait) return;
+    const floor = this.clampGap(Math.ceil(this.badGap * 1.25));
+    if (s.gapMs <= floor) return;
+    const before = s.gapMs;
+    s.gapMs = Math.max(floor, Math.floor(before / 2));
+    this.gapRecoveredAt = now;
+    this.applyLimits();
+    this.emit(
+      `${this.name}: quiet ${Math.round(quiet / 60_000)} min, gap ${before} -> ${s.gapMs} ms`,
+    );
+  }
+
   /** Backoff before attempt `attempts` + 1: exponential, jittered by up to 25% either way. */
   deferDelay(attempts: number, random: () => number): number {
     const slot = Math.min(this.tuning.deferCapMs, this.tuning.deferBaseMs * 2 ** (attempts - 1));
@@ -731,11 +800,11 @@ export class Lane {
   }
 
   /** Drop pending/deferred boards whose host breaker is held longer than refusalWaitMs for this pass. */
-  private dropLongRefusals(): void {
+  private dropLongRefusals(now: number): void {
     const keep = (source: SourceConfig): boolean => {
       const long = this.longRefusal(source);
       if (!long) return true;
-      this.skipRefused(source, long.host, long.openMs);
+      this.skipRefused(source, long.host, long.openMs, now);
       return false;
     };
     this.pending = this.pending.filter(keep);

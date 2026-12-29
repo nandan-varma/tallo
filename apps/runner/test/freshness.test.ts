@@ -223,6 +223,8 @@ const fast: Timing = {
   learnedMaxAgeMs: 7 * 24 * 3_600_000,
   sleptAfterMs: 30_000,
   wakeSettleMs: 30_000,
+  refillMs: 50,
+  refillRetryMs: 50,
 };
 const ok = {
   outcome: {
