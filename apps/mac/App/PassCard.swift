@@ -7,10 +7,11 @@ extension SweepStatus {
   var isEstimating: Bool { elapsedSec < 10 * 60 }
 }
 
-/// This pass while one runs (a slim progress bar, value pills, failures and the row budget); between passes, the
-/// next pass as one compact row.
+/// This pass while one runs (boards done, failures, a slim progress bar; the row budget once it nears the cap); between
+/// passes, the next pass as one compact row. Time left lives in the hero only.
 struct PassCard: View {
   let model: SweepModel
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     if model.isAlive, let status = model.status {
@@ -34,25 +35,27 @@ struct PassCard: View {
     let cost = status.cost
     let fraction = cost.budgetFraction
     return VStack(alignment: .leading, spacing: 8) {
-      CapsuleProgress(value: status.overallProgress, tint: held ? .gray : .green, height: 6)
-      HStack(spacing: 6) {
-        ValuePill(text: "\(status.boardsDone.formatted()) / \(status.boardsDue.formatted())")
-        if !held {
-          ValuePill(text: timeLeft(status), symbol: "clock")
-            .help(timeLeftHelp(status))
-        }
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        Text("This pass").font(.subheadline.weight(.semibold))
+        Spacer(minLength: 4)
         if bad > 0 {
-          ValuePill(
-            text: "\(bad)", symbol: "exclamationmark.triangle.fill", tint: .secondary,
-            fill: Color.secondary.opacity(0.14), horizontalPadding: 5
-          )
-          .help(problemDetail(failed: status.boardsFailed, stuck: status.boardsStuck))
-          .accessibilityLabel(bad == 1 ? "1 failed or stuck" : "\(bad) failed or stuck")
-          .accessibilityValue(problemDetail(failed: status.boardsFailed, stuck: status.boardsStuck))
+          Label("\(bad.formatted())", systemImage: "exclamationmark.triangle.fill")
+            .labelStyle(.titleAndIcon)
+            .font(.caption.weight(.medium))
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .contentTransition(.numericText(value: Double(bad)))
+            .help(problemDetail(failed: status.boardsFailed, stuck: status.boardsStuck))
         }
-        Spacer(minLength: 0)
+        Text("\(status.boardsDone.formatted()) of \(status.boardsDue.formatted())")
+          .font(.subheadline)
+          .monospacedDigit()
+          .foregroundStyle(.secondary)
+          .contentTransition(.numericText(value: Double(status.boardsDone)))
       }
-      if fraction > 0.5 {
+      .animation(reduceMotion ? nil : .smooth, value: status.boardsDone)
+      CapsuleProgress(value: status.overallProgress, tint: held ? .gray : .green, height: 6)
+      if fraction > 0.8 {
         budgetGauge(cost, fraction: fraction)
       }
     }
@@ -61,16 +64,6 @@ struct PassCard: View {
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("This pass")
     .accessibilityValue(accessibilityValue(status, held: held))
-  }
-
-  private func timeLeft(_ status: SweepStatus) -> String {
-    if status.isEstimating { return "measuring" }
-    switch status.passEta {
-    case .done: return "done"
-    case .unknown: return "unknown"
-    case .about(let minutes): return "~\(Format.eta(minutes: minutes))"
-    case .atLeast(let minutes): return "≥ \(Format.eta(minutes: minutes))"
-    }
   }
 
   private func timeLeftHelp(_ status: SweepStatus) -> String {
@@ -91,13 +84,13 @@ struct PassCard: View {
       Image(systemName: "gauge.with.dots.needle.50percent")
         .font(.caption2.weight(.semibold))
         .symbolRenderingMode(.hierarchical)
-        .foregroundStyle(fraction > 0.8 ? .orange : .secondary)
-      CapsuleProgress(value: fraction, tint: fraction > 0.8 ? .orange : .accentColor, height: 4)
+        .foregroundStyle(.orange)
+      CapsuleProgress(value: fraction, tint: .orange, height: 4)
         .frame(maxWidth: .infinity)
       Text("\(Int((fraction * 100).rounded()))%")
         .font(.caption2.weight(.medium))
         .monospacedDigit()
-        .foregroundStyle(fraction > 0.8 ? .orange : .secondary)
+        .foregroundStyle(.orange)
     }
     .help(
       "Rows written: \(Format.count(cost.rowsWritten)) of \(Format.count(cost.budget)). The most database rows one pass may write. At the budget every lane holds; raise it in Settings."

@@ -614,3 +614,14 @@ struct SweepModelTests {
     if case .failed = rig.model.phase {} else { Issue.record("expected the failed phase") }
   }
 }
+
+struct FormatPercentTests {
+  @Test func exactSharesStayWholeAndAlmostAllIsNotAll() {
+    #expect(Format.percent(29.0 / 100) == "29%")
+    #expect(Format.percent(57.0 / 100) == "57%")
+    #expect(Format.percent(58.0 / 100) == "58%")
+    #expect(Format.percent(0.996) == "99%")
+    #expect(Format.percent(1) == "100%")
+    #expect(Format.percent(0) == "0%")
+  }
+}

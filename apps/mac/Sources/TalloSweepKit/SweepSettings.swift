@@ -49,7 +49,7 @@ public struct SweepSettings: Equatable, Codable, Sendable {
   public var menuBar = MenuBarStyle.symbolAndAge
 
   public enum MenuBarStyle: String, Codable, Sendable {
-    /// The state symbol and the catalogue's age (`3h`).
+    /// The state symbol and the share of boards updated in the last 24 hours (`92%`). The raw value predates it.
     case symbolAndAge
     /// The state symbol only.
     case symbol

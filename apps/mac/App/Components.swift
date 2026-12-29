@@ -31,11 +31,12 @@ struct ValuePill: View {
   }
 }
 
-/// A slim capsule progress bar. Drawn from the value only: no implicit animation on every read.
+/// A slim capsule progress bar that eases to each new value (the status file moves it every few seconds).
 struct CapsuleProgress: View {
   let value: Double
   var tint: Color = .accentColor
   var height: CGFloat = 6
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     GeometryReader { geometry in
@@ -47,7 +48,42 @@ struct CapsuleProgress: View {
       }
     }
     .frame(height: height)
+    .animation(reduceMotion ? nil : .smooth(duration: 0.6), value: value)
     .accessibilityHidden(true)
+  }
+}
+
+/// A slim bar with a segment gliding back and forth, for work with no fraction to show. When `moving` is off or Reduce
+/// Motion is on it is just the track: a parked segment would read as progress.
+struct IndeterminateBar: View {
+  var tint: Color = .accentColor
+  var moving = true
+  var height: CGFloat = 4
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var across = false
+
+  var body: some View {
+    GeometryReader { geometry in
+      ZStack(alignment: .leading) {
+        Capsule().fill(.quaternary.opacity(0.55))
+        if moving && !reduceMotion {
+          Capsule()
+            .fill(tint.gradient)
+            .frame(width: geometry.size.width * 0.3)
+            .offset(x: across ? geometry.size.width * 0.7 : 0)
+        }
+      }
+    }
+    .frame(height: height)
+    .accessibilityHidden(true)
+    .onChange(of: moving && !reduceMotion, initial: true) { _, animate in
+      if animate {
+        withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { across = true }
+      } else {
+        // Replacing the repeating animation with none stops it; the segment is gone either way.
+        withAnimation(nil) { across = false }
+      }
+    }
   }
 }
 
@@ -170,7 +206,7 @@ extension SubpageHeader where Trailing == EmptyView {
   }
 }
 
-/// One coloured slice of a freshness ring.
+/// One coloured slice of a freshness ring or bar.
 struct AgeRingSegment: Identifiable {
   let id: String
   let tint: Color
@@ -178,39 +214,57 @@ struct AgeRingSegment: Identifiable {
   let to: CGFloat
 }
 
-/// The five age groups of `Freshness.Buckets` as ring slices, with a small gap between slices.
-func ageRingSegments(_ buckets: Freshness.Buckets) -> [AgeRingSegment] {
-  let groups: [(String, Int, Color)] = [
-    ("fresh", buckets.lt1d + buckets.d1to3, .green),
-    ("aging", buckets.d3to7 + buckets.d7to10, .yellow),
-    ("at risk", buckets.d10to14, .orange),
+/// The age groups, around the daily goal: today, this week, aging toward the 14-day hide line, stale, never.
+func ageBucketCounts(_ buckets: Freshness.Buckets) -> [(name: String, count: Int, tint: Color)] {
+  [
+    ("today", buckets.lt1d, .green),
+    ("this week", buckets.d1to3 + buckets.d3to7, .yellow),
+    ("aging", buckets.d7to10 + buckets.d10to14, .orange),
     ("stale", buckets.d14plus, .red),
     ("never", buckets.never, .gray),
   ]
-  let shown = groups.filter { $0.1 > 0 }
-  let total = shown.reduce(0) { $0 + $1.1 }
+}
+
+/// What the age groups mean, for tooltips.
+let ageGroupLegend =
+  "Today: the last 24 hours. This week: 1 to 7 days. Aging: 7 to 14 days. Stale: over 14 days, when Tallo hides a board's postings."
+
+/// The age groups as slices of 0...1, with a small gap between slices.
+func ageRingSegments(_ buckets: Freshness.Buckets, gap: CGFloat = 0.004) -> [AgeRingSegment] {
+  let shown = ageBucketCounts(buckets).filter { $0.count > 0 }
+  let total = shown.reduce(0) { $0 + $1.count }
   guard total > 0 else { return [] }
-  let gap: CGFloat = shown.count > 1 ? 0.004 : 0
+  let gap: CGFloat = shown.count > 1 ? gap : 0
   var cursor: CGFloat = 0
-  return shown.enumerated().map { _, group in
-    let fraction = CGFloat(group.1) / CGFloat(total)
+  return shown.map { group in
+    let fraction = CGFloat(group.count) / CGFloat(total)
     let start = cursor
-    let end = cursor + fraction
-    cursor = end
+    cursor += fraction
     let trim = min(gap, fraction / 4)
-    return AgeRingSegment(id: group.0, tint: group.2, from: start + trim, to: max(start + trim, end - trim))
+    return AgeRingSegment(id: group.name, tint: group.tint, from: start + trim, to: max(start + trim, cursor - trim))
   }
 }
 
-/// The five age counts in order, for accessibility and tooltips.
-func ageBucketCounts(_ buckets: Freshness.Buckets) -> [(name: String, count: Int)] {
-  [
-    ("fresh", buckets.lt1d + buckets.d1to3),
-    ("aging", buckets.d3to7 + buckets.d7to10),
-    ("at risk", buckets.d10to14),
-    ("stale", buckets.d14plus),
-    ("never", buckets.never),
-  ]
+/// A slim horizontal bar of the age groups, for lane rows.
+struct AgeBar: View {
+  let buckets: Freshness.Buckets
+  var height: CGFloat = 4
+
+  var body: some View {
+    GeometryReader { geometry in
+      ZStack(alignment: .leading) {
+        Capsule().fill(.quaternary.opacity(0.55))
+        ForEach(ageRingSegments(buckets, gap: 0.006)) { segment in
+          Capsule()
+            .fill(segment.tint)
+            .frame(width: max(0, (segment.to - segment.from) * geometry.size.width))
+            .offset(x: segment.from * geometry.size.width)
+        }
+      }
+    }
+    .frame(height: height)
+    .accessibilityHidden(true)
+  }
 }
 
 /// True only in the offscreen render tests: `ImageRenderer` drops views using Liquid Glass on macOS 27, so the
@@ -220,6 +274,9 @@ private struct FlatGlassRenderingKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+  /// The popover showing this view is on screen; loops (the moving bar) run only then.
+  @Entry var popoverOnScreen = false
+
   var flatGlassRendering: Bool {
     get { self[FlatGlassRenderingKey.self] }
     set { self[FlatGlassRenderingKey.self] = newValue }

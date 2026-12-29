@@ -112,14 +112,14 @@ private struct GeneralSettings: View {
 
       Section {
         Picker(selection: $model.settings.menuBar) {
-          Text("Symbol and catalogue age").tag(SweepSettings.MenuBarStyle.symbolAndAge)
+          Text("Symbol and freshness").tag(SweepSettings.MenuBarStyle.symbolAndAge)
           Text("Symbol only").tag(SweepSettings.MenuBarStyle.symbol)
         } label: {
           SettingTitle(
             title: "Menu bar shows", isDefault: model.settings.menuBar == defaults.menuBar,
-            defaultText: "Symbol and catalogue age")
+            defaultText: "Symbol and freshness")
         }
-        .help("Default: Symbol and catalogue age")
+        .help("Default: Symbol and freshness")
         HStack {
           Text("Preview").foregroundStyle(.secondary)
           Spacer()
@@ -128,7 +128,7 @@ private struct GeneralSettings: View {
       } header: {
         Text("Menu bar")
       } footer: {
-        Text("The symbol shows what the sweep is doing; the age shows how long ago 90% of boards were last completed.")
+        Text("The symbol shows what the sweep is doing; the percentage is the share of boards updated in the last 24 hours.")
       }
 
       Section {
@@ -157,22 +157,22 @@ private struct GeneralSettings: View {
   }
 
   private var preview: some View {
-    let age = model.freshness?.p90Age(now: model.minute)
+    let figure = MenuBarLabel.figure(model.freshness)
     return HStack(spacing: 4) {
       Image(systemName: model.phase.symbol).symbolRenderingMode(.hierarchical)
       if model.settings.menuBar == .symbolAndAge {
-        Text(age.map { Format.shortAge($0) } ?? "–").monospacedDigit()
+        Text(figure ?? "–").monospacedDigit()
       }
     }
     .padding(.horizontal, 10).padding(.vertical, 4)
     .background(.quaternary, in: .capsule)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Menu bar preview")
-    .accessibilityValue(previewDescription(age: age))
+    .accessibilityValue(previewDescription(figure: figure))
   }
 
-  private func previewDescription(age: TimeInterval?) -> String {
-    let parts = [model.phase.title, age.map { "catalogue \(Format.age($0)) old" }].compactMap { $0 }
+  private func previewDescription(figure: String?) -> String {
+    let parts = [model.phase.title, figure.map { "\($0) updated today" }].compactMap { $0 }
     return parts.joined(separator: ", ")
   }
 }

@@ -34,6 +34,12 @@ enum Format {
     return "\(total / 86_400)d"
   }
 
+  /// A share as a whole percent, rounded down so `100%` means every one: `0.996` is `99%`.
+  static func percent(_ fraction: Double) -> String {
+    // The epsilon keeps exact shares whole: 0.29 * 100 is 28.999999999999996 in binary.
+    "\(min(100, Int((max(0, min(1, fraction)) * 100 + 1e-9).rounded(.down))))%"
+  }
+
   /// `5.4M`, `143k`, `812`.
   static func count(_ value: Int) -> String {
     switch abs(value) {
