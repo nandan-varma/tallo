@@ -104,7 +104,7 @@ describe("complete but empty, non-authoritative listing", () => {
       expect(after.failureCount).toBe(i + 1);
       expect(after.lastStatus).toBe("partial");
     }
-    // Rule 2: the job is still open after any number of such runs.
+    // A partial run never closes: the job is still open after any number of such runs.
     const jobs = await db.select().from(schema.jobs);
     expect(jobs.map((j) => [j.closedAt, j.absentRuns])).toEqual([[null, 0]]);
   });

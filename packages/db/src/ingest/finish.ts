@@ -45,7 +45,7 @@ interface FinishArgs {
 
 /**
  * Closure, health, scheduling and regroup for a run: an open running run, or one recorded finished in the call that
- * starts it (`record`). Rule 2: only a complete, proven non-empty (or authoritative empty) listing closes or ages
+ * starts it (`record`). Only a complete, proven non-empty (or authoritative empty) listing closes or ages
  * jobs; a 304 never does.
  */
 export async function finishCore(db: Db, args: FinishArgs): Promise<FinalizeResult> {

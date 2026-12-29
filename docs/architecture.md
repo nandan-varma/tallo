@@ -47,7 +47,8 @@ behind an ingest route.
 
 ## Boundaries
 
-1. **Source evidence**: what a source returned (fetched and mapped during the run; not stored).
+1. **Source evidence**: what a source returned. Not in the catalog; the Mac runner keeps posting details in a local
+   cache so a map change re-maps them without asking the source again.
 2. **Catalog**: normalized jobs with what each source stated. Lean rows in D1; descriptions gzip in R2.
 3. **Read surface**: the API's job reads and the web search pages, both over the catalog only.
 
@@ -65,8 +66,12 @@ A _source_ is one configured board (`platform:key`, reviewed configs in `sources
 - `fingerprint?(listing)`: the part of a listing that signals a real change (Workday drops "Posted 3 days ago").
 - `map(raw, source)`: pure conversion to `MappedJob`.
 
-The collector holds what a source returns in `RawPosting {id, listing, detail}` while mapping it; no raw payload is
-stored. Only descriptions are kept, gzip in R2 (`jd/<sha256>`). `tallo verify <source>` dry-runs a source and lists
+The collector holds what a source returns in `RawPosting {id, listing, detail}` while mapping it. The catalog keeps
+only facts and descriptions (gzip in R2, `jd/<sha256>`). The Mac runner also keeps each posting's detail in a local
+SQLite cache (`~/Library/Caches/tallo/details.sqlite`, `node:sqlite`, gzip), keyed by the listing fingerprint without
+the versions: when a version bump marks a posting changed but its listing fingerprint is the same, the detail comes from
+the cache and the source sees no request. A complete listing drops the board's closed postings from it. Clearing the
+cache only costs one re-fetch. `tallo verify <source>` dry-runs a source and lists
 fields `map` never reads; every platform lists its ignored fields in `IGNORED_FIELDS` with a reason.
 
 `packages/http` is the only network code: https only, a host allowlist per platform, a private-address block,
@@ -173,7 +178,7 @@ sequenceDiagram
    through `PUT /v1/blobs/jd/:hash`) and re-sends only those jobs with `uploaded: [hashes]`. The Mac batches uploads
    from every board in flight, because the zone blocks an address past 120 requests in 10 s.
 4. **Finalize** (`POST /v1/runs/:id/finalize`): every listed id and the completeness flags. The server applies
-   closure (Rule 2: only a complete listing with every detail attempted closes anything).
+   closure (only a complete listing with every detail attempted closes anything).
 
 Runs are recorded (`runs`: runner id, collector version, counts, issues), so it is always clear what ran where and
 when. Failures finalize the run `partial`; nothing is inferred from them.
@@ -249,6 +254,6 @@ may cost money while idle: no Durable Objects, queues, held connections or polli
 - **D1 writes** are the scarcer allowance. A sustained day above ~1.6M rows written means a bulk re-map (a platform
   `version` bump or a fingerprint change), a purge or GC catch-up, or a stuck retry loop; check `wrangler d1 info`
   and `tallo maintenance status` (runbook).
-- **Storage**: D1 holds no descriptions or raw payloads (Rule 4); closed jobs are purged after 30 days.
+- **Storage**: D1 holds no descriptions or raw payloads; closed jobs are purged after 30 days.
 - **AWS**: one Lambda invocation a day, ≤20 boards, inside the free tier (check `aws freetier
   get-free-tier-usage`, not Cost Explorer, which charges per call).

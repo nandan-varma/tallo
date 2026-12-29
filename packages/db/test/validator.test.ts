@@ -14,7 +14,7 @@ import {
 import { startRun, testDb, writeCost } from "../src/testing.ts";
 
 // A 304 skips a run's work. It must never close, age or reopen a job, and the stored validator must
-// only survive a listing that was complete and fully applied (CLAUDE.md rule 2).
+// only survive a listing that was complete and fully applied (a partial run never closes jobs).
 
 const source: SourceConfig = {
   id: "greenhouse:acme",
