@@ -146,6 +146,7 @@ final class SweepModel {
   private var externalPause = false
   private var catalogueRun: SweepProcess?
   private var lastCatalogueAttempt: Date = .distantPast
+  private var lastLogRotation: Date = .distantPast
   private var refreshCatalogueSoon = false
   private var boardProcesses: [String: SweepProcess] = [:]
 
@@ -286,6 +287,8 @@ final class SweepModel {
     case .failure(let failure):
       noteSetupFailure(failure)
     case .success(let command):
+      // Start a new log once it has grown past the cap; the child opens it with O_APPEND.
+      rotateProcessLog()
       // Whatever an older run left in the control file must not decide how this one begins.
       writeControl(paused: pause.isPaused)
       do {
@@ -472,6 +475,9 @@ final class SweepModel {
     health = SweepHealth.evaluate(status: snapshot.status, awakeSince: wokeAt)
     if isAlive || health == .alive { isStarting = false }
     if case .alive = health { wasAlive = true }
+    if isAlive, Date.now.timeIntervalSince(lastLogRotation) >= LogRotation.checkInterval {
+      rotateProcessLog()
+    }
     noteEnd(from: previous)
 
     followExternalPause()
@@ -738,6 +744,18 @@ final class SweepModel {
   }
 
   // MARK: Process and notifications
+
+  /// Keeps `app-process.log` bounded while one sweep process can run for days: copytruncate it past 20 MB.
+  private func rotateProcessLog(now: Date = .now) {
+    lastLogRotation = now
+    do {
+      if try LogRotation.rotateIfNeeded(paths.processLog) {
+        SweepLog.model.info("Rotated app-process.log past 20 MB")
+      }
+    } catch {
+      SweepLog.model.error("Could not rotate the sweep log: \(error.localizedDescription, privacy: .public)")
+    }
+  }
 
   private func processExited(_ exit: SweepProcess.Exit) {
     lastExit = exit

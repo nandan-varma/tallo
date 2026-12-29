@@ -2,9 +2,13 @@ import Foundation
 
 /// Numbers and times the way the menu shows them.
 enum Format {
-  /// `5h 38m`, `12m`, `45s`.
+  /// `2d 4h`, `5h 38m`, `12m`, `45s`.
   static func duration(_ seconds: Double) -> String {
     let total = max(0, Int(seconds.rounded()))
+    if total >= 48 * 3600 {
+      let (d, h) = (total / 86_400, total % 86_400 / 3600)
+      return h > 0 ? "\(d)d \(h)h" : "\(d)d"
+    }
     let (h, m, s) = (total / 3600, total % 3600 / 60, total % 60)
     if h > 0 { return m > 0 ? "\(h)h \(m)m" : "\(h)h" }
     if m > 0 { return "\(m)m" }
