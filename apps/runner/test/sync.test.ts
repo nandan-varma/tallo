@@ -223,7 +223,7 @@ describe("verifySource pacing", () => {
       expect(paceFor(id)).toEqual({ concurrency: 1, gapMs: 1000 });
     expect(paceFor("qualcomm")).toEqual({ concurrency: 1, gapMs: 2500 });
     expect(paceFor("netflix")).toEqual({ concurrency: 1, gapMs: 3000 });
-    expect(paceFor("greenhouse")).toEqual({ concurrency: 4, gapMs: 0 });
+    expect(paceFor("greenhouse")).toEqual({ concurrency: 3, gapMs: 0 });
   });
 
   it("paces listing pages and details at the platform production rate by default", async () => {

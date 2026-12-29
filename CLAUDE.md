@@ -28,27 +28,28 @@ pnpm workspace, TypeScript everywhere, no build step (Node runs `.ts`; Wrangler/
 | `scripts/`           | `smoke.ts` release smoke test, `liveness.ts` daily liveness check, `backup-d1.sh` D1 export.                                 |
 | `sources/*.json`     | Board configs, one array per platform. Reviewed, trusted configuration.                                                                                         |
 
-## Rules that must not be broken
+## Invariants
 
-1. **Collectors are lossless.** `list`/`detail` keep every field the source returns; `map` is pure and reads
-   explicitly (no object spreads, so `tallo verify` can report unread fields). Unknown facts stay NULL.
-2. **A failed or partial run never closes jobs.** Closure needs `listing.complete` and a non-empty (or
-   authoritatively empty) listing, then `CLOSE_AFTER_ABSENT_RUNS` (2) consecutive complete absences.
-   A platform that cannot finish listing must throw or return `complete: false`.
-3. **Catalog writes belong to `packages/db/src`**, in `ingest/` (`start.ts`, `runs.ts`, `apply.ts`, `finish.ts`, `retire.ts`, `prune.ts`) and `dedupe.ts`; routes and collectors call those functions. D1 has no interactive
-   transactions: multi-statement writes go through `batch()`; never bind more than ~100 params
-   (use `json_each` for id lists).
-4. **The database stays lean.** No descriptions, no raw payloads in D1. Description text is gzip in R2
-   (`jd/<sha256>`); raw source payloads are not stored.
-5. **No personal data exists.** The catalog and the site hold only what sources state; nothing is stored per
-   person.
-6. **Source config is trusted.** Never fetch a user-supplied URL. Every request passes the platform's
-   host allowlist (`Platform.hosts`).
-7. **No heuristics in the database.** Facts are what a source stated (structured fields only); relevance, tech vs
-   non-tech, place, pay and seniority are judged by the reader. Changing a platform's `map`: bump its `version`;
-   the next sync re-fetches and re-maps every posting of that platform.
-8. Schema source of truth is `packages/db/src/schema.ts`; generate migrations with
-   `pnpm --filter @tallo/db exec drizzle-kit generate`, never hand-edit generated SQL (FTS is a custom migration).
+These keep the data correct; each is covered by tests. Everything else is judgment: do what is best for Tallo.
+
+1. **A failed or partial run never closes jobs.** Closure needs a complete, non-empty (or authoritatively empty)
+   listing, then `CLOSE_AFTER_ABSENT_RUNS` (2) complete absences. A platform that cannot finish listing throws or
+   returns `complete: false`. (`packages/db/test/ingest-correctness.test.ts`, `validator.test.ts`)
+2. **Catalog writes go through `packages/db/src`** (`ingest/`, `dedupe.ts`). D1 has no interactive transactions:
+   multi-statement writes use `batch()`, and a statement binds at most ~100 params (`json_each` for id lists).
+3. **Requests go only to configured hosts.** Never fetch a user-supplied URL; every request passes the platform's
+   `hosts` allowlist. (`packages/http/test/http.test.ts`)
+4. **No personal data in Cloudflare.** The catalog holds what sources state about jobs, nothing per person. Raw
+   details (which can name recruiters) stay in the Mac runner's local cache.
+5. **Facts are what the source stated.** Fields come from structured source data through exact lookups (ISO tables,
+   documented enums, strict date formats); unknown stays NULL. Nothing is guessed from free text.
+   (`packages/platforms/test/facts-only.test.ts`, `map-snapshots.test.ts`)
+
+Practical notes: `map` reads fields explicitly (no spreads) so `tallo verify` can list unread ones; changing a
+platform's `map` bumps its `version` (catalog-wide changes bump `PREPARE_VERSION`), and the next sync re-maps from
+the runner's detail cache. D1 holds lean rows; descriptions are gzip in R2. The schema lives in
+`packages/db/src/schema.ts`; generate migrations with `pnpm --filter @tallo/db exec drizzle-kit generate` (FTS is a
+custom migration).
 
 ## Commands
 

@@ -6,6 +6,7 @@ import {
   jobPostingLd,
   jsonLdMoney,
   jsonScripts,
+  locations,
   parseJsonLoosely,
   uniqueWithinBudget,
   workModeOf,
@@ -74,6 +75,38 @@ describe("workModeOf", () => {
     ["No remote", undefined],
   ])("leaves a value outside the vocabulary unknown (%s)", (value, expected) => {
     expect(workModeOf(value, vocabulary)).toBe(expected);
+  });
+});
+
+describe("locations", () => {
+  it("gives an entry's hints only to its first piece when text splits on ; or |", () => {
+    expect(
+      locations([
+        {
+          text: "Austin, TX; Dallas, TX | Houston, TX",
+          hints: { city: "Austin", countryCode: "US" },
+        },
+        { text: "Berlin", hints: { country: "Germany" } },
+      ]),
+    ).toEqual([
+      { text: "Austin, TX", city: "Austin", countryCode: "US", primary: true },
+      { text: "Dallas, TX" },
+      { text: "Houston, TX" },
+      { text: "Berlin", country: "Germany", countryCode: "DE" },
+    ]);
+  });
+
+  it("keeps the primary flag on the first place and drops duplicate pieces", () => {
+    expect(
+      locations([
+        { text: "Paris; Paris; Lyon", hints: { remote: true } },
+        { text: "Berlin; Paris" },
+      ]),
+    ).toEqual([
+      { text: "Paris", remote: true, primary: true },
+      { text: "Lyon" },
+      { text: "Berlin" },
+    ]);
   });
 });
 

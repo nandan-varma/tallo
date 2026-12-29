@@ -4,7 +4,7 @@ EveryRole (a retired Python scraper) had working fetchers for sites Tallo does n
 learned, so nothing needs re-investigating. Nothing here is implemented. Endpoints were verified by EveryRole
 between 2026-09-23 and 2026-10-15, not by Tallo; re-check with curl before building (`docs/adding-a-platform.md`).
 Counts are the open postings EveryRole stored when it was retired (2026-11-28) unless noted. robots.txt was not
-re-read for any host here: read it first, and drop a site whose rules disallow the path (rule 6, as with Uber).
+re-read for any host here: read it first, and drop a site whose rules disallow the path (configured hosts only, as with Uber).
 
 Tracking issue: nandan-varma/tallo "Candidate collectors from EveryRole" (checklist by size).
 
@@ -33,7 +33,7 @@ Tracking issue: nandan-varma/tallo "Candidate collectors from EveryRole" (checkl
   `{jobSearchResult: [{response: {...}}], totalJobs}`. About 600 pages.
 - Quirks: no public detail endpoint (OData 401, other paths 404/405), so no description. `docs/platforms.md` already
   records that Wipro job pages answer 403 (successfactors). Sustained paging gets 503 for longer than a short
-  backoff; EveryRole paced 400 ms and retried with 30 s pauses, and never accepted a partial listing (rule 2: that
+  backoff; EveryRole paced 400 ms and retried with 30 s pauses, and never accepted a partial listing (a partial run never closes: that
   is `complete: false`). `unifiedStandardStart` is an expected start date, not a posted date. Link:
   `https://careers.wipro.com/search/JobDetails?job=<id>&locale=en_US`.
 

@@ -40,13 +40,14 @@ function feedDate(value: unknown): string | undefined {
   if (!m) return undefined;
   const [month, day, year] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const d = new Date(Date.UTC(year, month - 1, day));
-  if (d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return undefined;
+  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day)
+    return undefined;
   return d.toISOString().slice(0, 10);
 }
 
 export const jobvite: Platform = {
   id: "jobvite",
-  version: 4,
+  version: 5,
   hosts: ["app.jobvite.com"],
   validate: (source) => requireKey(source, /^[A-Za-z0-9]{6,16}$/),
 

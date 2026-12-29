@@ -82,8 +82,9 @@ const paced = (def: LaneDef, maxRequestsPerSecond: number): LaneDef => ({
  * halves the boards in flight when ingest answers 503 or slows down.
  */
 export const LANES: LaneDef[] = [
-  // Light: about one listing request per board.
-  lane("greenhouse", ["greenhouse"], 24, 5, 0, undefined, 6),
+  // Light: about one listing request per board. boards-api.greenhouse.io answered 429 at 4 requests at a time
+  // (2026-12-29, at ~830 boards a minute), and the breaker then held every board for 5 minutes: 3 is the ceiling.
+  lane("greenhouse", ["greenhouse"], 24, 3, 0, undefined, 3),
   // Light: about one listing request per board.
   lane("lever", ["lever"], 16, 3, 0, undefined, 4),
   // Light: about one listing request per board.

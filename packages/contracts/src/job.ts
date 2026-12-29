@@ -63,7 +63,7 @@ export type WorkMode = "remote" | "hybrid" | "onsite";
 
 /**
  * Platform-neutral job produced by a platform's pure `map`. Unknown facts are omitted (NULL).
- * Anything the source gave that has no typed home goes to `extras`; raw source payloads are not stored.
+ * Anything the source gave that has no typed home goes to `extras`; the catalog stores no raw source payloads.
  */
 export interface MappedJob {
   postingId: string;

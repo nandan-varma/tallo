@@ -1,4 +1,4 @@
-import { htmlToText, sourceLocation } from "@tallo/catalog";
+import { htmlToText, isoToMs, sourceLocation } from "@tallo/catalog";
 import type {
   CollectContext,
   HttpResponse,
@@ -130,6 +130,10 @@ export function requireKey(source: SourceConfig, pattern = /^[A-Za-z0-9][\w.-]*$
 export const isoFromMs = (ms: unknown): string | undefined =>
   typeof ms === "number" && Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
 
+/** The first candidate that is a strict ISO 8601 date or instant (see `isoToMs`). */
+export const firstIso = (...candidates: (string | undefined)[]): string | undefined =>
+  candidates.find((value) => value !== undefined && isoToMs(value) !== undefined);
+
 /**
  * Exact work-mode labels reviewed against stored source data: single-mode labels only, trimmed and
  * case-insensitive. Platforms spread this into their own field vocabulary and add source-specific labels.
@@ -201,12 +205,23 @@ export function locations(
   const seen = new Set<string>();
   const out: JobLocation[] = [];
   for (const { text, hints } of entries) {
+    let first = true;
     for (const piece of (str(text) ?? "").split(/[;|]/)) {
       const part = piece.trim();
       const key = part.toLowerCase();
       if (!part || seen.has(key)) continue;
       seen.add(key);
-      out.push(sourceLocation(part, { ...hints, ...(out.length === 0 ? { primary: true } : {}) }));
+      out.push(
+        sourceLocation(
+          part,
+          first
+            ? { ...hints, ...(out.length === 0 ? { primary: true } : {}) }
+            : out.length === 0
+              ? { primary: true }
+              : {},
+        ),
+      );
+      first = false;
     }
   }
   return out;

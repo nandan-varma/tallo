@@ -7,7 +7,16 @@ import type {
   SourceConfig,
 } from "@tallo/contracts";
 import { arr, isObject, num, obj, str } from "@tallo/contracts";
-import { describe, locations, lookup, PostingGone, rows, SchemaError, strings } from "../kit.ts";
+import {
+  describe,
+  firstIso,
+  locations,
+  lookup,
+  PostingGone,
+  rows,
+  SchemaError,
+  strings,
+} from "../kit.ts";
 
 /**
  * Apple's public jobs API. `POST /api/v1/search` lists twenty postings a page (no auth); the
@@ -140,7 +149,7 @@ export const IGNORED_FIELDS = [
 
 export const apple: Platform = {
   id: "apple",
-  version: 4,
+  version: 5,
   hosts: ["jobs.apple.com"],
 
   validate(source) {
@@ -240,7 +249,7 @@ export const apple: Platform = {
     const postingDateMeta = str(j("postingDateMeta"));
     const detailPostDate = str(j("postDateInGMT"));
     const listingPostDate = str(row("postDateInGMT"));
-    const postedAt = postingDateMeta ?? detailPostDate ?? listingPostDate;
+    const postedAt = firstIso(postingDateMeta, detailPostDate, listingPostDate);
     const detailHome = bool(j("homeOffice"));
     const listingHome = bool(row("homeOffice"));
     const homeOffice = detailHome ?? listingHome;

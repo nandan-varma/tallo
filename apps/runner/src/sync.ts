@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type Cpu,
   collectSource,
+  type DetailCache,
   type EngineOptions,
   type Log,
   type Outcome,
@@ -29,6 +30,8 @@ interface SyncOptions {
   maxPostings?: number;
   /** CPU hook: a worker-thread pool in the CLI, this thread when absent (tests). */
   cpu?: Cpu;
+  /** Raw details from earlier runs (the local cache); absent: every changed posting is fetched. */
+  detailCache?: DetailCache;
   /** Injected in tests. */
   fetch?: typeof fetch;
   retryDelay?: (attempt: number) => number;
@@ -43,6 +46,7 @@ export async function syncSource(source: SourceConfig, options: SyncOptions): Pr
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(options.retryDelay ? { retryDelay: options.retryDelay } : {}),
     ...(options.cpu ? { cpu: options.cpu } : {}),
+    ...(options.detailCache ? { detailCache: options.detailCache } : {}),
     ...(options.maxPostings ? { maxPostings: options.maxPostings } : {}),
     ...(options.detailConcurrency ? { detailConcurrency: options.detailConcurrency } : {}),
     ...(options.maxRunMs !== undefined ? { maxRunMs: options.maxRunMs } : {}),

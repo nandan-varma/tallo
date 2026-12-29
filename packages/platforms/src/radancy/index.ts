@@ -32,7 +32,8 @@ import {
  *
  * Source key = the site host. The sitemap path defaults to `/sitemap.xml`; a site that moves it says so in
  * `params.sitemapPath` (Walgreens: `/en/sitemap.xml`). The listing carries only ids and urls, so a changed
- * posting is not re-fetched until `version` is bumped.
+ * posting is not re-fetched until `version` is bumped (a detail cached under 30 days is
+ * re-mapped, not re-fetched).
  *
  * A site that holds more than 500 postings and whose robots.txt allows its search (Walgreens, ~22,000) says
  * `params.searchPath` (`/en/search-jobs/results`, TalentBrew's own JSON results endpoint) and is listed from

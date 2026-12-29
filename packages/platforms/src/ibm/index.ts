@@ -1,3 +1,4 @@
+import { isoToMs } from "@tallo/catalog";
 import type { Json, JsonObject, Platform, RawPosting, WorkMode } from "@tallo/contracts";
 import { arr, isObject, num, obj, str } from "@tallo/contracts";
 import { COMMON_WORK_MODES, describe, locations, lookup, SchemaError, workModeOf } from "../kit.ts";
@@ -91,7 +92,7 @@ function pageUrlOf(value: unknown): string | undefined {
 
 const dateOf = (value: unknown): string | undefined => {
   const text = str(value);
-  return text !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : undefined;
+  return text !== undefined && isoToMs(text) !== undefined ? text : undefined;
 };
 
 /** IBM's `field_keyword_17` work-mode values. */
@@ -110,7 +111,7 @@ export const IGNORED_FIELDS = [
 
 export const ibm: Platform = {
   id: "ibm",
-  version: 3,
+  version: 4,
   hosts: ["www-api.ibm.com"],
   validate(source) {
     if (source.key !== "ibm") throw new Error(`IBM source key must be ibm: ${source.key}`);

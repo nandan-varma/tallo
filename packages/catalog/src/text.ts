@@ -1,5 +1,6 @@
 import { decodeHTML } from "entities";
 import { convert } from "html-to-text";
+import { clip } from "./bound.ts";
 
 const HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"].map((selector) => ({
   selector,
@@ -36,6 +37,5 @@ export function cleanTitle(title: string): string {
 }
 
 export function excerpt(text: string, max = 280): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length <= max ? flat : `${flat.slice(0, max - 1).trimEnd()}…`;
+  return clip(text.replace(/\s+/g, " ").trim(), max, true);
 }

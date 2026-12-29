@@ -6,6 +6,7 @@ import type { SourceConfig } from "@tallo/contracts";
 import type { Command } from "commander";
 import type { Logger } from "pino";
 import { createApi } from "../api.ts";
+import { defaultCachePath, openDetailCache } from "../detail-cache.ts";
 import { STALE_HOURS } from "../due.ts";
 import { createPooledFetch } from "../net.ts";
 import { createCpuPool, defaultThreads } from "../pool.ts";
@@ -123,6 +124,7 @@ export function registerSweep(program: Command, ctx: Context): void {
       }
       const threads = (opts.threads as number | undefined) ?? defaultThreads();
       const cpu = threads > 0 ? createCpuPool(threads) : undefined;
+      const detailCache = openDetailCache(defaultCachePath(), (m) => ctx.log.warn(m));
       const lanes = only.length ? LANES.filter((l) => only.includes(l.name)) : LANES;
       // Read again what is due, the way the start did. `state` is updated in place: the board runner reads each
       // board's listing validator from it.
@@ -154,6 +156,7 @@ export function registerSweep(program: Command, ctx: Context): void {
           api,
           net: net.fetch,
           ...(cpu ? { cpu } : {}),
+          ...(detailCache ? { detailCache } : {}),
           log: ctx.log,
           runnerId: process.env.TALLO_RUNNER_ID ?? hostname(),
           version: process.env.npm_package_version ?? "dev",
@@ -210,6 +213,7 @@ export function registerSweep(program: Command, ctx: Context): void {
       const reason = await running.run();
       await cpu?.close();
       await net.close();
+      detailCache?.close();
       keepAwake?.kill();
       ctx.log.info({ reason }, "sweep ended");
     });

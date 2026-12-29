@@ -26,7 +26,8 @@ import {
  * a new entry here after review.
  *
  * Source key = `careers.fedex.com`. The sitemap `lastmod` equals the posting date, so it is not kept; the
- * listing carries only ids and urls, so a changed posting is not re-fetched until `version` is bumped.
+ * listing carries only ids and urls, so a changed posting is not re-fetched until `version` is bumped
+ * (a detail cached under 30 days is re-mapped, not re-fetched).
  */
 const HOST = "careers.fedex.com";
 const SITEMAPS = ["/sitemap-a0a4453b-en.xml", "/sitemap-c84076ce-en.xml"];

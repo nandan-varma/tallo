@@ -43,7 +43,8 @@ and `bestbuy:jobs.bestbuy.com` were retired from the catalog on 2026-12-25.
   it does not map. `packages/platforms/test/field-coverage.test.ts` fails when a fixture carries a field that
   is neither mapped nor ignored. `tallo verify` reports unread fields and unread positional slots.
   Structured facts with no typed contract field are stored verbatim in `extras`.
-- **Raw packs removed (#373):** no raw source payloads are written or stored. Descriptions are gzip in R2
+- **Raw packs removed (#373):** no raw source payloads are stored in Cloudflare. The Mac runner keeps posting details
+  in a local SQLite cache so a version bump re-maps without re-fetching (D29). Descriptions are gzip in R2
   (`jd/<sha256>`); D1 holds facts, an excerpt and hashes. The unused `runs.raw_key`/`runs.raw_uploaded` columns and
   `runs_pack_idx` were dropped in migration 0030 (#386), and the one-off `raw-packs` cleanup tool/route was removed.
 - **Sweep lanes and continuation (#380, D28):** one lane per platform group (every registered platform belongs

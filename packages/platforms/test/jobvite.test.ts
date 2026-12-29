@@ -64,6 +64,14 @@ describe("jobvite", () => {
     expect(job.department).toBe("Kitchen");
     expect(job.postedAt).toBeUndefined();
   });
+  it("rejects dates whose year does not round-trip through Date.UTC", async () => {
+    const xml = ["0050", "1900"]
+      .map((year, i) => `<job><id>y${i}</id><title>T</title><date>1/1/${year}</date></job>`)
+      .join("");
+    const { items } = await drain(jobvite.list(src, textCtx(`<result>${xml}</result>`).ctx));
+    expect(jobvite.map(items[0]!, src).postedAt).toBeUndefined();
+    expect(jobvite.map(items[1]!, src).postedAt).toBe("1900-01-01");
+  });
   it("treats an empty feed as complete but not authoritative", async () => {
     const { items, result } = await drain(jobvite.list(src, textCtx("<result />").ctx));
     expect(items).toEqual([]);

@@ -8,7 +8,7 @@ import { cleanTitle, excerpt } from "./text.ts";
  * Version of the prepare rules (titles, derived columns). The runner mixes it into each posting's
  * source hash, so bumping it makes the next sync re-prepare every posting, not just changed ones.
  */
-export const PREPARE_VERSION = 3;
+export const PREPARE_VERSION = 4;
 
 interface PreparedJob {
   facts: JobFacts;

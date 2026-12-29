@@ -1,6 +1,7 @@
 import { jobFactsSchema } from "@tallo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  excerpt,
   GunzipLimitError,
   gunzip,
   gzip,
@@ -34,6 +35,14 @@ describe("htmlToText", () => {
     expect(
       htmlToText('<p>See <a href="https://x.test">the docs</a></p><script>alert(1)</script>'),
     ).toBe("See the docs");
+  });
+});
+
+describe("excerpt", () => {
+  it("never cuts a surrogate pair in half", () => {
+    const cut = excerpt(`${"a".repeat(8)}😀${"b".repeat(20)}`, 10);
+    expect(cut).toBe(`${"a".repeat(8)}…`);
+    expect(cut).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
   });
 });
 
@@ -89,6 +98,19 @@ describe("sourceLocation", () => {
     expect(sourceLocation("NYC", { country: "United States" }).countryCode).toBe("US");
     expect(sourceLocation("London", { country: "UK" }).countryCode).toBe("GB");
     expect(sourceLocation("Nowhere", { country: "Narnia" }).countryCode).toBeUndefined();
+  });
+  it("normalizes a countryCode hint like a name and drops an invalid raw code", () => {
+    for (const raw of ["uk", "UK", "U.K."]) {
+      expect(sourceLocation("x", { countryCode: raw }).countryCode).toBe("GB");
+    }
+    expect(sourceLocation("x", { countryCode: "us" }).countryCode).toBe("US");
+    expect(sourceLocation("x", { countryCode: "usa" }).countryCode).toBe("US");
+    // Non-ISO codes are not kept from the spread hints.
+    expect(sourceLocation("x", { countryCode: "ZZ" })).toEqual({ text: "x" });
+    expect(sourceLocation("x", { countryCode: "ZZ" })).not.toHaveProperty("countryCode");
+    // An invalid code falls back to the stated country name; a valid code wins over it.
+    expect(sourceLocation("x", { countryCode: "ZZ", country: "Germany" }).countryCode).toBe("DE");
+    expect(sourceLocation("x", { countryCode: "uk", country: "Germany" }).countryCode).toBe("GB");
   });
   it("collapses whitespace in the text", () => {
     expect(sourceLocation("  Austin,\n  TX ").text).toBe("Austin, TX");

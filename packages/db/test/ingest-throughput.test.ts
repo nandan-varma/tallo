@@ -234,7 +234,7 @@ describe("ingest throughput", () => {
     }
   });
 
-  it("syncRun keeps rule 2 across absences, partial listings and 304s", async () => {
+  it("syncRun never closes on partial runs across absences, partial listings and 304s", async () => {
     const jobs = [mapped("1"), mapped("2")];
     const list = await prepared(jobs);
     for (const job of list) await blobs.put(jdKey(job.facts.jdHash), job.jd);

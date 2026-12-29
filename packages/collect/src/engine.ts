@@ -7,6 +7,7 @@ import type {
   FinalizeResult,
   Issue,
   JobFacts,
+  Json,
   Listing,
   RawPosting,
   SourceConfig,
@@ -18,6 +19,7 @@ import { createHttp, failureOf, type HostLimiter, HttpError } from "@tallo/http"
 import { PostingGone, platformFor, SchemaError } from "@tallo/platforms";
 import PQueue from "p-queue";
 import { type Cpu, inThreadCpu } from "./cpu.ts";
+import { type DetailCache, detailKey } from "./detail-cache.ts";
 import { createHeartbeat } from "./heartbeat.ts";
 import { createPlatformLimiter, policyFor } from "./policy.ts";
 import {
@@ -90,6 +92,8 @@ export interface EngineOptions {
    * `DETAIL_REQUESTS_PER_POSTING` per changed posting.
    */
   maxRequests?: number;
+  /** Raw details from earlier runs: a changed posting whose listing fingerprint is unchanged is re-mapped from it. */
+  detailCache?: DetailCache;
 }
 
 export type Outcome = Finalize & {
@@ -127,8 +131,8 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /**
  * The stored validator is only good for the code that produced the data it vouches for: a changed
- * platform `map` or catalog rule must re-fetch everything (CLAUDE.md rule 7), so the versions are
- * part of it. A validator from other versions is simply not sent.
+ * platform `map` or catalog rule must list and re-map everything (details come from the detail cache when the
+ * runner has one), so the versions are part of it. A validator from other versions is simply not sent.
  */
 const validatorTag = (platform: { version: number }) => `${platform.version}.${PREPARE_VERSION}|`;
 const rawValidator = (stored: string | null, platform: { version: number }) =>
@@ -259,6 +263,8 @@ interface Details {
   /** Listings whose posting the source no longer has: dropped from `seenIds`, so the posting closes as absent. */
   gone: string[];
   applied: number;
+  /** Changed postings whose detail came from the detail cache, without a request. */
+  cached: number;
   stop?: Stop;
 }
 
@@ -404,6 +410,13 @@ async function listAndDiff(
       message: "Listing is empty and the platform does not vouch for it",
     });
 
+  // A complete, proven listing names every open posting: cached details of the others can go.
+  if (listing.complete && (listed.length > 0 || listing.emptyIsAuthoritative) && platform.detail)
+    options.detailCache?.retain(
+      source.id,
+      listed.map((p) => p.id),
+    );
+
   // Which postings are new or changed? The fingerprint ignores volatile fields.
   const cpu = options.cpu ?? inThreadCpu;
   const chunks: RawPosting[][] = [];
@@ -545,6 +558,25 @@ async function fetchDetails(
     if (queued > MAX_QUEUED) await applying;
   };
 
+  // A cached detail under the same listing key is what the source would answer again: no request.
+  const cache = options.detailCache;
+  const detailOf = async (
+    posting: RawPosting,
+    detailFn: NonNullable<typeof platform.detail>,
+  ): Promise<Json | undefined> => {
+    const key = cache ? await detailKey(platform, posting.listing) : "";
+    const cached = await cache?.get(plan.source.id, posting.id, key);
+    if (cached !== undefined) {
+      cacheHits++;
+      return cached;
+    }
+    const detail = await timed(options.meter, "detailMs", () =>
+      detailFn(plan.source, posting, ctx),
+    );
+    if (detail !== undefined) await cache?.set(plan.source.id, posting.id, key, detail);
+    return detail;
+  };
+  let cacheHits = 0;
   let started = 0;
   let finished = 0;
   let boundedReports = 0;
@@ -562,12 +594,7 @@ async function fetchDetails(
         try {
           const detailFn = platform.detail;
           const full = detailFn
-            ? {
-                ...posting,
-                detail: await timed(options.meter, "detailMs", () =>
-                  detailFn(plan.source, posting, ctx),
-                ),
-              }
+            ? { ...posting, detail: await detailOf(posting, detailFn) }
             : posting;
           const done = await cpu.prepare(plan.source, full, hash);
           ready.push({ facts: done.facts, jd: done.jd });
@@ -617,6 +644,7 @@ async function fetchDetails(
     detailsComplete,
     gone,
     applied,
+    cached: cacheHits,
     // A refusal always stops the run, even on the last posting; a limit only matters if it left postings unstarted.
     ...(stop === "refused" || (stop && started < plan.changed.length) ? { stop } : {}),
   };
@@ -650,6 +678,7 @@ async function complete(
       source: plan.source.id,
       listed: plan.listed,
       changed: plan.changed.length,
+      cached: details.cached,
       detailsComplete: details.detailsComplete,
       requests: counter.requests,
       ...(options.meter ? { timings: snapshot(options.meter) } : {}),

@@ -5,6 +5,7 @@ import {
   finalizeSchema,
   type Issue,
   type JobFacts,
+  type Json,
   type SourceConfig,
 } from "@tallo/contracts";
 import { createHostLimiter, HttpError } from "@tallo/http";
@@ -13,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import {
   collectSource,
   DETAIL_REQUESTS_PER_POSTING,
+  type DetailCache,
   type EngineOptions,
   type Ingest,
   inThreadCpu,
@@ -183,6 +185,75 @@ describe("collectSource", () => {
         message: "Listing is empty and the platform does not vouch for it",
       }),
     );
+  });
+});
+
+describe("detail cache", () => {
+  const walmart: SourceConfig = {
+    id: "walmart:walmart",
+    platform: "walmart",
+    key: "walmart",
+    company: "Walmart",
+    params: {},
+  };
+  const detail = `<script id=__NEXT_DATA__ type="application/json">${JSON.stringify({ props: { pageProps: JSON.parse(fx("walmart-detail")) } })}</script>`;
+  const memoryCache = () => {
+    const rows = new Map<string, { key: string; detail: Json }>();
+    const cache: DetailCache = {
+      get: async (s, p, key) => {
+        const row = rows.get(`${s}|${p}`);
+        return row?.key === key ? row.detail : undefined;
+      },
+      set: async (s, p, key, value) => void rows.set(`${s}|${p}`, { key, detail: value }),
+      retain: (s, ids) => {
+        for (const id of rows.keys())
+          if (id.startsWith(`${s}|`) && !ids.includes(id.slice(s.length + 1))) rows.delete(id);
+      },
+    };
+    return { cache, rows };
+  };
+  const run = (ids: string[], cache: DetailCache) => {
+    const requests: string[] = [];
+    const sitemap = `<urlset>${ids.map((id) => `<url><loc>https://careers.walmart.com/us/en/jobs/${id}</loc></url>`).join("")}</urlset>`;
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      requests.push(url.pathname);
+      return new Response(url.pathname.endsWith("sitemap.xml") ? sitemap : detail);
+    };
+    const { ingest, calls } = fakeIngest();
+    return collectSource(walmart, meta, {
+      ...options(ingest),
+      fetch: fetchImpl,
+      detailCache: cache,
+    }).then((result) => ({ result, calls, requests }));
+  };
+
+  it("re-maps a changed posting from its cached detail without asking the source again", async () => {
+    const { cache } = memoryCache();
+    const first = await run(["R-1"], cache);
+    expect(first.requests).toEqual(["/sitemap.xml", "/us/en/jobs/R-1"]);
+    // The server says R-1 changed again (a version bump): its listing is the same, so no detail request.
+    const second = await run(["R-1"], cache);
+    expect(second.requests).toEqual(["/sitemap.xml"]);
+    expect(second.result).toMatchObject({ listingComplete: true, detailsComplete: true });
+    expect(second.calls.applied.map((j) => j.title)).toEqual(
+      first.calls.applied.map((j) => j.title),
+    );
+  });
+
+  it("drops cached details of postings a complete listing no longer has", async () => {
+    const { cache, rows } = memoryCache();
+    await run(["R-1", "R-2"], cache);
+    expect(rows.size).toBe(2);
+    await run(["R-2"], cache);
+    expect([...rows.keys()]).toEqual(["walmart:walmart|R-2"]);
+  });
+
+  it("keeps the cache when a listing comes back empty without proof", async () => {
+    const { cache, rows } = memoryCache();
+    await run(["R-1"], cache);
+    await run([], cache);
+    expect([...rows.keys()]).toEqual(["walmart:walmart|R-1"]);
   });
 });
 

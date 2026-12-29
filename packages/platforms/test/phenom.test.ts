@@ -282,6 +282,22 @@ describe("phenom", () => {
     });
   });
 
+  it("takes the first posted date candidate that passes the strict ISO parser", () => {
+    const listing = obj(rows[0]);
+    const postedAt = (postedDate: string | undefined, datePosted: string | undefined) =>
+      phenom.map(
+        {
+          id: "x",
+          listing: { ...listing, postedDate: postedDate ?? null },
+          detail: { jsonLd: { "@type": "JobPosting", datePosted: datePosted ?? null } },
+        },
+        src,
+      ).postedAt;
+    expect(postedAt("not a date", "2026-11-21")).toBe("2026-11-21");
+    expect(postedAt("2026-02-30", "2026-11-21")).toBe("2026-11-21");
+    expect(postedAt("2026-02-30", "2026-13-01")).toBeUndefined();
+  });
+
   it("fingerprints without the machine-derived fields", () => {
     const row = obj(rows[0]);
     const print = obj(phenom.fingerprint?.(row ?? null));

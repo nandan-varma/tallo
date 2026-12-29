@@ -443,7 +443,7 @@ describe("smartrecruiters", () => {
       locationPostalCode: "95054",
     });
   });
-  it("maps structured compensation and omits zero-only placeholders", () => {
+  it("maps structured compensation and keeps a stated zero amount", () => {
     const detail = obj(fixture("smartrecruiters-detail"));
     const job = smartrecruiters.map(
       {
@@ -473,7 +473,7 @@ describe("smartrecruiters", () => {
     expect(maxOnly.compensation).toEqual([
       { max: 10600, currency: "MYR", interval: "month", component: "base" },
     ]);
-    const empty = smartrecruiters.map(
+    const zero = smartrecruiters.map(
       {
         id: "1",
         listing: jobs("smartrecruiters-list", "content")[0]!,
@@ -484,7 +484,41 @@ describe("smartrecruiters", () => {
       },
       src,
     );
-    expect(empty.compensation).toEqual([]);
+    expect(zero.compensation).toEqual([
+      { min: 0, max: 0, currency: "SGD", interval: "year", component: "base" },
+    ]);
+    const zeroMin = smartrecruiters.map(
+      {
+        id: "1",
+        listing: jobs("smartrecruiters-list", "content")[0]!,
+        detail: {
+          ...detail,
+          compensation: { min: 0, max: 100, currency: "USD", period: "YEARLY" },
+        },
+      },
+      src,
+    );
+    expect(zeroMin.compensation).toEqual([
+      { min: 0, max: 100, currency: "USD", interval: "year", component: "base" },
+    ]);
+  });
+  it("leaves workMode unknown when both remote and hybrid are flagged", () => {
+    const detail = obj(fixture("smartrecruiters-detail"));
+    const detailLocation = obj(detail.location);
+    const listing = jobs("smartrecruiters-list", "content")[0]!;
+    const workMode = (flags: { remote: boolean; hybrid: boolean }) =>
+      smartrecruiters.map(
+        {
+          id: "1",
+          listing,
+          detail: { ...detail, location: { ...detailLocation, ...flags } },
+        },
+        src,
+      ).workMode;
+    expect(workMode({ remote: true, hybrid: false })).toBe("remote");
+    expect(workMode({ remote: false, hybrid: true })).toBe("hybrid");
+    expect(workMode({ remote: true, hybrid: true })).toBeUndefined();
+    expect(workMode({ remote: false, hybrid: false })).toBeUndefined();
   });
   it("is complete when every row up to totalFound arrived", async () => {
     const rowsFx = jobs("smartrecruiters-list", "content") as Json[];
@@ -1219,6 +1253,25 @@ describe("workday", () => {
     await expect(workday.detail?.(src, posting, failing(500))).rejects.toThrow("HTTP 500");
   });
 
+  it("does not carry the primary country hint onto additional locations", () => {
+    const detail = fixture("workday-detail");
+    const info = obj(obj(detail).jobPostingInfo);
+    const job = workday.map(
+      {
+        id: "/job/x/1",
+        listing: list.jobPostings[0]!,
+        detail: {
+          ...obj(detail),
+          jobPostingInfo: { ...info, additionalLocations: ["Toronto, ON", "Vancouver, BC"] },
+        },
+      },
+      src,
+    );
+    expect(job.locations[0]).toMatchObject({ primary: true, countryCode: "US" });
+    expect(job.locations[1]).toEqual({ text: "Toronto, ON" });
+    expect(job.locations[2]).toEqual({ text: "Vancouver, BC" });
+  });
+
   it("takes the country code from the requisition location's alpha-2, else from the country name", () => {
     const detail = fixture("workday-detail");
     const info = obj(obj(detail).jobPostingInfo);
@@ -1949,6 +2002,34 @@ describe("recruitee", () => {
     const job = recruitee.map({ id: "x", listing }, src);
     expect(job.locations).toHaveLength(1);
     expect(job.locations[0]).toMatchObject({ city: "Krakow", countryCode: "PL" });
+  });
+  it("rejects impossible calendar dates in offer dates", async () => {
+    const { ctx } = fakeCtx(() => fixture("recruitee-list"));
+    const { items } = await drain(recruitee.list(src, ctx));
+    const base = obj(items[0]!.listing);
+    for (const bad of [
+      "2026-02-30 12:00:00 UTC",
+      "2026-13-01 12:00:00 UTC",
+      "2026-01-01 25:00:00 UTC",
+    ]) {
+      const job = recruitee.map(
+        {
+          id: "x",
+          listing: {
+            ...base,
+            published_at: bad,
+            created_at: bad,
+            updated_at: bad,
+            close_at: bad,
+          },
+        },
+        src,
+      );
+      expect(job.postedAt).toBeUndefined();
+      expect(job.updatedAt).toBeUndefined();
+      expect(job.expiresAt).toBeUndefined();
+      expect(job.extras.createdAt).toBeUndefined();
+    }
   });
   it("treats an empty board as authoritative and a malformed response as a failed run", async () => {
     const empty = fakeCtx(() => ({ offers: [] }));

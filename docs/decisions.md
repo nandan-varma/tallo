@@ -2,6 +2,17 @@
 
 Short ADR-style log. Newest first. Add an entry when a choice would otherwise be re-litigated.
 
+**D29. Posting details are cached on the Mac, not in Cloudflare (2026-12-29).** A version bump marked every posting of
+a platform changed, and with no raw payload kept, the runner re-fetched every detail: Workday and Eightfold took days at
+the rates their hosts allow. The runner now keeps each posting's detail in one local SQLite file
+(`~/Library/Caches/tallo/details.sqlite`; `node:sqlite` and `node:zlib`, no dependency), keyed by the listing
+fingerprint without the versions, and a changed posting with an unchanged fingerprint is re-mapped from it with no
+request. Local, not R2: only the Mac collects detail platforms, R2 would bill one write per changed posting, and raw
+details can name recruiters, which should not sit in Cloudflare. An entry is served for 30 days only: some listings
+(FedEx, Walmart, Radancy, SuccessFactors) are bare ids, so before the cache a bump was their only refresh, and it
+still is for details older than that. A complete, proven listing drops the board's closed postings,
+so the file holds about the open postings of detail platforms. Losing it costs one re-fetch, nothing else.
+
 **D28. One collector, one engine path, one call per unchanged board (2026-12-24).** The Mac menu-bar sweep collects
 every board; nothing else is kept on standby. **Removed:** the Cloudflare cloud collector (queue, dead-letter queue,
 `HostGate` Durable Object, five-minute cron, `/v1/admin/collect`), the GitHub Actions sweeps and `tallo sync`'s
@@ -75,7 +86,7 @@ are no longer read); `finalize` reads the run and source together and derives th
 on complete listings; `regroup` drops the per-row `sources` join and `ORDER BY` in favour of one freshness lookup per
 distinct source (599 → 402 rows read for 100 keys on local D1); title tokens insert in one `json_each` statement.
 Closure transitions are guarded by the row state they read (`absent_runs`, `closed_at`) and the run's `stillRunning`
-guard, so concurrent complete runs cannot count one absence twice (rule 2 intact). `finishCore` carries the same
+guard, so concurrent complete runs cannot count one absence twice (the partial-run invariant intact). `finishCore` carries the same
 `applied` and `progressed`/`continueWindow` semantics as the old finalize: the running row exists from start, so
 `min(runs.startedAt)` anchors first-run progressing partials naturally, and a reaped run still returns `applied: false`
 to the engine's `lapsedOutcome`. **Cost at paid overage rates** (verified in Cloudflare docs: D1 rows read
@@ -212,9 +223,10 @@ D1 holds facts, an excerpt and hashes. Keeps D1 small/fast and the 10GB cap irre
 fields, the source's own text, hashes). It derives nothing from text: no country, region or city guessed from a place,
 no pay or experience parsed from a description, no work mode or US/tech flag, no `hidden` flag. Pay keeps the source's
 interval. The reader (a person, or their AI) reads titles, departments, locations and descriptions, and treats unknown as unknown. Rejected:
-versioned classifiers with a reclassify job (rules that drift, plus a flag column nobody could trust). Raw source
-payloads are not retained: the catalog keeps the facts the source stated, and changing a platform's `map` bumps its
-`version` so the next sync re-fetches and re-maps every posting.
+versioned classifiers with a reclassify job (rules that drift, plus a flag column nobody could trust). The catalog
+keeps no raw source payloads, only the facts the source stated; changing a platform's `map` bumps its `version` so the
+next sync re-maps every posting. Details for that re-map come from the runner's local detail cache (D29), so a bump
+no longer means re-fetching every posting.
 
 **D5. Drizzle on D1 (SQLite dialect), tests on node:sqlite.** `sqlite-core` keeps the schema portable to libSQL/Turso
 or a VPS. Schema source of truth is TypeScript; FTS5 is a custom migration.
@@ -233,6 +245,6 @@ search, enrichment and (later) resume tailoring.
 ## Open / deferred
 
 - Closed-job history: not planned. The public API redesign shipped in D17.
-- Accounts and any per-person data: not planned. The product holds no personal data (CLAUDE.md rule 5).
+- Accounts and any per-person data: not planned. The product holds no personal data (CLAUDE.md, invariant 4).
 - A cloud collector: not kept on standby (D28). If the Mac stops being enough, build it on the same engine and ingest
   protocol, sized to its own free tier.

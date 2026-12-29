@@ -105,11 +105,11 @@ workday, oracle-icims, small-ats, walmart, microsoft, starbucks, apple, meta, bi
 kept awake (`caffeinate`). A freed slot goes to the least-served lane (fewest boards running for its concurrency). For a
 single-host lane, `concurrency` is not what a source sees — `perHost` is, shared by the whole lane — it is how much
 ingest the lane may overlap: a changed board costs about 4 API round trips (an unchanged one, 1), so a catalog lane is limited by round trips, not by the
-source (Greenhouse 24, Lever and Ashby 16, SmartRecruiters 12, small ATS 20). Eightfold boards (Microsoft, Starbucks, Qualcomm, Morgan Stanley, Ericsson) list in two requests, the sitemap and the newest search page, because the search quota (Microsoft about 3 requests in 2 minutes) cannot page a board to its end; their details run one at a time at 1 request/s (Qualcomm 2.5 s). Pacing is the only limit on a run: it yields after 6 hours (`MAX_RUN_MS`), and its details stop early only at 10 requests per changed posting (a loop guard, `DETAIL_REQUESTS_PER_POSTING`). A run that yielded after applying postings from a complete listing finalizes `progressed` and the sweep continues it at once without spending an attempt; the server accepts `progressed` within 7 days of the last complete run (`SCHEDULE.continueWindow`). A board running past 20 minutes (`LONG_BOARD_MS`) stops holding its lane's slot (beyond the lane's first long board, and never more than twice the lane's concurrency in flight), so one large first sync cannot starve the small boards. Workday runs up to 8 boards on distinct
-pods under a lane-wide cap of 8 requests a second: it throttles the IP across its pods, so more pods at a steady rate
-replace fewer boards on the busiest pods (D22); Oracle runs 8. Workday lane defaults are concurrency 8, perHost 2,
-gap 250 ms and the lane-wide 8 req/s cap: do not raise concurrency or perHost — a 6×16 Workday run drew a Cloudflare
-challenge from `wd3`. A multi-host lane's gap is every pod's floor,
+source (Greenhouse 24, Lever and Ashby 16, SmartRecruiters 12, small ATS 20). Eightfold boards (Microsoft, Starbucks, Qualcomm, Morgan Stanley, Ericsson) list in two requests, the sitemap and the newest search page, because the search quota (Microsoft about 3 requests in 2 minutes) cannot page a board to its end; their details run one at a time at 1 request/s (Qualcomm 2.5 s). Pacing is the only limit on a run: it yields after 6 hours (`MAX_RUN_MS`), and its details stop early only at 10 requests per changed posting (a loop guard, `DETAIL_REQUESTS_PER_POSTING`). A run that yielded after applying postings from a complete listing finalizes `progressed` and the sweep continues it at once without spending an attempt; the server accepts `progressed` within 7 days of the last complete run (`SCHEDULE.continueWindow`). A board running past 20 minutes (`LONG_BOARD_MS`) stops holding its lane's slot (beyond the lane's first long board, and never more than twice the lane's concurrency in flight), so one large first sync cannot starve the small boards. Workday runs up to 3 boards on distinct
+pods, 1 request per pod at least 750 ms apart, under a lane-wide cap of 3 requests a second: Workday throttles the IP
+across all its pods, and about 29,000 requests in 9 hours at 8 a second drew a "Security Check" block on every pod
+(2026-12-25). Do not raise these. Oracle runs 8. Greenhouse runs at most 3 requests at a time to its one host (4 drew
+a 429, 2026-12-29). A multi-host lane's gap is every pod's floor,
 so it never goes above a pod's own 30 s cap. Each lane has its own queue, host limiter and settings (concurrency, ceiling, perHost, gapMs,
 paused, enabled), so a rate-limited host slows only its lane. The work list is computed at start with the staleness
 horizon (`--stale-hours`, default 20, and `--heavy-stale-hours` for the heavy lanes, default 48): never-synced boards
@@ -153,6 +153,15 @@ with the next retry time, in-flight boards and how long each has run, requests, 
 requests/min, ETA, last 3 errors; globally in-flight, estimated D1 rows and R2 puts, budget used) and `events.jsonl`
 (one decision per line, for example `ashby: 429 x3, concurrency 3 -> 1, gap 0 -> 8000 ms`, `workday: accenture deferred
 6 min (409 busy)`, `budget 80% used`).
+
+**Detail cache.** `tallo sync` and the sweep keep each posting's raw detail in
+`~/Library/Caches/tallo/details.sqlite` (`TALLO_CACHE_PATH` to move it), keyed by the listing fingerprint. After a
+`version` or `PREPARE_VERSION` bump, a posting whose listing is unchanged is re-mapped from it with no request to the
+source, so a bump costs one listing per board instead of one detail per posting. Entries older than 30 days are
+re-fetched, so platforms whose listing never changes (FedEx, Walmart, Radancy, SuccessFactors) still pick up source edits
+on a bump. A complete, proven listing drops the board's closed postings. If the file cannot be opened, the run warns and
+collects without it. Deleting the file is safe while nothing runs; the next sync re-fetches what it needs. A cache error is
+logged once and that posting is fetched normally.
 
 How it steers itself. **Rate (AIMD per lane):** a 429 halves the lane's concurrency (minimum 1) and raises its gap
 (doubling; with Retry-After the lane also waits it out; a 429 without Retry-After, as Microsoft answers, jumps to 8 s and

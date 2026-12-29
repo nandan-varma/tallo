@@ -21,7 +21,7 @@ import {
  *
  * Source key = the site host, from a reviewed list: a new site means a new entry here after its robots.txt and
  * sitemap were read. The listing carries only ids and urls, so a changed posting is not re-fetched until
- * `version` is bumped.
+ * `version` is bumped (a detail cached under 30 days is re-mapped, not re-fetched).
  */
 const HOSTS = [
   "careers.jetblue.com",
