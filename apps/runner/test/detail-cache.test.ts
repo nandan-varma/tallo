@@ -74,6 +74,21 @@ describe("local detail cache", () => {
     cache.close();
   });
 
+  it("rebuilds a cache file left by another table layout", async () => {
+    const path = temp();
+    const old = new DatabaseSync(path);
+    old.exec(
+      "CREATE TABLE details (source_id TEXT, posting_id TEXT, key TEXT, detail BLOB, PRIMARY KEY (source_id, posting_id))",
+    );
+    old.close();
+    const warnings: string[] = [];
+    const cache = open(path, (m) => warnings.push(m));
+    await cache.set("s", "p", "k", { ok: true });
+    expect(await cache.get("s", "p", "k")).toEqual({ ok: true });
+    expect(warnings).toEqual([]);
+    cache.close();
+  });
+
   it("returns no cache, with a warning, when the file cannot be opened", () => {
     const dir = mkdtempSync(join(tmpdir(), "detail-cache-"));
     const blocker = join(dir, "not-a-dir");

@@ -12,6 +12,8 @@ const gunzipAsync = promisify(gunzip);
 
 /** Pages one prune hands back to the filesystem (4 KB each): bounded, so one big board never stalls the loop. */
 const VACUUM_PAGES = 2000;
+/** Table layout version (`PRAGMA user_version`). Another version is dropped and rebuilt: losing it costs a re-fetch. */
+const SCHEMA = 1;
 
 /** Where the runner keeps raw details: a cache macOS and the owner may clear at any time (the next run re-fetches). */
 export const defaultCachePath = () =>
@@ -35,14 +37,16 @@ export function openDetailCache(
   warn: (message: string) => void = console.warn,
   now: () => number = Date.now,
 ): LocalDetailCache | undefined {
-  let db: DatabaseSync;
+  let db: DatabaseSync | undefined;
   try {
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
     db = new DatabaseSync(path, { timeout: 5000 });
+    db.exec(
+      "PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;",
+    );
+    const { user_version } = db.prepare("PRAGMA user_version").get() as { user_version: number };
+    if (user_version !== SCHEMA) db.exec("DROP TABLE IF EXISTS details; VACUUM;");
     db.exec(`
-      PRAGMA auto_vacuum = INCREMENTAL;
-      PRAGMA journal_mode = WAL;
-      PRAGMA synchronous = NORMAL;
       CREATE TABLE IF NOT EXISTS details (
         source_id TEXT NOT NULL,
         posting_id TEXT NOT NULL,
@@ -51,11 +55,22 @@ export function openDetailCache(
         detail BLOB NOT NULL,
         PRIMARY KEY (source_id, posting_id)
       ) WITHOUT ROWID;
+      PRAGMA user_version = ${SCHEMA};
     `);
+    return withStatements(db, path, warn, now);
   } catch (error) {
+    db?.close();
     warn(`Detail cache unavailable, collecting without it (${path}): ${String(error)}`);
     return undefined;
   }
+}
+
+function withStatements(
+  db: DatabaseSync,
+  path: string,
+  warn: (message: string) => void,
+  now: () => number,
+): LocalDetailCache {
   const get = db.prepare(
     "SELECT detail FROM details WHERE source_id = ? AND posting_id = ? AND key = ? AND fetched_at >= ?",
   );
