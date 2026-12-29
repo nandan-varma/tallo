@@ -84,13 +84,13 @@ struct PassCard: View {
       Image(systemName: "gauge.with.dots.needle.50percent")
         .font(.caption2.weight(.semibold))
         .symbolRenderingMode(.hierarchical)
-        .foregroundStyle(fraction > 0.8 ? .orange : .secondary)
-      CapsuleProgress(value: fraction, tint: fraction > 0.8 ? .orange : .accentColor, height: 4)
+        .foregroundStyle(.orange)
+      CapsuleProgress(value: fraction, tint: .orange, height: 4)
         .frame(maxWidth: .infinity)
       Text("\(Int((fraction * 100).rounded()))%")
         .font(.caption2.weight(.medium))
         .monospacedDigit()
-        .foregroundStyle(fraction > 0.8 ? .orange : .secondary)
+        .foregroundStyle(.orange)
     }
     .help(
       "Rows written: \(Format.count(cost.rowsWritten)) of \(Format.count(cost.budget)). The most database rows one pass may write. At the budget every lane holds; raise it in Settings."

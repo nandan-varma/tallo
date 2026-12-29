@@ -207,7 +207,7 @@ private struct LanePage: View {
   }
 }
 
-/// The main page: hero, problems, this pass and the lane tiles. Each section observes only what it reads.
+/// The main page: hero, problems, this pass and the lane list. Each section observes only what it reads.
 private struct HomePage: View {
   let model: SweepModel
   let openSettings: () -> Void

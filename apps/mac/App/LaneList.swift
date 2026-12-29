@@ -49,13 +49,14 @@ struct LaneList: View {
   private func header(rows: [LaneRowData]) -> some View {
     let unlaned = model.freshness?.unlaned ?? 0
     let working = rows.filter(\.showsProgress).count
+    let held = model.heldReason != nil
     return HStack(alignment: .firstTextBaseline, spacing: 6) {
       Text("Lanes").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
       if unlaned > 0 {
         Image(systemName: "info.circle").font(.caption2).foregroundStyle(.tertiary)
       }
       Spacer()
-      Text(working > 0 ? "\(working) of \(rows.count) working" : "\(rows.count) lanes")
+      Text(working > 0 ? "\(working) of \(rows.count) \(held ? "paused" : "working")" : "\(rows.count) lanes")
         .font(.caption).foregroundStyle(.tertiary).monospacedDigit()
         .contentTransition(.numericText(value: Double(working)))
     }
@@ -66,7 +67,7 @@ struct LaneList: View {
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Lanes")
     .accessibilityValue(
-      "\(rows.count) lanes, \(working) working."
+      "\(rows.count) lanes, \(working) \(held ? "paused" : "working")."
         + (unlaned > 0 ? " \(unlaned) boards are on platforms no lane collects; only tallo sync refreshes them." : ""))
     .accessibilityAddTraits(.isHeader)
   }
@@ -83,6 +84,7 @@ struct LaneList: View {
       isAlive: model.isAlive,
       isHeld: model.heldReason != nil,
       isEstimating: model.status?.isEstimating ?? false,
+      isVisible: model.isVisible,
       now: model.minute)
   }
 }
@@ -117,18 +119,28 @@ private struct LaneRowData {
   let isAlive: Bool
   let isHeld: Bool
   let isEstimating: Bool
+  /// The popover is on screen: only then does anything loop.
+  let isVisible: Bool
   let now: Date
 
   var showsProgress: Bool {
     lane?.showsProgress(isAlive: isAlive, enabled: enabled, paused: paused) ?? false
   }
-  var failing: Int { fresh?.failing ?? 0 }
+  /// Boards failed or stuck in the running pass, as the lane page's badge counts them.
+  private var liveProblems: Int {
+    guard isAlive, let lane else { return 0 }
+    return lane.failedPermanent + lane.stuck
+  }
+  /// Failing boards: the catalogue's count, or this pass's when it is ahead of the catalogue file.
+  var failing: Int { max(fresh?.failing ?? 0, liveProblems) }
+  /// Failures above the count the owner marked seen: what turns the count orange.
   var newFailing: Int { max(0, failing - baseline) }
-  var p90Age: TimeInterval? { fresh?.p90Age(now: now) }
+  /// The age that decides overdue: the 90th percentile, or the oldest board when too many never completed for one.
+  var overdueAge: TimeInterval? { fresh?.p90Age(now: now) ?? fresh?.oldestAge(now: now) }
   var today: Double? { fresh?.buckets.todayFraction }
   /// Stays out of the fold: working, set by hand, past the warning line, or with failures not yet marked seen.
   var wantsLook: Bool {
-    showsProgress || !enabled || paused || ageTint(p90Age) != nil || newFailing > 0
+    showsProgress || !enabled || paused || ageTint(overdueAge) != nil || newFailing > 0
   }
 }
 
@@ -141,6 +153,7 @@ private struct RowButtonStyle: ButtonStyle {
   private struct RowBody: View {
     let configuration: ButtonStyleConfiguration
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
       configuration.label
@@ -150,7 +163,7 @@ private struct RowButtonStyle: ButtonStyle {
             .fill(.primary.opacity(configuration.isPressed ? 0.10 : hovering ? 0.06 : 0))
         }
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
     }
   }
 }
@@ -161,6 +174,7 @@ private struct LaneRow: View {
   /// Rows inside the fold sit a little in, under the fold's chevron.
   var inset = false
   let open: () -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     VStack(spacing: 0) {
@@ -217,7 +231,7 @@ private struct LaneRow: View {
     if data.showsProgress, let lane = data.lane {
       HStack(alignment: .firstTextBaseline, spacing: 4) {
         Text(progressText(lane))
-          .foregroundStyle(.primary)
+          .foregroundStyle(data.isHeld ? .secondary : .primary)
           .contentTransition(.numericText(value: Double(lane.done)))
         if let eta = etaText(lane) {
           Text(eta).foregroundStyle(.secondary)
@@ -227,16 +241,16 @@ private struct LaneRow: View {
       .monospacedDigit()
       .lineLimit(1)
       .fixedSize()
-      .animation(.smooth, value: lane.done)
+      .animation(reduceMotion ? nil : .smooth, value: lane.done)
     } else {
       Text(data.today.map { "\(Format.percent($0)) today" } ?? "No data")
         .font(.callout)
         .monospacedDigit()
-        .foregroundStyle(ageTint(data.p90Age).map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+        .foregroundStyle(ageTint(data.overdueAge).map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
         .contentTransition(.numericText(value: data.today ?? 0))
         .lineLimit(1)
         .fixedSize()
-        .animation(.smooth, value: data.today)
+        .animation(reduceMotion ? nil : .smooth, value: data.today)
     }
   }
 
@@ -244,7 +258,8 @@ private struct LaneRow: View {
     if data.showsProgress, let lane = data.lane, lane.due == 1, !lane.inFlight.isEmpty {
       // One board has no fraction to show: a moving bar says it is at work.
       IndeterminateBar(
-        tint: laneRingTint(enabled: data.enabled, paused: data.paused, held: data.isHeld), moving: !data.isHeld)
+        tint: laneRingTint(enabled: data.enabled, paused: data.paused, held: data.isHeld),
+        moving: !data.isHeld && data.isVisible)
     } else if data.showsProgress, let lane = data.lane {
       CapsuleProgress(
         value: lane.progress,
@@ -292,7 +307,7 @@ private struct LaneRow: View {
     if data.failing > 0 {
       parts.append(
         data.newFailing > 0
-          ? "\(data.failing) failing, \(data.newFailing) new."
+          ? "\(data.failing) failing, \(data.newFailing) not yet seen."
           : "\(data.failing) failing, all seen before.")
     }
     if let lane = data.lane, lane.r429 > 0 { parts.append("\(lane.r429) rate limits.") }
@@ -467,7 +482,7 @@ private struct LaneRing: View {
   }
 }
 
-/// One lane's controls and live detail, reached by tapping its tile.
+/// One lane's controls and live detail, reached from its row.
 struct LaneDetailPage: View {
   let model: SweepModel
   let name: String

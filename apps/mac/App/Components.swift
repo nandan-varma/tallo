@@ -53,8 +53,8 @@ struct CapsuleProgress: View {
   }
 }
 
-/// A slim bar with a segment gliding back and forth, for work with no fraction to show. Still under Reduce Motion or
-/// when `moving` is off.
+/// A slim bar with a segment gliding back and forth, for work with no fraction to show. When `moving` is off or Reduce
+/// Motion is on it is just the track: a parked segment would read as progress.
 struct IndeterminateBar: View {
   var tint: Color = .accentColor
   var moving = true
@@ -66,10 +66,12 @@ struct IndeterminateBar: View {
     GeometryReader { geometry in
       ZStack(alignment: .leading) {
         Capsule().fill(.quaternary.opacity(0.55))
-        Capsule()
-          .fill(tint.gradient)
-          .frame(width: geometry.size.width * 0.3)
-          .offset(x: across ? geometry.size.width * 0.7 : 0)
+        if moving && !reduceMotion {
+          Capsule()
+            .fill(tint.gradient)
+            .frame(width: geometry.size.width * 0.3)
+            .offset(x: across ? geometry.size.width * 0.7 : 0)
+        }
       }
     }
     .frame(height: height)
@@ -78,7 +80,8 @@ struct IndeterminateBar: View {
       if animate {
         withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { across = true }
       } else {
-        withAnimation(.smooth) { across = false }
+        // Replacing the repeating animation with none stops it; the segment is gone either way.
+        withAnimation(nil) { across = false }
       }
     }
   }
