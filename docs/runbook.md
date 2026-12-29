@@ -116,7 +116,8 @@ horizon (`--stale-hours`, default 20, and `--heavy-stale-hours` for the heavy la
 first, then the oldest completed run. While any lane has run out of work, the sweep reads the list again (one
 `GET /v1/sources`, at most every 30 minutes, 5 after a failed read) and queues the boards that came due since, so a slow
 lane (Workday at 3 requests a second) never holds the fast lanes to its pace. A board already queued or running is not
-queued twice, and one that failed for good, got stuck or was refused this sweep is parked for 6 hours (refused: until
+queued twice; one completed this sweep is parked for an hour (a read made just before it finished still lists it),
+and one that failed for good, got stuck or was refused is parked for 6 hours (refused: until
 its host's hold ends). The sweep ends only when every lane is idle and a read made after that found nothing; a stop
 drains it as before. Rate-limit gaps also walk back down on the clock (halving after a quiet spell of 2 minutes or five
 requests at the current gap, whichever is longer), so a single-board lane such as Microsoft recovers without finishing

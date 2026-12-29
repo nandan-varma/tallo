@@ -116,6 +116,8 @@ export const EVENTS_MAX_BYTES = 5 * 1024 * 1024;
 
 /** A board that failed for good, got stuck or stayed held is not queued again by a refill for this long. */
 export const PARK_MS = 6 * 3_600_000;
+/** A board completed this sweep is not queued again by a refill for this long (far under any staleness horizon). */
+export const DONE_PARK_MS = 3_600_000;
 
 /** What is due now, read again while the sweep runs. */
 export interface Refill {
@@ -642,6 +644,8 @@ export class Sweep {
     this.held.delete(source.id);
     if (verdict.kind === "ok") {
       this.mark(source.id, "complete", new Date(now).toISOString());
+      // A refill read before this completion landed still lists the board as due.
+      lane.park(source.id, now + DONE_PARK_MS);
       lane.done++;
       lane.completions.push(now);
       if (clean) lane.onClean(now);

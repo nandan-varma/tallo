@@ -939,6 +939,21 @@ describe("refill", () => {
     expect(refills).toBe(2);
   });
 
+  it("does not run a board again when a stale refill still lists it as due", async () => {
+    let runs = 0;
+    const t = setup(
+      [def("a", 1)],
+      { a: ["x"] },
+      async () => {
+        runs++;
+        return ok;
+      },
+      { refill: async () => work({ a: ["x"] }) },
+    );
+    expect(await t.sweep.run()).toBe("finished");
+    expect(runs).toBe(1);
+  });
+
   it("leaves out parked boards until their time is up", () => {
     const l = new Lane(def("a", 1), [], tuning, () => {});
     l.park("a:x", 1000);
