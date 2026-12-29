@@ -51,7 +51,9 @@ behind an ingest route.
 2. **Catalog**: normalized jobs with what each source stated. Lean rows in D1; descriptions gzip in R2.
 3. **Read surface**: the API's job reads and the web search pages, both over the catalog only.
 
-Package boundaries are not deployment boundaries: one Worker serves the API, one serves the web UI.
+Package boundaries are not deployment boundaries: one Worker serves the API, one serves the web UI. The web Worker
+runs at the edge next to the reader and holds the edge cache; the API Worker uses Smart Placement, so its several D1
+round trips a request run near the database instead of crossing an ocean each.
 
 ## Collection
 
