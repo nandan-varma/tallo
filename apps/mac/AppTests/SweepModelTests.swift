@@ -206,6 +206,13 @@ struct SweepModelTests {
     if case .failed = rig.model.phase {} else { Issue.record("expected the failed phase") }
   }
 
+  @Test func anInterruptedExitIsAStopNotAFailure() {
+    #expect(!SweepProcess.Exit(status: 130, signalled: false).isFailure)
+    #expect(!SweepProcess.Exit(status: 0, signalled: false).isFailure)
+    #expect(!SweepProcess.Exit(status: 15, signalled: true).isFailure)
+    #expect(SweepProcess.Exit(status: 1, signalled: false).isFailure)
+  }
+
   // MARK: Keep refreshing
 
   /// A rig whose runner cannot start, so "starting a pass" shows up as a setup failure and never runs anything.
