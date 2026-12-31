@@ -258,7 +258,7 @@ final class SweepModel {
   private var launchFailureText: String? {
     if let failure = setupFailure { return failure.problems.first?.message ?? "Could not start." }
     if let launchError { return launchError }
-    if let exit = lastExit, exit.status != 0, !exit.signalled, !stoppedByUser { return "Stopped with code \(exit.status)." }
+    if let exit = lastExit, exit.isFailure, !stoppedByUser { return "Stopped with code \(exit.status)." }
     return nil
   }
 
@@ -763,8 +763,8 @@ final class SweepModel {
     lastEnded = .now
     Task { [paths] in
       let tail = await SweepReader.logTail(paths.processLog)
-      self.crashDetail = exit.status == 0 || stoppedByUser ? "" : tail
-      if exit.status != 0, !exit.signalled, !self.stoppedByUser, self.settings.notifications.problems {
+      self.crashDetail = !exit.isFailure || stoppedByUser ? "" : tail
+      if exit.isFailure, !self.stoppedByUser, self.settings.notifications.problems {
         self.notifier.post(
           .problem, title: "The sweep stopped unexpectedly", body: "Exit code \(exit.status). Open the app for details.")
       }

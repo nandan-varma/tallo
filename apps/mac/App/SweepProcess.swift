@@ -9,6 +9,12 @@ final class SweepProcess {
     var status: Int32
     /// True when the process was ended by a signal rather than exiting by itself.
     var signalled: Bool
+
+    /// The code `tallo sweep` exits with after a second stop signal, from this app or `tallo sweep stop` + a signal.
+    static let interrupted: Int32 = 130
+
+    /// Ended on its own with an error. A deliberate stop, whoever asked for it, is not one.
+    var isFailure: Bool { status != 0 && !signalled && status != Self.interrupted }
   }
 
   private var process: Process?
