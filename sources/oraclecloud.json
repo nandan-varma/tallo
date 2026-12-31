@@ -18,6 +18,15 @@
     }
   },
   {
+    "key": "hctz.fa.us2.oraclecloud.com",
+    "company": "onsemi",
+    "params": {
+      "siteNumber": "CX_1001",
+      "sitePath": "CX_1001",
+      "defaultSite": true
+    }
+  },
+  {
     "key": "jpmc.fa.oraclecloud.com",
     "company": "JPMorgan Chase",
     "params": {

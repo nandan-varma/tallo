@@ -155,6 +155,13 @@
   }
  },
  {
+  "key": "alteryx/AlteryxCareers",
+  "company": "Alteryx",
+  "params": {
+   "wd": "wd108"
+  }
+ },
+ {
   "key": "amainc/ama_careers",
   "company": "Analytical Mechanics Associates",
   "params": {
@@ -2613,6 +2620,13 @@
   }
  },
  {
+  "key": "postman/careers",
+  "company": "Postman",
+  "params": {
+   "wd": "wd108"
+  }
+ },
+ {
   "key": "powerdesigninc/PDI",
   "company": "Power Design",
   "params": {
@@ -3069,7 +3083,7 @@
  },
  {
   "key": "sprinklr/careers",
-  "company": "Sprinkler",
+  "company": "Sprinklr",
   "params": {
    "wd": "wd1"
   }
