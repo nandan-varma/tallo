@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { PREPARE_VERSION } from "@tallo/catalog";
 import {
   type Finalize,
   type FinalizeResult,
@@ -9,7 +10,7 @@ import {
   type SourceConfig,
 } from "@tallo/contracts";
 import { createHostLimiter, HttpError } from "@tallo/http";
-import { microsoft, platforms } from "@tallo/platforms";
+import { microsoft, platformFor, platforms } from "@tallo/platforms";
 import { describe, expect, it } from "vitest";
 import {
   collectSource,
@@ -229,9 +230,14 @@ describe("detail cache", () => {
   };
 
   it("re-maps a changed posting from its cached detail without asking the source again", async () => {
-    const { cache } = memoryCache();
+    const { cache, rows } = memoryCache();
     const first = await run(["R-1"], cache);
     expect(first.requests).toEqual(["/sitemap.xml", "/us/en/jobs/R-1"]);
+    // One hash, no versions: the change signal the server stores is the cache key, and the versions travel apart.
+    expect(rows.get("walmart:walmart|R-1")?.key).toBe(first.calls.applied[0]?.sourceHash);
+    expect(first.calls.finalize[0]?.mapVersion).toBe(
+      `${platformFor(walmart).version}.${PREPARE_VERSION}`,
+    );
     // The server says R-1 changed again (a version bump): its listing is the same, so no detail request.
     const second = await run(["R-1"], cache);
     expect(second.requests).toEqual(["/sitemap.xml"]);
@@ -763,6 +769,8 @@ describe("bounded fields and rejected postings", () => {
     expect(calls.finalize[0]!.issues).toContainEqual(
       expect.objectContaining({ code: "schema", postingId: "x" }),
     );
+    // Named so a re-map run leaves it to be re-mapped next time.
+    expect(calls.finalize[0]!.unappliedIds).toEqual(["x"]);
   });
 });
 

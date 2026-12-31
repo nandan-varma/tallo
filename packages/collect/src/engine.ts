@@ -19,7 +19,7 @@ import { createHttp, failureOf, type HostLimiter, HttpError } from "@tallo/http"
 import { PostingGone, platformFor, SchemaError } from "@tallo/platforms";
 import PQueue from "p-queue";
 import { type Cpu, inThreadCpu } from "./cpu.ts";
-import { type DetailCache, detailKey } from "./detail-cache.ts";
+import type { DetailCache } from "./detail-cache.ts";
 import { createHeartbeat } from "./heartbeat.ts";
 import { createPlatformLimiter, policyFor } from "./policy.ts";
 import {
@@ -129,12 +129,15 @@ const MAX_QUEUED = 2;
 const clock = (options: { now?: () => number }) => options.now?.() ?? Math.floor(Date.now() / 1000);
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** The map and prepare versions a run maps with; the server re-maps a board whose stored one differs. */
+const mapVersion = (platform: { version: number }) => `${platform.version}.${PREPARE_VERSION}`;
+
 /**
  * The stored validator is only good for the code that produced the data it vouches for: a changed
  * platform `map` or catalog rule must list and re-map everything (details come from the detail cache when the
  * runner has one), so the versions are part of it. A validator from other versions is simply not sent.
  */
-const validatorTag = (platform: { version: number }) => `${platform.version}.${PREPARE_VERSION}|`;
+const validatorTag = (platform: { version: number }) => `${mapVersion(platform)}|`;
 const rawValidator = (stored: string | null, platform: { version: number }) =>
   stored?.startsWith(validatorTag(platform))
     ? stored.slice(validatorTag(platform).length)
@@ -265,6 +268,8 @@ interface Details {
   applied: number;
   /** Changed postings whose detail came from the detail cache, without a request. */
   cached: number;
+  /** Changed postings tried and not applied (failed detail or prepare). */
+  unapplied: string[];
   stop?: Stop;
 }
 
@@ -392,6 +397,7 @@ async function listAndDiff(
           emptyIsAuthoritative: listing.emptyIsAuthoritative,
           notModified: true,
           validator: listing.validator ? `${validatorTag(platform)}${listing.validator}` : null,
+          mapVersion: mapVersion(platform),
         }),
       };
     }
@@ -444,6 +450,7 @@ async function listAndDiff(
     boardNotFound: false,
     notModified: false,
     validator: listing.validator ? `${validatorTag(platform)}${listing.validator}` : null,
+    mapVersion: mapVersion(platform),
   };
   const result = await ingest.syncRun({ run, postings, finish });
   if (result.finalized) {
@@ -489,6 +496,7 @@ async function fetchDetails(
   const { ingest } = options;
   const platform = platformFor(plan.source);
   const gone: string[] = [];
+  const unapplied: string[] = [];
   let detailsComplete = true;
   const ctx: CollectContext = {
     http: httpFor(plan.source, options, counter),
@@ -539,6 +547,7 @@ async function fetchDetails(
     applied += nowApplied;
     for (const bad of invalid) {
       detailsComplete = false;
+      unapplied.push(bad.postingId);
       issues.push({ code: "schema", message: bad.reason.slice(0, 500), postingId: bad.postingId });
     }
     if (result.missingBlobs.length)
@@ -558,13 +567,13 @@ async function fetchDetails(
     if (queued > MAX_QUEUED) await applying;
   };
 
-  // A cached detail under the same listing key is what the source would answer again: no request.
+  // A cached detail under the same listing hash is what the source would answer again: no request.
   const cache = options.detailCache;
   const detailOf = async (
     posting: RawPosting,
+    key: string,
     detailFn: NonNullable<typeof platform.detail>,
   ): Promise<Json | undefined> => {
-    const key = cache ? await detailKey(platform, posting.listing) : "";
     const cached = await cache?.get(plan.source.id, posting.id, key);
     if (cached !== undefined) {
       cacheHits++;
@@ -594,7 +603,7 @@ async function fetchDetails(
         try {
           const detailFn = platform.detail;
           const full = detailFn
-            ? { ...posting, detail: await detailOf(posting, detailFn) }
+            ? { ...posting, detail: await detailOf(posting, hash, detailFn) }
             : posting;
           const done = await cpu.prepare(plan.source, full, hash);
           ready.push({ facts: done.facts, jd: done.jd });
@@ -613,6 +622,7 @@ async function fetchDetails(
             issues.push({ code: "gone", message: message(error), postingId: posting.id });
           } else {
             detailsComplete = false;
+            unapplied.push(posting.id);
             const failed = failureOf(error);
             // A host breaker or refusal stops the remaining details: finish fast instead of queuing through the gap.
             if (
@@ -645,6 +655,7 @@ async function fetchDetails(
     gone,
     applied,
     cached: cacheHits,
+    unapplied,
     // A refusal always stops the run, even on the last posting; a limit only matters if it left postings unstarted.
     ...(stop === "refused" || (stop && started < plan.changed.length) ? { stop } : {}),
   };
@@ -671,6 +682,8 @@ async function complete(
     validator: plan.listing.validator
       ? `${validatorTag(platformFor(plan.source))}${plan.listing.validator}`
       : null,
+    mapVersion: mapVersion(platformFor(plan.source)),
+    ...(details.unapplied.length ? { unappliedIds: details.unapplied } : {}),
   };
   const result = await options.ingest.finalize(plan.runId, body);
   options.log.info(

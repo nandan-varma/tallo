@@ -2,6 +2,20 @@
 
 Short ADR-style log. Newest first. Add an entry when a choice would otherwise be re-litigated.
 
+**D30. Versions travel apart from the change hash (2026-12-31).** The listing hash included the platform `version`
+and `PREPARE_VERSION`, so a bump made every stored row look changed, and apply rewrote each one for its new hash even
+when its content came out identical: a `PREPARE_VERSION` bump cost about 3M row writes, near two days of the included
+allowance, and three such waves ran in a week. The hash is now the fingerprint alone (the same value keys the detail
+cache), and each board records the versions its last listing run mapped with (`sources.map_version`). A run whose
+versions differ from the board's (or a board with none) gets every listed posting back as changed; the runner re-maps
+them from its cache, and apply writes only the rows whose content changed. Rows that re-map did not reach keep a
+matching hash over old content, so it clears their hash: postings the run could not apply (`unappliedIds`) and open
+rows it did not list (an incomplete listing). A closed posting listed again is always re-mapped, since it may have
+missed a bump; clearing closed rows instead would write about 2M rows per bump. Collectors that send no versions are
+diffed by hash alone. Switching costs one rewrite of every open row (every stored hash changes), and an old collector
+running after a new one flips a board's hashes back, so the API, the sweep and the canary switch together. Supersedes
+the version part of D10.
+
 **D29. Posting details are cached on the Mac, not in Cloudflare (2026-12-29).** A version bump marked every posting of
 a platform changed, and with no raw payload kept, the runner re-fetched every detail: Workday and Eightfold took days at
 the rates their hosts allow. The runner now keeps each posting's detail in one local SQLite file
@@ -208,8 +222,8 @@ the flow is linear, so its cost (style, learning curve) outweighs the benefit. R
 **D11. Platform = list + detail + map + fingerprint in one folder.** Adding a platform touches one folder and one
 registry line. `map` is pure code beside the collector; collectors still never touch a database.
 
-**D10. Diff by source fingerprint, not mapped facts.** `sourceHash` = fingerprint(listing) + platform version.
-Daily runs fetch details only for changed postings; bumping a platform version re-processes that platform.
+**D10. Diff by source fingerprint, not mapped facts.** `sourceHash` = fingerprint(listing) (versions apart since
+D30). Daily runs fetch details only for changed postings; bumping a platform version re-processes that platform.
 
 **D9. No per-job `last_seen`.** Presence comes from set difference against each complete listing; this avoids
 writing every row every day (~9M writes/month at 300k jobs).

@@ -87,7 +87,7 @@ describe("applyJobs without the wire schema (Worker path)", () => {
     );
     expect(result.applied).toBe(1);
     expect(result.invalid).toHaveLength(1);
-    expect(result.invalid[0]!.postingId).toHaveLength(100);
+    expect(result.invalid[0]!.postingId).toHaveLength(512);
   });
 });
 
