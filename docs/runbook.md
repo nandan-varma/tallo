@@ -155,9 +155,10 @@ requests/min, ETA, last 3 errors; globally in-flight, estimated D1 rows and R2 p
 6 min (409 busy)`, `budget 80% used`).
 
 **Detail cache.** `tallo sync` and the sweep keep each posting's raw detail in
-`~/Library/Caches/tallo/details.sqlite` (`TALLO_CACHE_PATH` to move it), keyed by the listing fingerprint. After a
+`~/Library/Caches/tallo/details.sqlite` (`TALLO_CACHE_PATH` to move it), keyed by the listing hash. After a
 `version` or `PREPARE_VERSION` bump, a posting whose listing is unchanged is re-mapped from it with no request to the
-source, so a bump costs one listing per board instead of one detail per posting. Entries older than 30 days are
+source, so a bump costs one listing per board instead of one detail per posting, and D1 writes only the rows whose
+content changed (D30). Entries older than 30 days are
 re-fetched, so platforms whose listing never changes (FedEx, Walmart, Radancy, SuccessFactors) still pick up source edits
 on a bump. A complete, proven listing drops the board's closed postings. If the file cannot be opened, the run warns and
 collects without it. Deleting the file is safe while nothing runs; the next sync re-fetches what it needs. A cache error is
@@ -216,7 +217,8 @@ which emails through the `tallo-canary-errors` alarm: read the Lambda's log in C
 the board's runs (the query under "A board keeps failing"). `schedules_enabled = false` switches it off. It stays inside the AWS free tier; check
 with `aws freetier get-free-tier-usage`, not Cost Explorer (which charges per call).
 
-**Change a mapper.** Bump that platform's `version`; the next sync of each board re-fetches and re-maps its postings.
+**Change a mapper.** Bump that platform's `version`; the next sync of each board re-maps its postings and writes only the rows that changed. Group bumps into one release
+when you can: each still re-maps every board of the platform once.
 Map snapshots fail `pnpm check` when a map output changes without a version bump, and `field-coverage.test.ts` fails
 when a fixture field is neither mapped nor named in `IGNORED_FIELDS`.
 

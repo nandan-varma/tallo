@@ -12,6 +12,7 @@ import { live, same } from "./internal.ts";
 /** One point read before a run starts: replay, retiring source, live holder, and the board state finishing needs. */
 interface Probe {
   validator: string | null;
+  mapVersion: string | null;
   status: "active" | "dead" | "retiring";
   platform: string;
   key: string;
@@ -53,6 +54,7 @@ async function probe(db: Db, run: CreateRun, now: number): Promise<Probe | undef
   const [row] = await db
     .select({
       validator: sources.listingValidator,
+      mapVersion: sources.mapVersion,
       status: sources.status,
       platform: sources.platform,
       key: sources.key,
@@ -107,6 +109,7 @@ async function admit(
   run: CreateRun,
   p: Probe | undefined,
   postings: SyncRun["postings"],
+  mapVersion?: string | null,
 ): Promise<SyncResult | undefined> {
   const replay =
     p?.existingId ??
@@ -117,7 +120,7 @@ async function admit(
   if (replay) {
     const state = await readRunForFinish(db, run.runId);
     if (state.status !== "running") return { changed: [], finalized: finishedResult(state) };
-    return { changed: postings ? await changedPostings(db, state.sourceId, postings) : [] };
+    return { changed: await changedOf(db, state.sourceId, postings, p, mapVersion) };
   }
   if (p?.status === "retiring") throw new IngestError(409, `Source ${run.source.id} is retiring`);
   if (p?.busyId)
@@ -152,6 +155,23 @@ async function changedPostings(
   const known = new Map<string, string>();
   for (const rows of results) for (const row of rows ?? []) known.set(row.postingId, row.hash);
   return postings.filter((x) => known.get(x.id) !== x.hash).map((x) => x.id);
+}
+
+/**
+ * The listed postings to fetch and apply: those new or changed, or all of them when the board was last mapped with
+ * other versions (a version bump re-maps once; apply then writes only the rows whose content changed). A board with
+ * no recorded versions yet is diffed as usual and records them after its first fully applied run.
+ */
+async function changedOf(
+  db: Db,
+  sourceId: string,
+  postings: SyncRun["postings"],
+  p: Probe | undefined,
+  mapVersion: string | null | undefined,
+): Promise<string[]> {
+  if (!postings) return [];
+  if (mapVersion && p?.mapVersion && p.mapVersion !== mapVersion) return postings.map((x) => x.id);
+  return changedPostings(db, sourceId, postings);
 }
 
 /**
@@ -205,9 +225,9 @@ export async function startRun(db: Db, run: CreateRun, now = nowSeconds()): Prom
 export async function syncRun(db: Db, input: SyncRun, now = nowSeconds()): Promise<SyncResult> {
   const { run, finish, postings } = input;
   const p = await probe(db, run, now);
-  const replayed = await admit(db, run, p, postings);
+  const replayed = await admit(db, run, p, postings, finish.mapVersion);
   if (replayed) return replayed;
-  const changed = postings ? await changedPostings(db, run.source.id, postings) : [];
+  const changed = await changedOf(db, run.source.id, postings, p, finish.mapVersion);
   if (changed.length > 0) {
     await openRun(db, run, p, now);
     return { changed };

@@ -68,8 +68,8 @@ A _source_ is one configured board (`platform:key`, reviewed configs in `sources
 
 The collector holds what a source returns in `RawPosting {id, listing, detail}` while mapping it. The catalog keeps
 only facts and descriptions (gzip in R2, `jd/<sha256>`). The Mac runner also keeps each posting's detail in a local
-SQLite cache (`~/Library/Caches/tallo/details.sqlite`, `node:sqlite`, gzip), keyed by the listing fingerprint without
-the versions: when a version bump marks a posting changed but its listing fingerprint is the same, the detail comes from
+SQLite cache (`~/Library/Caches/tallo/details.sqlite`, `node:sqlite`, gzip), keyed by the listing hash (the
+fingerprint alone): when a version bump re-maps a board, every posting whose listing is the same takes its detail from
 the cache and the source sees no request. A complete listing drops the board's closed postings from it. Clearing the
 cache only costs one re-fetch. `tallo verify <source>` dry-runs a source and lists
 fields `map` never reads; every platform lists its ignored fields in `IGNORED_FIELDS` with a reason.
@@ -166,8 +166,10 @@ sequenceDiagram
 ```
 
 1. **Start** (`POST /v1/runs`, `syncRunSchema`): sent once the board is listed, with the run, its finish
-   (completeness, requests, issues, validator) and the listing as `{id, hash}` (`hash` = sha256 of the fingerprint
-   and platform version). The server diffs the listed ids against stored hashes. An unchanged board, a valid 304 or
+   (completeness, requests, issues, validator, `mapVersion`) and the listing as `{id, hash}` (`hash` = sha256 of the
+   fingerprint alone). The server diffs the listed ids against stored hashes, or answers every listed id when the
+   board's recorded `map_version` differs (a version bump re-maps the board once; apply writes only rows whose content
+   changed). An unchanged board, a valid 304 or
    a failed listing is recorded finished in that one call (`{changed: [], finalized}`). A changed board opens a
    running run and answers `{changed}`. Idempotent on `runId`: a replay answers what the first call did. 409 while
    another live run holds the board or the board is retiring.

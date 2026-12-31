@@ -38,8 +38,8 @@ whose board API answers 404 were removed from `sources/` and retired (21 Greenho
   labels stay null with the stated label kept in `extras`); pay keeps the stated text and interval; dates use
   strict format parsers; completeness is explicit (a source that cannot finish listing never closes jobs).
   `packages/platforms/test/facts-only.test.ts` guards the rules, and `map-snapshots.test.ts` fails CI when a
-  platform's map output changes without a version bump. A bump re-fetches and re-maps that platform on the
-  next sync.
+  platform's map output changes without a version bump. A bump re-maps that platform on the next sync, from the
+  runner's detail cache, and writes only the rows whose content changed (D30).
 - **Field coverage (#357):** every registered platform exports `IGNORED_FIELDS` with a reason for each field
   it does not map. `packages/platforms/test/field-coverage.test.ts` fails when a fixture carries a field that
   is neither mapped nor ignored. `tallo verify` reports unread fields and unread positional slots.
@@ -77,8 +77,8 @@ whose board API answers 404 were removed from `sources/` and retired (21 Greenho
 
 Work and decisions live in GitHub issues; this is only the map. Open issues after v1:
 
-- **#378** promote recurring `extras` to typed contract fields (needs version bumps on ~15 platforms, a full re-map
-  of about 10M D1 row writes).
+- **#378** promote recurring `extras` to typed contract fields (needs version bumps on ~15 platforms; since D30 the
+  re-map writes only the rows that gain a field).
 - **#365** iCIMS: still down on 2026-12-31; re-check weekly.
 - **D1 storage:** 3.69 GB of the 5 GB included (2026-12-31), up about 1 GB in a week. Collection had nearly stopped
   from 2026-11-27 to 2026-12-23 (about 100 new rows a day); the first full sweeps on 2026-12-24 and 25 inserted 582k
@@ -159,4 +159,4 @@ Work and decisions live in GitHub issues; this is only the map. Open issues afte
 - **Typed-field promotion after v1 (#378):** recurring structured facts without a typed contract field stay
   verbatim in `extras` (postal code, street address, region code, coordinates, employment type code,
   `createdAt`, shift, education level, language, skills, organization, applicant location regions,
-  `directApply`). Promotion needs version bumps on ~15 platforms and a full re-map (~10M D1 row writes).
+  `directApply`). Promotion needs version bumps on ~15 platforms; the re-map writes only rows that gain a field (D30).

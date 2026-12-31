@@ -260,6 +260,11 @@ export async function finishCore(db: Db, args: FinishArgs): Promise<FinalizeResu
           ? (before?.failureCount ?? 0)
           : sql`${sources.failureCount} + 1`,
       ...validatorField,
+      // Every listed posting was mapped with these versions. A run that left a posting unapplied leaves the board to
+      // re-map again; rows an incomplete listing did not list keep their mapping until their listing changes.
+      ...(fin.detailsComplete && fin.mapVersion && (listingOk || fin.seenIds.length > 0)
+        ? { mapVersion: fin.mapVersion }
+        : {}),
       ...(listed ? { lastListedAt: now } : {}),
       ...(record ? { lastRunAt: now } : {}),
       nextDueAt: due,

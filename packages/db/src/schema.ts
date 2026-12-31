@@ -31,6 +31,11 @@ export const sources = sqliteTable(
      */
     listingValidator: text("listing_validator"),
     /**
+     * The map and prepare versions (`<platform>.<prepare>`) of the last run that applied every posting it listed.
+     * A run with other versions gets every listed posting back as changed: a version bump re-maps the board once.
+     */
+    mapVersion: text("map_version"),
+    /**
      * `dead` boards are skipped by sync unless asked; a complete listing revives them. `retiring` is a
      * paged retirement in progress: never claimed/collected, never revived/registered/finalized, and
      * removed with its history on the final page.

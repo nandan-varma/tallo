@@ -24,8 +24,8 @@ Nothing else changes: not contracts, not the db, not the runner.
      failing the board's details for every run.
    - `fingerprint` (optional): drop volatile fields (relative dates, counters) so an unchanged posting is not
      re-fetched or re-written.
-   - `version`: start at 1 and bump it on every change to `map`; the next sync re-fetches and re-maps every
-     posting of the platform.
+   - `version`: start at 1 and bump it on every change to `map`; the next sync re-maps every posting of the
+     platform (details from the runner's cache) and writes only rows whose content changed.
    - `map`: pure. Read fields explicitly through `lookup(detail, listing)` (no spreads). Put typed facts in the
      typed fields; put source-specific leftovers worth searching later in `extras`; everything else
      stays in the raw payload. Use `describe(html...)` for description text and `locations([...])`.

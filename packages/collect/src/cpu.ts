@@ -1,6 +1,14 @@
-import { PREPARE_VERSION, prepareJob, sha256, stableStringify } from "@tallo/catalog";
-import type { JobFacts, RawPosting, SourceConfig } from "@tallo/contracts";
+import { prepareJob, sha256, stableStringify } from "@tallo/catalog";
+import type { JobFacts, Platform, RawPosting, SourceConfig } from "@tallo/contracts";
 import { platformFor } from "@tallo/platforms";
+
+/**
+ * A listing's hash: its fingerprint alone. It changes only when the source does, so it is both the change signal sent
+ * to the server and the detail cache key. Version bumps are carried apart (`mapVersion`), so they re-map without
+ * making every stored row look changed.
+ */
+export const listingHash = (platform: Platform, listing: RawPosting["listing"]): Promise<string> =>
+  sha256(stableStringify(platform.fingerprint?.(listing) ?? listing));
 
 /** One posting after map and prepare: wire facts, the gzipped description and any bounded-field notes. */
 export interface PreparedPosting {
@@ -17,7 +25,7 @@ export interface PreparedPosting {
  * pure code from `@tallo/catalog` and `@tallo/platforms`.
  */
 export interface Cpu {
-  /** Source hash of each listing, in order: sha256 of the stable fingerprint plus the versions. */
+  /** `listingHash` of each listing, in order. */
   hashes(source: SourceConfig, listings: unknown[]): Promise<string[]>;
   /** Map a posting (with its detail) and prepare it. Throws when the posting has no title. */
   prepare(source: SourceConfig, posting: RawPosting, hash: string): Promise<PreparedPosting>;
@@ -26,13 +34,8 @@ export interface Cpu {
 export const inThreadCpu: Cpu = {
   async hashes(source, listings) {
     const platform = platformFor(source);
-    // The prepare version is part of the hash so a catalog rule change re-prepares unchanged postings.
-    const version = { platform: platform.version, prepare: PREPARE_VERSION };
     return Promise.all(
-      listings.map((listing) => {
-        const stable = platform.fingerprint?.(listing as RawPosting["listing"]) ?? listing;
-        return sha256(stableStringify({ stable, ...version }));
-      }),
+      listings.map((listing) => listingHash(platform, listing as RawPosting["listing"])),
     );
   },
   async prepare(source, posting, hash) {

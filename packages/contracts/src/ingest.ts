@@ -26,7 +26,7 @@ export const jobFactsSchema = z.object({
   /** Groups listings of one posting (see catalog `dedupeKey`). Required from every current collector. */
   dedupeKey: hex64,
   jdBytes: z.number().int().nonnegative(),
-  /** Fingerprint of the source listing + platform version; equal means no write is needed. */
+  /** Hash of the source listing's fingerprint (no versions); equal means the source signals no change. */
   sourceHash: hex64,
   /** Rich typed detail (all locations, compensation components, experience, extras). */
   facts: z.record(z.string(), z.unknown()),
@@ -112,6 +112,12 @@ export const finalizeSchema = z.object({
    * when the listing was complete and every posting was applied; any other run clears the stored one.
    */
   validator: z.string().max(400).nullish(),
+  /**
+   * The versions this run maps with (`<platform version>.<PREPARE_VERSION>`, set by the engine). A board whose stored
+   * one differs answers every listed posting as changed, so a version bump re-maps the board once, and apply writes
+   * only the rows whose content changed. Stored when every posting the run listed was applied.
+   */
+  mapVersion: z.string().min(1).max(50).nullish(),
   /**
    * A partial run that made progress within its wall-time budget (applied at least one posting or
    * advanced the diff). It never closes jobs, but unlike a failed run it does not increment the
