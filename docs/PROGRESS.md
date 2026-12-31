@@ -22,13 +22,14 @@ heartbeat request every 5 minutes; a silent run is reaped after 30 minutes. Paci
 cap, a 10-requests-per-changed-posting loop guard). Postings from a board that has not listed completely for 14
 days are hidden from search.
 
-## Catalog (2026-12-25 10:51 UTC snapshot)
+## Catalog (2026-12-31 20:00 UTC snapshot)
 
-Open jobs 634,920 on 11,488 boards across 35 platforms. 11,401 boards (99%) listed in the last 7 days and 1,525
-in the last day: the snapshot fell between sweep passes, after the sweep was stopped for the release (the previous
-day's figure was 10,216, 89%). 114 boards have failed runs since their last complete listing; 0 dead. The snapshot
-is served at `/status` and `/status.json`; the catalog recount runs daily (#401). The orphan boards `gem:durin`
-and `bestbuy:jobs.bestbuy.com` were retired from the catalog on 2026-12-25.
+Open jobs 1,104,462 on 11,476 boards (Workday 399,217 and Oracle Cloud 192,457 of them, now that both lanes keep up).
+11,077 boards (97%) listed in the last day and 11,412 in the last 7 days; 86 failing, 14 dead. The snapshot is
+served at `/status` and `/status.json`; the catalog recount runs daily (#401). D1 holds 1.8M job rows in 3.69 GB of
+the 5 GB included storage (2.70 GB on 2026-12-24) and wrote 906k rows in the last 24 hours. On 2026-12-31, 35 boards
+whose board API answers 404 were removed from `sources/` and retired (21 Greenhouse, 9 Ashby, 4 Lever and
+`gem:superblocks`).
 
 ## What is settled
 
@@ -78,10 +79,16 @@ Work and decisions live in GitHub issues; this is only the map. Open issues afte
 
 - **#378** promote recurring `extras` to typed contract fields (needs version bumps on ~15 platforms, a full re-map
   of about 10M D1 row writes).
-- **#365** iCIMS: re-check after 2026-12-29 when the provider outage is expected to end.
-- **Hourly regroup lag:** the incremental pass had not finished in 187 hours (2026-12-24). #398 removed the two
-  causes found (finalize regrouped only the last 3 hours of a run's writes; the pass judged freshness from its
-  start time). Re-measure `regroup_state.checked_at` after a few days before changing its page cap.
+- **#365** iCIMS: still down on 2026-12-31; re-check weekly.
+- **D1 storage:** 3.69 GB of the 5 GB included (2026-12-31), up about 1 GB in a week. Collection had nearly stopped
+  from 2026-11-27 to 2026-12-23 (about 100 new rows a day); the first full sweeps on 2026-12-24 and 25 inserted 582k
+  rows and closed 239k, real postings and closures a month behind (no posting returned under a new id with the same
+  URL; same-requisition matches are employer reposts with new posting ids). Rows: 1.11M open canonical, 281k open
+  duplicates (`dup_of`), 404k closed awaiting the purge. At about 35k closures a day, the old 30-day retention would
+  have held about 1M closed rows and put storage near 5 GB by late January (above it, $0.75 per GB-month), so closed
+  jobs are now purged after 14 days (`CLOSED_RETENTION_DAYS`, about 490k rows). The hourly purge (2,000 jobs, about
+  14 rows written each) clears the 2026-12-24/25 closures from about 2027-01-08 in about three weeks. Re-measure with
+  `wrangler d1 info` weekly.
 - **#396** Workday hosts refusing bursts (wd1/wd3/wd5): pace per host further; 35 boards fail on it.
 - **#389** Siemens: partitioned Avature collector (country/state partitions needed; deferred after v1).
 - **#269** apps/web to TypeScript 7 when Astro's checker supports it.
@@ -96,8 +103,11 @@ Work and decisions live in GitHub issues; this is only the map. Open issues afte
   inferred. A country filter reports `excludedNoCountry` for matches it left out because the source stated
   only free-text places.
 - **Gem provider outage 2026-12-24 to about 2026-12-28:** `api.gem.com` answered a Heroku 503, so 165 of 169 Gem
-  boards failed. It answers again (2026-12-28 16:20 PT); the boards recover on their next runs. `gem:superblocks` now
-  answers 404 (board gone; retire it if it stays so).
+  boards failed. It answers again (2026-12-28 16:20 PT) and the boards recovered; `gem:superblocks` stayed 404 and was
+  retired on 2026-12-31.
+- **Apple's search order is unstable:** postings that share a posted date can repeat on two pages while another is
+  skipped (2 of 6,772 in one pass, 2026-12-31), which had left Apple incomplete since 2026-12-30. A short first pass is
+  now followed by a second, and the union is complete when the count held and covers every posting.
 - **Workday pace (2026-12-25):** after ~29,000 requests in 9 hours at 8 requests a second, Workday answered every wd
   pod from the collector's IP with a 429 "Security Check"; it lifted minutes after the lane paused. The lane now runs
   3 boards, one request per pod every 750 ms, under 3 a second. Plain curl from that IP still draws Cloudflare
@@ -109,7 +119,8 @@ Work and decisions live in GitHub issues; this is only the map. Open issues afte
   hidden; Microsoft last listed 2026-12-24), unless a creation-ordered source is found.
 - **iCIMS provider outage since 2026-12-17 (#365):** iCIMS took its products offline (security incident; DNS
   wildcard withdrawn), so all 36 iCIMS boards fail. Boards are kept, not retired; restoration is expected no
-  earlier than 2026-12-29 (still no address record on 2026-12-28). Re-probe after that and retire or move any board that does not return.
+  earlier than 2026-12-29. On 2026-12-31 the `*.icims.com` CNAME still has no address record and HEB's Jibe host
+  redirects to a landing page. Re-probe weekly and retire or move any board that does not return.
 - **Eightfold completeness depends on one search request (#392):** a board is complete only when its sitemap
   plus newest search page match the reported count exactly. Qualcomm's search host refuses bursts (429, no
   `Retry-After`), and a sitemap that lags by more than a page of new postings leaves a run incomplete; incomplete

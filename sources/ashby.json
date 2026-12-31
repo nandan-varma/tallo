@@ -2464,10 +2464,6 @@
   "company": "Credal"
  },
  {
-  "key": "creditgenie",
-  "company": "Credit Genie"
- },
- {
   "key": "cribl",
   "company": "Cribl"
  },
@@ -2686,10 +2682,6 @@
  {
   "key": "deliveroo",
   "company": "Deliveroo"
- },
- {
-  "key": "delphi",
-  "company": "Delphi"
  },
  {
   "key": "demandbase",
@@ -4676,10 +4668,6 @@
   "company": "ICEYE"
  },
  {
-  "key": "icon",
-  "company": "Icon"
- },
- {
   "key": "ideals",
   "company": "Ideals"
  },
@@ -5316,10 +5304,6 @@
   "company": "Langdock"
  },
  {
-  "key": "langfuse",
-  "company": "Langfuse"
- },
- {
   "key": "lap",
   "company": "LAP Coffee"
  },
@@ -5738,10 +5722,6 @@
  {
   "key": "magiceden",
   "company": "Magic Eden"
- },
- {
-  "key": "magicpatterns",
-  "company": "Magic Patterns"
  },
  {
   "key": "magicschool",
@@ -6514,10 +6494,6 @@
  {
   "key": "noise-labs",
   "company": "Noise Labs"
- },
- {
-  "key": "nomad",
-  "company": "Nomad Labs Inc"
  },
  {
   "key": "nomic",
@@ -8216,10 +8192,6 @@
   "company": "Rewst"
  },
  {
-  "key": "rezi",
-  "company": "REZI"
- },
- {
   "key": "rho",
   "company": "Rho"
  },
@@ -8518,10 +8490,6 @@
  {
   "key": "scribe",
   "company": "Scribe"
- },
- {
-  "key": "scrollmark",
-  "company": "Scrollmark"
  },
  {
   "key": "scrunch",
@@ -10198,10 +10166,6 @@
  {
   "key": "unstructured",
   "company": "Unstructured Technologies Inc."
- },
- {
-  "key": "unto-labs",
-  "company": "Unto Labs"
  },
  {
   "key": "unwrap",

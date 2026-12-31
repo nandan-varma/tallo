@@ -195,7 +195,7 @@ export const jobs = sqliteTable(
     // Description lookup: purge asks which of a batch of hashes are still referenced. Without it each
     // purge pass scans the whole table. Costs one index write per new job (and per description change).
     index("jobs_jd_hash_idx").on(t.jdHash),
-    // The 30-day purge selects closed rows only; open rows (the vast majority) are not indexed.
+    // The closed-job purge selects closed rows only; open rows (the vast majority) are not indexed.
     index("jobs_closed_idx").on(t.closedAt).where(sql`${t.closedAt} IS NOT NULL`),
     // No sort_at index: the date sorts (`recent`, `posted`) read the bounded FTS window and sort it in SQLite;
     // EXPLAIN QUERY PLAN never used jobs_sort_at_idx, so it only cost an index write per new job and date change.

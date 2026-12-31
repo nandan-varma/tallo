@@ -213,7 +213,7 @@ event, so a slow sweep can be read rather than guessed.
 **AWS canary.** One Lambda, invoked at 08:00 UTC, claims up to 20 due Ashby, Greenhouse and Lever boards and
 collects them with the Mac's engine and ingest client (`packages/collect`). Any failed board fails the invocation,
 which emails through the `tallo-canary-errors` alarm: read the Lambda's log in CloudWatch (3-day retention), then
-`GET /v1/runs?source=<id>`. `schedules_enabled = false` switches it off. It stays inside the AWS free tier; check
+the board's runs (the query under "A board keeps failing"). `schedules_enabled = false` switches it off. It stays inside the AWS free tier; check
 with `aws freetier get-free-tier-usage`, not Cost Explorer (which charges per call).
 
 **Change a mapper.** Bump that platform's `version`; the next sync of each board re-fetches and re-maps its postings.
@@ -247,7 +247,7 @@ the source row and run history. `--dry-run` reports the remaining totals without
 ### Retention
 
 Hourly (`:17`, one invocation; no extra crons): reap stuck runs, repair boards stranded far in the future, purge up to
-`PURGE_JOBS_PER_RUN` (2,000) closed 30+ days jobs in D1 batches of ≤1,000 (each batch atomically deletes its page and
+`PURGE_JOBS_PER_RUN` (2,000) jobs closed over 14 days in D1 batches of ≤1,000 (each batch atomically deletes its page and
 queues each distinct `jd_hash` still unreferenced into `blob_gc`; no R2 work), drain up to `BLOB_GC_PER_RUN` (3,000)
 queued hashes older than 1 h (reference check via `jobs_jd_hash_idx`, read/delete/re-check, restore on the rare ingest
 race, and repair a referenced-missing hash by clearing `source_hash`), prune run history (runs older than 30 days,
@@ -262,7 +262,7 @@ One-off maintenance (operator-run, ingest token; bounded pages per call, dry-run
 
 ```sh
 tallo maintenance status
-tallo maintenance purge --dry-run --pages 1          # preview closed >30d catch-up
+tallo maintenance purge --dry-run --pages 1          # preview closed >14d catch-up
 tallo maintenance purge --pages 10 --limit 5000      # same code as hourly purge
 tallo maintenance orphans --dry-run --pages 1        # jd/ unreferenced (queued to blob_gc)
 tallo maintenance orphans --pages 100                # jd/ orphans -> blob_gc
@@ -273,7 +273,7 @@ tallo maintenance gc --pages 100                     # delete unreferenced descr
 `orphans` lists `jd/` (1000-key pages) and queues unreferenced hashes to `blob_gc` (they wait the 1 h delay, then
 `gc` or the hourly step deletes them). `--pages` defaults to 1, so pass enough pages for the backlog and re-run until
 a dry run reports `seen: 0` / `nextCursor: null`. `tallo maintenance status` shows the persisted last hourly steps,
-`blob_gc` backlog (ready/total), closed >30d backlog and regroup `checked_at` age/cursor.
+`blob_gc` backlog (ready/total), closed >14d backlog and regroup `checked_at` age/cursor.
 
 ## Status page
 
@@ -302,7 +302,7 @@ public API.
 ## Weekly check (five minutes)
 
 1. Has a sweep run recently? Boards are due daily (D24); `tallo sources` lists boards by last listing; run `tallo sync` if many are old.
-2. `tallo maintenance status`: every hourly step should show `ok`; check the `blob_gc` backlog, closed >30d backlog
+2. `tallo maintenance status`: every hourly step should show `ok`; check the `blob_gc` backlog, closed >14d backlog
    and regroup age. If the purge backlog is large, pace `tallo maintenance purge` to the write budget. Run
    `tallo maintenance orphans --dry-run --pages 1` to see R2 leftovers; real runs are operator-only after the preview.
 3. `wrangler d1 info tallo --json`: `rows_written_24h` and `database_size`. The Workers Paid plan includes 50M writes
@@ -331,12 +331,16 @@ The catalog can also be rebuilt by a full collection pass.
 - **Search returns 503 "Database busy".** D1 shed load. Retry after the `Retry-After` header; if it persists check
   `wrangler tail tallo-api`, `wrangler d1 insights tallo` and whether a bulk run is writing.
 - **Nothing new is showing.** Check the menu-bar app (is the sweep running or paused?), then `tallo sources`.
-- **A board keeps failing.** `GET /v1/runs?source=<platform:key>` (ingest token) for its issues; `tallo verify` reproduces it.
+- **A board keeps failing.** Read its last runs' issues (`GET /v1/runs` takes only `limit` and `attention`, not a
+  board):
+  `pnpm --filter @tallo/api exec wrangler d1 execute tallo --remote --command "SELECT status, datetime(started_at, 'unixepoch'), issues FROM runs WHERE source_id = '<platform:key>' ORDER BY started_at DESC LIMIT 5"`.
+  `tallo verify` reproduces it. Do not probe Workday with curl: plain requests draw its bot check on the collector's
+  IP, and the next requests from that IP are refused for minutes.
 - **llms.txt is stale.** Deploy the web (`pnpm release`); it is prerendered at build time.
 
 ## Bounded verification
 
 `tallo verify <source>` dry-runs a board at production pacing and writes nothing; `--full-list` reports listing
 completeness. To exercise ingest, run `tallo sync --source <id> --concurrency 1` on one reviewed small board and read
-`GET /v1/runs?source=<id>`. Never use partial runs to test closure against a real board; replay those cases with
+its runs (the query under "A board keeps failing"). Never use partial runs to test closure against a real board; replay those cases with
 fixtures.

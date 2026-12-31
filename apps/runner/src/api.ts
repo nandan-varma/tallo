@@ -35,7 +35,7 @@ export interface MaintenancePage {
 export interface MaintenanceStatus {
   now: number;
   blobGc: { backlog: number; ready: number; delaySeconds: number };
-  closedOver30d: number;
+  closedPastRetention: number;
   regroup: { checkedAt: number | null; ageSeconds: number | null; cursor: string | null };
   housekeeping: {
     startedAt: number;

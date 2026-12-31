@@ -255,7 +255,7 @@ const maintenancePageOptions = (command: Command) =>
 maintenancePageOptions(
   maintenance
     .command("purge")
-    .description("Purge closed jobs older than 30 days (catch-up for the hourly step)"),
+    .description("Purge closed jobs past the 14-day retention (catch-up for the hourly step)"),
 ).action(async (opts) => {
   const api = maintenanceApi();
   const dryRun = Boolean(opts.dryRun);

@@ -184,12 +184,12 @@ describe("admin maintenance routes", () => {
 
     const status = (await (await call("/v1/admin/maintenance/status", INGEST)).json()) as {
       blobGc: { backlog: number; ready: number };
-      closedOver30d: number;
+      closedPastRetention: number;
       regroup: { ageSeconds: number; cursor: string | null };
       housekeeping: { steps: { step: string }[] };
     };
     expect(status.blobGc).toMatchObject({ backlog: 1, ready: 1 });
-    expect(status.closedOver30d).toBe(1);
+    expect(status.closedPastRetention).toBe(1);
     expect(status.regroup.ageSeconds).toBeGreaterThanOrEqual(7 * DAY);
     expect(status.regroup.cursor).toBe("i1:cursor");
     expect(status.housekeeping.steps[0]?.step).toBe("blobGc");

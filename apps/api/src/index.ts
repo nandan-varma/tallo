@@ -58,7 +58,7 @@ export default {
       {
         reapStaleRuns: () => reapStaleRuns(db),
         repairSchedule: () => repairSchedule(db),
-        // Default 30 days and the wall clock; `limit` bounds the D1 writes this invocation spends.
+        // Default retention (`CLOSED_RETENTION_DAYS`) and the wall clock; `limit` bounds the D1 writes this invocation spends.
         purgeClosed: (limit) => purgeClosed(db, undefined, undefined, limit),
         blobGc: (limit) => drainBlobGc(db, blobs, undefined, { limit }),
         pruneRuns: () => pruneRuns(db),

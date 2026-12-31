@@ -3,7 +3,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { jdKey } from "../blobs.ts";
 import type { Db } from "../db.ts";
 import { batch, CHUNK, changedRows, chunks, jsonIds, nowSeconds } from "../db.ts";
-import { enqueueBlobGcStatements } from "../maintenance.ts";
+import { CLOSED_RETENTION_DAYS, enqueueBlobGcStatements } from "../maintenance.ts";
 import { referencedHashes } from "../references.ts";
 import { jobs, runs } from "../schema.ts";
 
@@ -28,7 +28,7 @@ export interface PurgeClosedPage {
 export async function purgeClosedPage(
   db: Db,
   {
-    days = 30,
+    days = CLOSED_RETENTION_DAYS,
     now = nowSeconds(),
     limit = PURGE_CLOSED_DEFAULT_LIMIT,
     dryRun = false,
@@ -102,7 +102,7 @@ export async function purgeClosedPage(
 /** Delete jobs closed for over `days` and return how many rows were actually deleted. */
 export async function purgeClosed(
   db: Db,
-  days = 30,
+  days = CLOSED_RETENTION_DAYS,
   now = nowSeconds(),
   limit = PURGE_CLOSED_DEFAULT_LIMIT,
 ): Promise<number> {

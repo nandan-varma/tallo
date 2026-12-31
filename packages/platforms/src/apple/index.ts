@@ -158,45 +158,58 @@ export const apple: Platform = {
   },
 
   async *list(_source: SourceConfig, ctx: CollectContext) {
-    let total = Number.POSITIVE_INFINITY;
-    let pages = Number.POSITIVE_INFINITY;
-    let complete = true;
     const seen = new Set<string>();
-    for (let page = 1; page <= pages; page++) {
-      if (page > MAX_PAGES) throw new SchemaError(`Apple paged past ${MAX_PAGES} pages`);
-      const body = (await ctx.http.postJson(SEARCH, searchBody(page))).data;
-      const res = obj(body).res;
-      if (!Array.isArray(obj(res).searchResults))
-        throw new SchemaError("Apple search response has no searchResults array");
-      const jobs = rows(obj(res).searchResults, "searchResults");
-      const reportedTotal = num(obj(res).totalRecords);
-      if (reportedTotal === undefined || !Number.isSafeInteger(reportedTotal) || reportedTotal < 0)
-        throw new SchemaError("Apple search response has no valid totalRecords");
-      if (page === 1) {
-        total = reportedTotal;
-        pages = total === 0 ? 1 : Math.ceil(total / PAGE_SIZE);
-        if (jobs.length === 0 && total > 0)
-          throw new SchemaError("Apple reported postings but the first page is empty");
-      } else if (reportedTotal !== total) {
+    let total: number | undefined;
+    let shifted = false;
+    // Postings that share a posted date have no stable order, so one pass can repeat a row on two pages and miss
+    // another (2 of 6,772, checked live 2026-12-31). A second pass fills the gap; the union counts as whole when the
+    // count held across both passes and the union matches it. A posting closing while another opens between the
+    // passes keeps the count and could hide one missed twice: accepted, as rare as any count-based proof's gap.
+    for (let pass = 1; pass <= 2 && !(total !== undefined && seen.size === total); pass++) {
+      let pages = Number.POSITIVE_INFINITY;
+      for (let page = 1; page <= pages; page++) {
+        if (page > MAX_PAGES) throw new SchemaError(`Apple paged past ${MAX_PAGES} pages`);
+        const body = (await ctx.http.postJson(SEARCH, searchBody(page))).data;
+        const res = obj(body).res;
+        if (!Array.isArray(obj(res).searchResults))
+          throw new SchemaError("Apple search response has no searchResults array");
+        const jobs = rows(obj(res).searchResults, "searchResults");
+        const reportedTotal = num(obj(res).totalRecords);
+        if (
+          reportedTotal === undefined ||
+          !Number.isSafeInteger(reportedTotal) ||
+          reportedTotal < 0
+        )
+          throw new SchemaError("Apple search response has no valid totalRecords");
+        if (total === undefined) total = reportedTotal;
         // New or expired postings shift the offset window; the listing is not provably whole.
-        complete = false;
-      }
-      const expected = page < pages ? PAGE_SIZE : total - (pages - 1) * PAGE_SIZE;
-      if (jobs.length !== expected) complete = false;
-      for (const job of jobs) {
-        const id = str(job.id);
-        if (!id) throw new SchemaError("Apple search row without an id");
-        if (!str(job.postingTitle)) throw new SchemaError(`Apple posting ${id} without a title`);
-        if (seen.has(id)) {
-          complete = false;
-          continue;
+        else if (reportedTotal !== total) shifted = true;
+        if (page === 1) {
+          pages = reportedTotal === 0 ? 1 : Math.ceil(reportedTotal / PAGE_SIZE);
+          if (jobs.length === 0 && reportedTotal > 0)
+            throw new SchemaError("Apple reported postings but the first page is empty");
         }
-        seen.add(id);
-        yield { id, listing: job } satisfies RawPosting;
+        for (const job of jobs) {
+          const id = str(job.id);
+          if (!id) throw new SchemaError("Apple search row without an id");
+          if (!str(job.postingTitle)) throw new SchemaError(`Apple posting ${id} without a title`);
+          if (seen.has(id)) continue;
+          seen.add(id);
+          yield { id, listing: job } satisfies RawPosting;
+        }
       }
+      if (shifted) break;
     }
+    const complete = !shifted && seen.size === total;
+    if (!complete)
+      ctx.record({
+        code: "pagination",
+        message: shifted
+          ? "Apple's posting count changed while listing"
+          : `Apple search listed ${seen.size} distinct postings of ${total} in two passes`,
+      });
     return {
-      complete: complete && seen.size === total,
+      complete,
       // This is the fixed public Apple board; an empty answer is a genuinely empty board.
       emptyIsAuthoritative: true,
     };
