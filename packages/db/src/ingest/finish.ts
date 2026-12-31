@@ -23,6 +23,7 @@ export interface SourceBefore {
   consecutiveFailures: number;
   failureCount: number;
   listingValidator: string | null;
+  mapVersion: string | null;
 }
 
 interface FinishArgs {
@@ -220,6 +221,40 @@ export async function finishCore(db: Db, args: FinishArgs): Promise<FinalizeResu
       );
     }
   }
+  // The run listed postings and mapped them with these versions. When they are new to the board (a re-map), the rows it
+  // did not re-map keep content from the old versions under a hash that still matches: postings it could not apply and
+  // open rows it did not list. Their hash is cleared so each is re-mapped when next listed; nothing else is written.
+  const mappedWith =
+    !fin.notModified && (listingOk || fin.seenIds.length > 0)
+      ? (fin.mapVersion ?? undefined)
+      : undefined;
+  const stale = new Set<string>();
+  if (mappedWith && mappedWith !== before?.mapVersion) {
+    for (const id of fin.unappliedIds ?? []) stale.add(id);
+    const seen = new Set(fin.seenIds);
+    const open = await db
+      .select({ postingId: jobs.postingId })
+      .from(jobs)
+      .where(
+        and(eq(jobs.sourceId, sourceId), isNull(jobs.closedAt), sql`${jobs.sourceHash} != ''`),
+      );
+    for (const j of open) if (!seen.has(j.postingId)) stale.add(j.postingId);
+  }
+  for (const ids of chunks([...stale], CHUNK)) {
+    statements.push(
+      db
+        .update(jobs)
+        .set({ sourceHash: "" })
+        .where(
+          and(
+            eq(jobs.sourceId, sourceId),
+            sql`${jobs.postingId} IN ${jsonIds(ids)}`,
+            sql`${jobs.sourceHash} != ''`,
+            stillRunning,
+          ),
+        ),
+    );
+  }
   // Board health. Only a successful listing resets the not-found streak and revives a dead board.
   // A board-not-found run adds to the streak. Any other failure says nothing about whether the
   // board exists, so it leaves the streak as it is: a timeout between two 404s must not hide them.
@@ -260,11 +295,7 @@ export async function finishCore(db: Db, args: FinishArgs): Promise<FinalizeResu
           ? (before?.failureCount ?? 0)
           : sql`${sources.failureCount} + 1`,
       ...validatorField,
-      // Every listed posting was mapped with these versions. A run that left a posting unapplied leaves the board to
-      // re-map again; rows an incomplete listing did not list keep their mapping until their listing changes.
-      ...(fin.detailsComplete && fin.mapVersion && (listingOk || fin.seenIds.length > 0)
-        ? { mapVersion: fin.mapVersion }
-        : {}),
+      ...(mappedWith ? { mapVersion: mappedWith } : {}),
       ...(listed ? { lastListedAt: now } : {}),
       ...(record ? { lastRunAt: now } : {}),
       nextDueAt: due,
@@ -360,6 +391,7 @@ export async function readRunForFinish(db: Db, runId: string): Promise<RunFinish
       consecutiveFailures: sources.consecutiveFailures,
       failureCount: sources.failureCount,
       listingValidator: sources.listingValidator,
+      mapVersion: sources.mapVersion,
     })
     .from(runs)
     .leftJoin(sources, eq(sources.id, runs.sourceId))
@@ -385,6 +417,7 @@ export async function readRunForFinish(db: Db, runId: string): Promise<RunFinish
             consecutiveFailures: current.consecutiveFailures!,
             failureCount: current.failureCount!,
             listingValidator: current.listingValidator,
+            mapVersion: current.mapVersion,
           },
   };
 }

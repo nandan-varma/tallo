@@ -769,6 +769,8 @@ describe("bounded fields and rejected postings", () => {
     expect(calls.finalize[0]!.issues).toContainEqual(
       expect.objectContaining({ code: "schema", postingId: "x" }),
     );
+    // Named so a re-map run leaves it to be re-mapped next time.
+    expect(calls.finalize[0]!.unappliedIds).toEqual(["x"]);
   });
 });
 

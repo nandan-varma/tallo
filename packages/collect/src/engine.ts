@@ -268,6 +268,8 @@ interface Details {
   applied: number;
   /** Changed postings whose detail came from the detail cache, without a request. */
   cached: number;
+  /** Changed postings tried and not applied (failed detail or prepare). */
+  unapplied: string[];
   stop?: Stop;
 }
 
@@ -494,6 +496,7 @@ async function fetchDetails(
   const { ingest } = options;
   const platform = platformFor(plan.source);
   const gone: string[] = [];
+  const unapplied: string[] = [];
   let detailsComplete = true;
   const ctx: CollectContext = {
     http: httpFor(plan.source, options, counter),
@@ -544,6 +547,7 @@ async function fetchDetails(
     applied += nowApplied;
     for (const bad of invalid) {
       detailsComplete = false;
+      unapplied.push(bad.postingId);
       issues.push({ code: "schema", message: bad.reason.slice(0, 500), postingId: bad.postingId });
     }
     if (result.missingBlobs.length)
@@ -618,6 +622,7 @@ async function fetchDetails(
             issues.push({ code: "gone", message: message(error), postingId: posting.id });
           } else {
             detailsComplete = false;
+            unapplied.push(posting.id);
             const failed = failureOf(error);
             // A host breaker or refusal stops the remaining details: finish fast instead of queuing through the gap.
             if (
@@ -650,6 +655,7 @@ async function fetchDetails(
     gone,
     applied,
     cached: cacheHits,
+    unapplied,
     // A refusal always stops the run, even on the last posting; a limit only matters if it left postings unstarted.
     ...(stop === "refused" || (stop && started < plan.changed.length) ? { stop } : {}),
   };
@@ -677,6 +683,7 @@ async function complete(
       ? `${validatorTag(platformFor(plan.source))}${plan.listing.validator}`
       : null,
     mapVersion: mapVersion(platformFor(plan.source)),
+    ...(details.unapplied.length ? { unappliedIds: details.unapplied } : {}),
   };
   const result = await options.ingest.finalize(plan.runId, body);
   options.log.info(

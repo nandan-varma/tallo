@@ -115,9 +115,12 @@ export const finalizeSchema = z.object({
   /**
    * The versions this run maps with (`<platform version>.<PREPARE_VERSION>`, set by the engine). A board whose stored
    * one differs answers every listed posting as changed, so a version bump re-maps the board once, and apply writes
-   * only the rows whose content changed. Stored when every posting the run listed was applied.
+   * only the rows whose content changed. Stored by any run that listed postings; on a re-map, rows it did not re-map
+   * (open but unlisted, or in `unappliedIds`) lose their stored hash, so they re-map when next listed.
    */
   mapVersion: z.string().min(1).max(50).nullish(),
+  /** Listed postings the run tried and could not apply (a failed detail or prepare); they are retried next run. */
+  unappliedIds: z.array(z.string().min(1).max(512)).max(MAX_LISTED).optional(),
   /**
    * A partial run that made progress within its wall-time budget (applied at least one posting or
    * advanced the diff). It never closes jobs, but unlike a failed run it does not increment the

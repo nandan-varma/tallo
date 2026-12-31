@@ -6,11 +6,15 @@ Short ADR-style log. Newest first. Add an entry when a choice would otherwise be
 and `PREPARE_VERSION`, so a bump made every stored row look changed, and apply rewrote each one for its new hash even
 when its content came out identical: a `PREPARE_VERSION` bump cost about 3M row writes, near two days of the included
 allowance, and three such waves ran in a week. The hash is now the fingerprint alone (the same value keys the detail
-cache), and each board records the versions of its last run that applied every posting it listed
-(`sources.map_version`). A run with other versions gets every listed posting back as changed; the runner re-maps them
-from its cache, and apply writes only the rows whose content changed. A board with no recorded versions is diffed as
-usual and records them after its first fully applied run. Rows an incomplete listing did not list keep their mapping
-until their listing changes. Supersedes the version part of D10.
+cache), and each board records the versions its last listing run mapped with (`sources.map_version`). A run whose
+versions differ from the board's (or a board with none) gets every listed posting back as changed; the runner re-maps
+them from its cache, and apply writes only the rows whose content changed. Rows that re-map did not reach keep a
+matching hash over old content, so it clears their hash: postings the run could not apply (`unappliedIds`) and open
+rows it did not list (an incomplete listing). A closed posting listed again is always re-mapped, since it may have
+missed a bump; clearing closed rows instead would write about 2M rows per bump. Collectors that send no versions are
+diffed by hash alone. Switching costs one rewrite of every open row (every stored hash changes), and an old collector
+running after a new one flips a board's hashes back, so the API, the sweep and the canary switch together. Supersedes
+the version part of D10.
 
 **D29. Posting details are cached on the Mac, not in Cloudflare (2026-12-29).** A version bump marked every posting of
 a platform changed, and with no raw payload kept, the runner re-fetched every detail: Workday and Eightfold took days at

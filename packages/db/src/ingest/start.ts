@@ -86,6 +86,7 @@ const beforeOf = (p: Probe | undefined): SourceBefore | undefined =>
     consecutiveFailures: p.consecutiveFailures,
     failureCount: p.failureCount,
     listingValidator: p.validator,
+    mapVersion: p.mapVersion,
   };
 
 /** The source config write, only when the board is new or its reviewed config changed. */
@@ -130,7 +131,8 @@ async function admit(
 
 /**
  * Which listed postings are new or changed. Pure read, scoped to the listed ids through the unique
- * (source_id, posting_id) index, so closed rows a board still carries are not read on every run.
+ * (source_id, posting_id) index, so closed rows a board still carries are not read on every run. A closed posting
+ * listed again is re-mapped: it may have missed a version bump while it was closed.
  */
 async function changedPostings(
   db: Db,
@@ -142,7 +144,7 @@ async function changedPostings(
     db,
     chunks(postings, CHUNK).map((part) =>
       db
-        .select({ postingId: jobs.postingId, hash: jobs.sourceHash })
+        .select({ postingId: jobs.postingId, hash: jobs.sourceHash, closedAt: jobs.closedAt })
         .from(jobs)
         .where(
           and(
@@ -151,16 +153,17 @@ async function changedPostings(
           ),
         ),
     ),
-  )) as ({ postingId: string; hash: string }[] | undefined)[];
+  )) as ({ postingId: string; hash: string; closedAt: number | null }[] | undefined)[];
   const known = new Map<string, string>();
-  for (const rows of results) for (const row of rows ?? []) known.set(row.postingId, row.hash);
+  for (const rows of results)
+    for (const row of rows ?? []) if (row.closedAt === null) known.set(row.postingId, row.hash);
   return postings.filter((x) => known.get(x.id) !== x.hash).map((x) => x.id);
 }
 
 /**
- * The listed postings to fetch and apply: those new or changed, or all of them when the board was last mapped with
- * other versions (a version bump re-maps once; apply then writes only the rows whose content changed). A board with
- * no recorded versions yet is diffed as usual and records them after its first fully applied run.
+ * The listed postings to fetch and apply: those new or changed, or all of them when the board was not last mapped
+ * with these versions (a version bump re-maps once; apply then writes only the rows whose content changed). Collectors
+ * that send no versions are diffed by hash alone.
  */
 async function changedOf(
   db: Db,
@@ -170,7 +173,7 @@ async function changedOf(
   mapVersion: string | null | undefined,
 ): Promise<string[]> {
   if (!postings) return [];
-  if (mapVersion && p?.mapVersion && p.mapVersion !== mapVersion) return postings.map((x) => x.id);
+  if (mapVersion && p && p.mapVersion !== mapVersion) return postings.map((x) => x.id);
   return changedPostings(db, sourceId, postings);
 }
 
