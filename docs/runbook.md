@@ -213,7 +213,7 @@ event, so a slow sweep can be read rather than guessed.
 **AWS canary.** One Lambda, invoked at 08:00 UTC, claims up to 20 due Ashby, Greenhouse and Lever boards and
 collects them with the Mac's engine and ingest client (`packages/collect`). Any failed board fails the invocation,
 which emails through the `tallo-canary-errors` alarm: read the Lambda's log in CloudWatch (3-day retention), then
-`GET /v1/runs?source=<id>`. `schedules_enabled = false` switches it off. It stays inside the AWS free tier; check
+the board's runs (the query under "A board keeps failing"). `schedules_enabled = false` switches it off. It stays inside the AWS free tier; check
 with `aws freetier get-free-tier-usage`, not Cost Explorer (which charges per call).
 
 **Change a mapper.** Bump that platform's `version`; the next sync of each board re-fetches and re-maps its postings.
@@ -331,12 +331,16 @@ The catalog can also be rebuilt by a full collection pass.
 - **Search returns 503 "Database busy".** D1 shed load. Retry after the `Retry-After` header; if it persists check
   `wrangler tail tallo-api`, `wrangler d1 insights tallo` and whether a bulk run is writing.
 - **Nothing new is showing.** Check the menu-bar app (is the sweep running or paused?), then `tallo sources`.
-- **A board keeps failing.** `GET /v1/runs?source=<platform:key>` (ingest token) for its issues; `tallo verify` reproduces it.
+- **A board keeps failing.** Read its last runs' issues (`GET /v1/runs` takes only `limit` and `attention`, not a
+  board):
+  `pnpm --filter @tallo/api exec wrangler d1 execute tallo --remote --command "SELECT status, datetime(started_at, 'unixepoch'), issues FROM runs WHERE source_id = '<platform:key>' ORDER BY started_at DESC LIMIT 5"`.
+  `tallo verify` reproduces it. Do not probe Workday with curl: plain requests draw its bot check on the collector's
+  IP, and the next requests from that IP are refused for minutes.
 - **llms.txt is stale.** Deploy the web (`pnpm release`); it is prerendered at build time.
 
 ## Bounded verification
 
 `tallo verify <source>` dry-runs a board at production pacing and writes nothing; `--full-list` reports listing
 completeness. To exercise ingest, run `tallo sync --source <id> --concurrency 1` on one reviewed small board and read
-`GET /v1/runs?source=<id>`. Never use partial runs to test closure against a real board; replay those cases with
+its runs (the query under "A board keeps failing"). Never use partial runs to test closure against a real board; replay those cases with
 fixtures.
