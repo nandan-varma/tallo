@@ -464,6 +464,10 @@
   "company": "Alloy Enterprises"
  },
  {
+  "key": "allpurpose",
+  "company": "All Purpose"
+ },
+ {
   "key": "allwyn-corp",
   "company": "Allwyn Corp"
  },
@@ -1254,6 +1258,10 @@
  {
   "key": "bedrockocean",
   "company": "Bedrock Ocean Exploration"
+ },
+ {
+  "key": "beli",
+  "company": "Beli"
  },
  {
   "key": "believer",
@@ -6104,6 +6112,10 @@
   "company": "New Lantern"
  },
  {
+  "key": "newtson",
+  "company": "Newtson Industries"
+ },
+ {
   "key": "nextdata",
   "company": "Nextdata"
  },
@@ -6972,6 +6984,10 @@
   "company": "Philo"
  },
  {
+  "key": "philolabs",
+  "company": "Philo Labs"
+ },
+ {
   "key": "phoebe-work",
   "company": "Phoebe"
  },
@@ -7262,6 +7278,10 @@
  {
   "key": "primer.io",
   "company": "Primer.io"
+ },
+ {
+  "key": "primordiant",
+  "company": "Primordiant"
  },
  {
   "key": "prior-labs",
@@ -8700,6 +8720,10 @@
   "company": "Starbridge"
  },
  {
+  "key": "starfish-space-inc",
+  "company": "Starfish Space Inc."
+ },
+ {
   "key": "statista",
   "company": "Statista"
  },
@@ -9938,6 +9962,10 @@
  {
   "key": "windranger",
   "company": "Windranger Labs"
+ },
+ {
+  "key": "winklevosscapital",
+  "company": "Winklevoss Capital Management"
  },
  {
   "key": "winona",
