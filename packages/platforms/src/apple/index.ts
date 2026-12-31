@@ -162,8 +162,9 @@ export const apple: Platform = {
     let total: number | undefined;
     let shifted = false;
     // Postings that share a posted date have no stable order, so one pass can repeat a row on two pages and miss
-    // another (2 of 6,772, checked live 2026-12-31). A second pass fills the gap; the union is whole when the
-    // count held across both passes and every counted posting was seen.
+    // another (2 of 6,772, checked live 2026-12-31). A second pass fills the gap; the union counts as whole when the
+    // count held across both passes and the union matches it. A posting closing while another opens between the
+    // passes keeps the count and could hide one missed twice: accepted, as rare as any count-based proof's gap.
     for (let pass = 1; pass <= 2 && !(total !== undefined && seen.size === total); pass++) {
       let pages = Number.POSITIVE_INFINITY;
       for (let page = 1; page <= pages; page++) {

@@ -108,7 +108,7 @@ FTS rowids and sort the bounded `DATE_SORT_WINDOW` rows in a temp b-tree; the in
 `jobs_source_posting_idx` (unique upsert target, source-scoped reads, stale regroup), `jobs_dedupe_idx` (open rows by
 group key in `regroup` and full rebuild), `jobs_dup_of_idx` (variants, ranked siblings, regroup duplicates),
 `jobs_updated_idx` (hourly regroup window), `jobs_jd_hash_idx` (purge/GC/apply reference check), and
-`jobs_closed_idx` (30-day purge). A 100-new-posting local write-cost run drops from 797 to 697 index entries with rows
+`jobs_closed_idx` (closed-job purge). A 100-new-posting local write-cost run drops from 797 to 697 index entries with rows
 unchanged; the remaining indexes are each needed to avoid a `jobs` scan.
 
 **D22. The Mac sweep is limited by the job boards, not by Tallo's own API (2026-12-24).** The zone's cost backstop
