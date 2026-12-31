@@ -1,236 +1,33 @@
 [
- { "key": "adesso1", "company": "adesso" },
  { "key": "afsenergy", "company": "AFS Energy" },
  { "key": "aftershoot", "company": "Aftershoot" },
  { "key": "brighterly", "company": "Brighterly" },
- { "key": "bunq", "company": "bunq" },
  { "key": "causalens", "company": "Causalens" },
  { "key": "channable", "company": "Channable" },
  { "key": "climeworks", "company": "Climeworks" },
- { "key": "cocoscapital", "company": "Cocoscapital" },
  { "key": "constructivedialogue", "company": "Constructive Dialogue Institute" },
- { "key": "context", "company": "Context" },
  { "key": "deephealth", "company": "DeepHealth" },
- { "key": "duravermeer", "company": "Dura Vermeer" },
  { "key": "emergentsoftware", "company": "Emergent Software" },
  { "key": "envipco", "company": "Envipco" },
- { "key": "epilot", "company": "epilot" },
- { "key": "erstedigital", "company": "Erste Digital" },
- { "key": "eventim", "company": "Eventim" },
- { "key": "fastned", "company": "Fastned" },
- { "key": "ferm", "company": "Ferm" },
- { "key": "fortrade", "company": "Fortrade" },
  { "key": "gain", "company": "Gain" },
  { "key": "gemcorehealth", "company": "Gemcorehealth" },
- { "key": "greenflux", "company": "GreenFlux" },
  { "key": "hardrockdigital", "company": "Hardrockdigital" },
- { "key": "hginternational", "company": "HG International" },
- { "key": "holded", "company": "Holded" },
- { "key": "huaweicanada", "company": "Huaweicanada" },
- { "key": "imnoo", "company": "Imnoo" },
  { "key": "lansweeper", "company": "Lansweeper" },
  { "key": "lenskartcareers", "company": "Lenskartcareers" },
- { "key": "lleverage", "company": "Lleverage" },
- { "key": "machinelearningreply", "company": "Machine Learning Reply" },
  { "key": "makersitegmbh", "company": "Makersitegmbh" },
  { "key": "natuvion", "company": "Natuvion" },
  { "key": "nmbrs", "company": "Nmbrs" },
- { "key": "nyrahealth", "company": "nyra health" },
- { "key": "opengovernmentproducts", "company": "Opengovernmentproducts" },
- { "key": "optics11", "company": "Optics11" },
- { "key": "prismic", "company": "Prismic" },
- { "key": "rebuy", "company": "Rebuy" },
- { "key": "riverflex", "company": "Riverflex" },
- { "key": "rosebelgoldmines", "company": "Rosebel Gold Mines" },
  { "key": "signode", "company": "Signode" },
- { "key": "swisscom", "company": "Swisscom" },
- { "key": "synapseanalytics", "company": "Synapseanalytics" },
- { "key": "tbibankro", "company": "Tbibankro" },
- { "key": "technicaelectronics", "company": "Technica Electronics" },
  { "key": "techwolf", "company": "TechWolf" },
- { "key": "topicsoftwaredevelopment", "company": "TOPIC" },
  { "key": "trackman", "company": "Trackman" },
  { "key": "transperfect", "company": "TransPerfect" },
- { "key": "vacancies", "company": "Arc" },
- { "key": "vanmossel", "company": "Van Mossel Automotive Group" },
- { "key": "veocareers", "company": "Veo Worldwide Services" },
- { "key": "virtuslab2", "company": "VirtusLab" },
- { "key": "xceedancepolska", "company": "Xceedance Consulting Polska" },
  { "key": "zenchef", "company": "Zenchef" },
- {
-  "key": "aaff",
-  "company": "aaff B.V."
- },
- {
-  "key": "arsipa",
-  "company": "Arsipa GmbH"
- },
- {
-  "key": "asvz",
-  "company": "ASVZ"
- },
- {
-  "key": "avedo",
-  "company": "Avedo"
- },
- {
-  "key": "ballastnedam",
-  "company": "Ballast Nedam"
- },
- {
-  "key": "bikeshift",
-  "company": "Bikeshift"
- },
- {
-  "key": "boulangerieange",
-  "company": "Boulangerie Ange"
- },
- {
-  "key": "brabantzorg",
-  "company": "BrabantZorg"
- },
- {
-  "key": "cbsconsulting",
-  "company": "cbs Corporate Business Solutions GmbH"
- },
- {
-  "key": "conclusion",
-  "company": "Conclusion Services B.V."
- },
- {
-  "key": "cordaan",
-  "company": "Cordaan"
- },
- {
-  "key": "dckgroup",
-  "company": "DCK Group"
- },
- {
-  "key": "diegrenze",
-  "company": "Die Grenze BV"
- },
- {
-  "key": "esallia",
-  "company": "SAS ESALLIA"
- },
- {
-  "key": "florence",
-  "company": "Florence"
- },
- {
-  "key": "ggzbreburg",
-  "company": "GGz Breburg"
- },
- {
-  "key": "ggzcentraal",
-  "company": "GGz Centraal"
- },
- {
-  "key": "hypertricsgmbh",
-  "company": "Hypertrics GmbH"
- },
- {
-  "key": "kenniscentrumsociaaldomein",
-  "company": "Kenniscentrum Sociaal Domein"
- },
- {
-  "key": "koninklijkesportfondsennederlandbv",
-  "company": "Koninklijke Sportfondsen Nederland B.V."
- },
- {
-  "key": "kws",
-  "company": "KWS Infra"
- },
- {
-  "key": "kwskarriere",
-  "company": "Kieler Wach- und Sicherheitsgesellschaft mbH & Co. KG"
- },
- {
-  "key": "louwman",
-  "company": "Louwman Group"
- },
- {
-  "key": "madsacklogistik",
-  "company": "Lokalboten"
- },
- {
-  "key": "miepbv",
-  "company": "Miep B.V."
- },
- {
-  "key": "nlmentalcaregroup",
-  "company": "Mental Care Group"
- },
- {
-  "key": "nordostseeautomobile",
-  "company": "Nord-Ostsee Automobile"
- },
- {
-  "key": "nozrecrute",
-  "company": "L'Univers NOZ"
- },
  {
   "key": "otovo",
   "company": "Otovo"
  },
  {
-  "key": "phw",
-  "company": "PHW-Gruppe"
- },
- {
-  "key": "piagroupnetherlands",
-  "company": "PIAGROUP Netherlands Beheer B.V."
- },
- {
-  "key": "quantumsystemsgmbh",
-  "company": "Quantum-Systems GmbH"
- },
- {
-  "key": "regiozustellservicegmbh",
-  "company": "Regio Zustellservice GmbH"
- },
- {
-  "key": "rittervongralgmbh",
-  "company": "Ritter von Gral GmbH"
- },
- {
-  "key": "rivierduinen",
-  "company": "GGZ Rivierduinen"
- },
- {
-  "key": "silverein",
-  "company": "Silverein"
- },
- {
-  "key": "sweco",
-  "company": "Sweco Nederland"
- },
- {
-  "key": "tabmed",
-  "company": "Tab med GmbH"
- },
- {
   "key": "tether",
   "company": "Tether Operations Limited"
- },
- {
-  "key": "vanwijnen1",
-  "company": "Van Wijnen"
- },
- {
-  "key": "vdkgroep",
-  "company": "VDK Groep B.V."
- },
- {
-  "key": "werkenbijthuisgenoten",
-  "company": "Thuisgenoten"
- },
- {
-  "key": "werkenbijverian",
-  "company": "Vérian"
- },
- {
-  "key": "wibra",
-  "company": "Wibra"
  }
 ]

@@ -16,24 +16,8 @@
   "company": "ABOUTYOUGmbH"
  },
  {
-  "key": "ADGAGroupConsultantsInc1",
-  "company": "ADGA Group Consultants"
- },
- {
   "key": "AGTechnologies1",
   "company": "AG Technologies"
- },
- {
-  "key": "AJBell1",
-  "company": "AJ Bell"
- },
- {
-  "key": "ALTEN",
-  "company": "ALTEN Mexico"
- },
- {
-  "key": "ASOS",
-  "company": "ASOS plc"
  },
  {
   "key": "AccelLearning",
@@ -56,20 +40,12 @@
   "company": "Acumatica"
  },
  {
-  "key": "AdlerAllan1",
-  "company": "Adler & Allan"
- },
- {
   "key": "AeroVect",
   "company": "AeroVect"
  },
  {
   "key": "AjnaInfotech",
   "company": "AjnaInfotech"
- },
- {
-  "key": "Akuo",
-  "company": "Akuo"
  },
  {
   "key": "AlphaNexusGroup",
@@ -86,10 +62,6 @@
  {
   "key": "AmazaticSolutions",
   "company": "AmazaticSolutions"
- },
- {
-  "key": "AnalysysMason1",
-  "company": "Analysys Mason"
  },
  {
   "key": "AristaNetworks",
@@ -144,10 +116,6 @@
   "company": "Boyd Gaming"
  },
  {
-  "key": "CERN",
-  "company": "CERN"
- },
- {
   "key": "CaliforniaClosets",
   "company": "California Closets"
  },
@@ -164,20 +132,12 @@
   "company": "Carlisle Companies"
  },
  {
-  "key": "Catch22",
-  "company": "Catch22"
- },
- {
   "key": "CityAndCountyOfSanFrancisco1",
   "company": "City and County of San Francisco"
  },
  {
   "key": "CityOfCampbellRiver",
   "company": "City of Campbell River"
- },
- {
-  "key": "CityOfMission",
-  "company": "City of Mission"
  },
  {
   "key": "CityofPhiladelphia",
@@ -192,36 +152,16 @@
   "company": "Collabera"
  },
  {
-  "key": "ColliersInternationalEMEA",
-  "company": "Colliers"
- },
- {
   "key": "Continental",
   "company": "Continental"
- },
- {
-  "key": "CulinaGroup1",
-  "company": "Culina Group"
  },
  {
   "key": "CustomShow",
   "company": "Zoomifier"
  },
  {
-  "key": "DPDGroupUK1",
-  "company": "DPD UK"
- },
- {
   "key": "Dexterra",
   "company": "Dexterra Group"
- },
- {
-  "key": "EDF-UK",
-  "company": "EDF Energy"
- },
- {
-  "key": "EEUSoftware",
-  "company": "EEUSoftware"
  },
  {
   "key": "ERPAnalysts1",
@@ -244,10 +184,6 @@
   "company": "Encephalo Investments"
  },
  {
-  "key": "Flink3",
-  "company": "Flink3"
- },
- {
   "key": "Flywire1",
   "company": "Flywire"
  },
@@ -256,20 +192,8 @@
   "company": "Fortune Brands"
  },
  {
-  "key": "FrasersGroup",
-  "company": "Frasers Group"
- },
- {
   "key": "Freshworks",
   "company": "Freshworks"
- },
- {
-  "key": "GenomicsEngland",
-  "company": "Genomics England"
- },
- {
-  "key": "Gousto1",
-  "company": "Gousto"
  },
  {
   "key": "HireVue",
@@ -292,10 +216,6 @@
   "company": "IPT Global"
  },
  {
-  "key": "ISAACInstruments",
-  "company": "ISAAC Instruments"
- },
- {
   "key": "Idexcel3",
   "company": "Idexcel"
  },
@@ -314,10 +234,6 @@
  {
   "key": "Info-Ways",
   "company": "Infoways"
- },
- {
-  "key": "InstantServeLLC",
-  "company": "InstantServeLLC"
  },
  {
   "key": "Intelligence1",
@@ -346,10 +262,6 @@
  {
   "key": "KansheInfotech",
   "company": "Kanshe Infotech"
- },
- {
-  "key": "Kataai",
-  "company": "Kataai"
  },
  {
   "key": "Keenfinity",
@@ -420,20 +332,12 @@
   "company": "Mission Critical Group"
  },
  {
-  "key": "MitsubishiPowerEMEA",
-  "company": "Mitsubishi Heavy Industries"
- },
- {
   "key": "NECSWS",
   "company": "NEC Software Solutions"
  },
  {
   "key": "NationalSoftwareManagement1",
   "company": "National Software Management"
- },
- {
-  "key": "Netcompany1",
-  "company": "Netcompany"
  },
  {
   "key": "Nexthink",
@@ -464,14 +368,6 @@
   "company": "Pilot Company"
  },
  {
-  "key": "PortmanDentex",
-  "company": "PortmanDentex"
- },
- {
-  "key": "Proforest",
-  "company": "Proforest"
- },
- {
   "key": "PureIntegration",
   "company": "pureIntegration"
  },
@@ -490,10 +386,6 @@
  {
   "key": "RRDonnelley",
   "company": "RR Donnelley"
- },
- {
-  "key": "RadiusLimited",
-  "company": "Radius Limited"
  },
  {
   "key": "Randstad4",
@@ -532,14 +424,6 @@
   "company": "STCU"
  },
  {
-  "key": "ScalableGmbH",
-  "company": "ScalableGmbH"
- },
- {
-  "key": "Schrder",
-  "company": "Schreder"
- },
- {
   "key": "Sectigo",
   "company": "Sectigo"
  },
@@ -556,10 +440,6 @@
   "company": "ServiceNow"
  },
  {
-  "key": "Shawbrook",
-  "company": "Shawbrook"
- },
- {
   "key": "ShopUp",
   "company": "ShopUp"
  },
@@ -570,10 +450,6 @@
  {
   "key": "SmithsGroup2",
   "company": "Smiths Detection Group"
- },
- {
-  "key": "Sodexo",
-  "company": "Sodexo"
  },
  {
   "key": "Solidigm",
@@ -620,10 +496,6 @@
   "company": "Talan"
  },
  {
-  "key": "Tenaris1",
-  "company": "Tenaris1"
- },
- {
   "key": "Tenergy",
   "company": "Tenergy"
  },
@@ -652,28 +524,12 @@
   "company": "Turner & Townsend"
  },
  {
-  "key": "UAPInc",
-  "company": "UAP"
- },
- {
   "key": "UnitedFranchiseGroup",
   "company": "United Franchise Group"
  },
  {
-  "key": "UniversityHealthNetwork",
-  "company": "University Health Network"
- },
- {
   "key": "VWHCapitalManagementLP",
   "company": "VWH Capital Management"
- },
- {
-  "key": "ValeoFoods",
-  "company": "Valeo Foods"
- },
- {
-  "key": "Videotron",
-  "company": "Videotron"
  },
  {
   "key": "VusionGroupSA",
@@ -720,20 +576,12 @@
   "company": "Worldwide TechServices"
  },
  {
-  "key": "YassirGmbh",
-  "company": "YassirGmbh"
- },
- {
   "key": "Zen31",
   "company": "Zen3"
  },
  {
   "key": "Zoro",
   "company": "Zoro"
- },
- {
-  "key": "a44games",
-  "company": "A44games"
  },
  {
   "key": "AbbVie",
@@ -784,10 +632,6 @@
   "company": "Agileengine"
  },
  {
-  "key": "AirlabInc",
-  "company": "Airlab Inc"
- },
- {
   "key": "Alegrium1",
   "company": "Alegrium1"
  },
@@ -800,10 +644,6 @@
   "company": "Alphamedia"
  },
  {
-  "key": "AmpleInsightInc",
-  "company": "Ample Insight"
- },
- {
   "key": "AmvaDev1",
   "company": "Amva Dev1"
  },
@@ -814,14 +654,6 @@
  {
   "key": "applicantz",
   "company": "Applicantz"
- },
- {
-  "key": "aramark",
-  "company": "Aramark"
- },
- {
-  "key": "ARHS",
-  "company": "ARHS"
  },
  {
   "key": "Arkavis",
@@ -856,16 +688,8 @@
   "company": "Axel Springer News Media National"
  },
  {
-  "key": "babilgames",
-  "company": "Babilgames"
- },
- {
   "key": "BAESystems3",
   "company": "BAE Systems"
- },
- {
-  "key": "BaxEnergy",
-  "company": "Bax Energy"
  },
  {
   "key": "bcforward",
@@ -884,20 +708,8 @@
   "company": "Beyondinc"
  },
  {
-  "key": "Bitlane",
-  "company": "Bitlane"
- },
- {
-  "key": "blackkitestudios",
-  "company": "Blackkitestudios"
- },
- {
   "key": "blend360",
   "company": "Blend360"
- },
- {
-  "key": "Blockville",
-  "company": "Blockville"
  },
  {
   "key": "blocresources",
@@ -960,10 +772,6 @@
   "company": "Circle Logistics"
  },
  {
-  "key": "ClearPointRecruitment",
-  "company": "Clear Point Recruitment"
- },
- {
   "key": "comcastcorporation",
   "company": "Comcastcorporation"
  },
@@ -1000,14 +808,6 @@
   "company": "Datatobiz"
  },
  {
-  "key": "deliveryhero",
-  "company": "Delivery Hero"
- },
- {
-  "key": "devoteam",
-  "company": "Devoteam"
- },
- {
   "key": "DieselLaptops",
   "company": "Diesel Laptops"
  },
@@ -1020,16 +820,8 @@
   "company": "Domino's"
  },
  {
-  "key": "DONTNOD",
-  "company": "DONTNOD"
- },
- {
   "key": "DOTSOFTSA",
   "company": "DOTSOFTSA"
- },
- {
-  "key": "drpanda",
-  "company": "Drpanda"
  },
  {
   "key": "Dungarvin",
@@ -1136,10 +928,6 @@
   "company": "Freshboxmediapvtltd"
  },
  {
-  "key": "FunGuyStudioPhilippinesInc",
-  "company": "Fun Guy Studio Philippines Inc"
- },
- {
   "key": "futransolutions",
   "company": "Futransolutions"
  },
@@ -1152,16 +940,8 @@
   "company": "Galaxesolutions"
  },
  {
-  "key": "Game5Mobile",
-  "company": "Game5 Mobile"
- },
- {
   "key": "GamesForLove",
   "company": "Games For Love"
- },
- {
-  "key": "GDMSI",
-  "company": "General Dynamics UK"
  },
  {
   "key": "gearinc",
@@ -1188,20 +968,12 @@
   "company": "Gluck Games"
  },
  {
-  "key": "GMSServices",
-  "company": "GMS Services"
- },
- {
   "key": "govini",
   "company": "Govini"
  },
  {
   "key": "Grab",
   "company": "Grab"
- },
- {
-  "key": "hackajob",
-  "company": "Hackajob"
  },
  {
   "key": "harbingergroup",
@@ -1218,10 +990,6 @@
  {
   "key": "HitachiSolutions",
   "company": "Hitachi Solutions"
- },
- {
-  "key": "Hive1",
-  "company": "Hive1"
  },
  {
   "key": "howardhannarealestateservices",
@@ -1248,10 +1016,6 @@
   "company": "Innovecs"
  },
  {
-  "key": "Intelerad",
-  "company": "Intelerad"
- },
- {
   "key": "IntergalacticGamingLtd",
   "company": "Intergalactic Gaming Ltd"
  },
@@ -1272,20 +1036,12 @@
   "company": "Inxiteout"
  },
  {
-  "key": "iodigital",
-  "company": "Iodigital"
- },
- {
   "key": "jadeglobal",
   "company": "Jadeglobal"
  },
  {
   "key": "jammedia",
   "company": "Jammedia"
- },
- {
-  "key": "k-group1",
-  "company": "K Group1"
  },
  {
   "key": "kantegroup",
@@ -1322,10 +1078,6 @@
  {
   "key": "kronospan",
   "company": "Kronospan"
- },
- {
-  "key": "lecollectionist",
-  "company": "Lecollectionist"
  },
  {
   "key": "letsgetchecked",
@@ -1372,14 +1124,6 @@
   "company": "Mattel Inc"
  },
  {
-  "key": "mcdonaldscorporation",
-  "company": "Mcdonaldscorporation"
- },
- {
-  "key": "META4",
-  "company": "META4"
- },
- {
   "key": "mgmresortsinternational",
   "company": "Mgmresortsinternational"
  },
@@ -1394,10 +1138,6 @@
  {
   "key": "missionboxsolutions",
   "company": "Missionboxsolutions"
- },
- {
-  "key": "MixMob",
-  "company": "Mix Mob"
  },
  {
   "key": "mnrsolutionspvtltd",
@@ -1464,10 +1204,6 @@
   "company": "Nvizzio Creations"
  },
  {
-  "key": "OldSkullGames1",
-  "company": "Old Skull Games1"
- },
- {
   "key": "oxbridgeinternationalschool",
   "company": "Oxbridgeinternationalschool"
  },
@@ -1480,20 +1216,12 @@
   "company": "PA Consulting"
  },
  {
-  "key": "PeopleCanFly",
-  "company": "People Can Fly"
- },
- {
   "key": "personiv",
   "company": "Personiv"
  },
  {
   "key": "pharmaace",
   "company": "Pharmaace"
- },
- {
-  "key": "play-perfect",
-  "company": "Play Perfect"
  },
  {
   "key": "Playtech",
@@ -1520,10 +1248,6 @@
   "company": "Prosidian Consulting"
  },
  {
-  "key": "purview",
-  "company": "Purview"
- },
- {
   "key": "QANALYSTSLLC2",
   "company": "QualityAI"
  },
@@ -1548,10 +1272,6 @@
   "company": "Recruitrix"
  },
  {
-  "key": "RedPointLabs",
-  "company": "Red Point Labs"
- },
- {
   "key": "RedPoints1",
   "company": "Red Points1"
  },
@@ -1574,14 +1294,6 @@
  {
   "key": "SajixSoftwareSolutionPrivateLimited",
   "company": "Sajix"
- },
- {
-  "key": "secondtalent",
-  "company": "Secondtalent"
- },
- {
-  "key": "securitas",
-  "company": "Securitas"
  },
  {
   "key": "SegulaTechnologies",
@@ -1622,10 +1334,6 @@
  {
   "key": "Socotec",
   "company": "SOCOTEC Global"
- },
- {
-  "key": "SOCOTECUKIreland",
-  "company": "SOCOTEC UK & Ireland"
  },
  {
   "key": "smartrecruiters",
@@ -1724,10 +1432,6 @@
   "company": "Techarmyllc"
  },
  {
-  "key": "TechlandSA",
-  "company": "Techland SA"
- },
- {
   "key": "TechnorizenSoftwareSolution",
   "company": "Technorizen Software Solution"
  },
@@ -1764,16 +1468,8 @@
   "company": "TTEC"
  },
  {
-  "key": "TTP1",
-  "company": "TTP"
- },
- {
   "key": "Ubisoft2",
   "company": "Ubisoft2"
- },
- {
-  "key": "UKAtomicEnergyAuthority",
-  "company": "UK Atomic Energy Authority"
  },
  {
   "key": "unifynd",
@@ -1788,16 +1484,8 @@
   "company": "Ursusinc"
  },
  {
-  "key": "ValU1",
-  "company": "Val U1"
- },
- {
   "key": "valuelabs",
   "company": "Valuelabs"
- },
- {
-  "key": "vattenfall",
-  "company": "Vattenfall"
  },
  {
   "key": "veremark",
@@ -1852,10 +1540,6 @@
   "company": "Whizzhr"
  },
  {
-  "key": "WildBrain",
-  "company": "Wild Brain"
- },
- {
   "key": "xiaomiindia",
   "company": "Xiaomiindia"
  },
@@ -1868,28 +1552,8 @@
   "company": "Yggdrasil Sandbox"
  },
  {
-  "key": "ATUAuto-Teile-Unger",
-  "company": "A.T.U Auto-Teile-Unger"
- },
- {
-  "key": "Bapcor",
-  "company": "Bapcor"
- },
- {
-  "key": "BayWaAG",
-  "company": "BayWa AG"
- },
- {
-  "key": "CeraCare",
-  "company": "Cera Care"
- },
- {
   "key": "CheckPointSoftwareTechnologies2",
   "company": "Check Point Software Technologies"
- },
- {
-  "key": "Contilia1",
-  "company": "Contilia"
  },
  {
   "key": "CrystalClearBuildingServices",
@@ -1908,52 +1572,20 @@
   "company": "MAT Holdings, Inc"
  },
  {
-  "key": "MacdonaldHotelsResorts",
-  "company": "Macdonald Hotels & Resorts"
- },
- {
-  "key": "MetropolitanPubCompany",
-  "company": "Metropolitan Pub Company"
- },
- {
   "key": "Nemera",
   "company": "Nemera"
- },
- {
-  "key": "OTTOFUCHSKG",
-  "company": "OTTO FUCHS KG"
  },
  {
   "key": "Quantix",
   "company": "Quantix"
  },
  {
-  "key": "Rituals1",
-  "company": "Rituals"
- },
- {
-  "key": "RobertBoschKrankenhausGmbH",
-  "company": "Robert Bosch Krankenhaus GmbH"
- },
- {
-  "key": "SalesianerMiettex",
-  "company": "Salesianer Miettex Gmbh"
- },
- {
   "key": "SonicAutomotive",
   "company": "Sonic Automotive"
  },
  {
-  "key": "UniversidadDelValleDeGuatemala",
-  "company": "Universidad del Valle de Guatemala"
- },
- {
   "key": "Wix2",
   "company": "Wix"
- },
- {
-  "key": "YellLtd",
-  "company": "Yell Ltd"
  },
  {
   "key": "applaudostudios",
@@ -1964,44 +1596,16 @@
   "company": "Avaloq"
  },
  {
-  "key": "greencrosspetwellnesscompany",
-  "company": "Greencross Pet Wellness Company"
- },
- {
   "key": "guidehealth",
   "company": "Guidehealth"
- },
- {
-  "key": "ikanoretail",
-  "company": "Ikano-Retail"
  },
  {
   "key": "jacklinksproteinsnacks",
   "company": "Jack Link's Protein Snacks"
  },
  {
-  "key": "jbhi-fithegoodguys1",
-  "company": "JB Hi-Fi & The Good Guys"
- },
- {
   "key": "kanadeviainova",
   "company": "Kanadevia Inova"
- },
- {
-  "key": "masdar",
-  "company": "Masdar"
- },
- {
-  "key": "natixisinportugal",
-  "company": "Natixis in Portugal"
- },
- {
-  "key": "pilmicofoodscorporation",
-  "company": "Pilmico Foods Corporation"
- },
- {
-  "key": "together",
-  "company": "Together"
  },
  {
   "key": "umdaschgroup",

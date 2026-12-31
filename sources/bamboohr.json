@@ -2,17 +2,14 @@
  { "key": "adidev", "company": "Adidev" },
  { "key": "alkira", "company": "Alkira" },
  { "key": "alloptions", "company": "Alloptions" },
- { "key": "amii", "company": "Amii" },
  { "key": "angelhost", "company": "Angelhost" },
  { "key": "apollomce", "company": "Apollomce" },
  { "key": "aras", "company": "Aras" },
- { "key": "arcadion", "company": "Arcadion" },
  { "key": "armstrongfluidtechnology", "company": "Armstrong Fluid Technology" },
  { "key": "ashtonfire", "company": "Ashtonfire" },
  { "key": "asuresoftware", "company": "Asure Software" },
  { "key": "augurian", "company": "Augurian" },
  { "key": "avnan", "company": "Avnan" },
- { "key": "bengenro", "company": "Bengenro" },
  { "key": "berkshiregrey", "company": "Berkshire Grey" },
  { "key": "bgcengineering", "company": "Bgcengineering" },
  { "key": "binsentry", "company": "Binsentry" },
@@ -21,44 +18,32 @@
  { "key": "bravebison", "company": "Bravebison" },
  { "key": "calpionplutus", "company": "Calpionplutus" },
  { "key": "canyonaeroconnect", "company": "Canyonaeroconnect" },
- { "key": "ceox", "company": "Ceox" },
- { "key": "cetci", "company": "Cetci" },
  { "key": "chloris", "company": "Chloris" },
- { "key": "codasip", "company": "Codasip" },
  { "key": "conetec", "company": "Conetec" },
- { "key": "contentguru", "company": "Contentguru" },
  { "key": "contextlabs", "company": "Contextlabs" },
  { "key": "convverge", "company": "Convverge" },
- { "key": "csmc", "company": "Csmc" },
  { "key": "dakotakitchen", "company": "Dakotakitchen" },
  { "key": "dcbel", "company": "Dcbel" },
  { "key": "digitalai", "company": "Digitalai" },
  { "key": "dubak", "company": "Dubak" },
- { "key": "dukosi", "company": "Dukosi" },
  { "key": "ebq", "company": "Ebq" },
  { "key": "ecmtek", "company": "Ecmtek" },
  { "key": "efifoundation", "company": "Efifoundation" },
  { "key": "elutions", "company": "Elutions" },
  { "key": "ensembleip", "company": "Ensembleip" },
- { "key": "envitia", "company": "Envitia" },
  { "key": "eposnowgroup", "company": "Eposnowgroup" },
  { "key": "euna", "company": "Euna" },
  { "key": "expedock", "company": "Expedock" },
  { "key": "firstlightai", "company": "Firstlightai" },
  { "key": "flare", "company": "Flare" },
- { "key": "flexspring", "company": "Flexspring" },
  { "key": "fpwa", "company": "Fpwa" },
- { "key": "fsp", "company": "Fsp" },
  { "key": "fullbay", "company": "Fullbay" },
- { "key": "gentec", "company": "Gentec" },
- { "key": "geospectrum", "company": "GeoSpectrum Technologies" },
  { "key": "gradient", "company": "Gradient" },
  { "key": "gradientmsp", "company": "Gradientmsp" },
  { "key": "idplans1", "company": "Idplans1" },
  { "key": "ihlgroup", "company": "Ihlgroup" },
  { "key": "inspiredflight", "company": "Inspiredflight" },
  { "key": "ipconfigure", "company": "Ipconfigure" },
- { "key": "jobandtalent", "company": "Jobandtalent" },
  { "key": "katrisk", "company": "Katrisk" },
  { "key": "lexical", "company": "Lexical" },
  { "key": "lunaroutpost", "company": "Lunar Outpost" },
@@ -70,24 +55,17 @@
  { "key": "mujin", "company": "Mujin" },
  { "key": "nephila", "company": "Nephila" },
  { "key": "nexthopai", "company": "Nexthop AI" },
- { "key": "northstarearthandspace", "company": "Northstarearthandspace" },
- { "key": "octaipipe", "company": "Octaipipe" },
- { "key": "omnimed", "company": "Omnimed" },
  { "key": "onearc", "company": "Onearc" },
  { "key": "ottawatourism", "company": "Ottawatourism" },
  { "key": "pencor", "company": "Pencor" },
- { "key": "pexip", "company": "Pexip" },
  { "key": "phihong", "company": "Phihong" },
- { "key": "prex", "company": "Prex" },
  { "key": "profoundmedical", "company": "Profound Medical" },
  { "key": "prometheusgroup", "company": "Prometheusgroup" },
  { "key": "psware", "company": "Psware" },
  { "key": "punchcut", "company": "Punchcut" },
- { "key": "ranovus", "company": "Ranovus" },
  { "key": "rcoc", "company": "Rcoc" },
  { "key": "rexa", "company": "Rexa" },
  { "key": "saaz", "company": "Saaz" },
- { "key": "saphetor", "company": "Saphetor" },
  { "key": "satellogic", "company": "Satellogic" },
  { "key": "securitymetrics", "company": "Securitymetrics" },
  { "key": "sedarotech", "company": "Sedarotech" },
@@ -95,7 +73,6 @@
  { "key": "sisterson", "company": "Sisterson" },
  { "key": "smule", "company": "Smule" },
  { "key": "ssicorporate", "company": "Ssicorporate" },
- { "key": "subseacraft", "company": "Subseacraft" },
  { "key": "surepoint", "company": "Surepoint" },
  { "key": "tangramflex", "company": "Tangram Flex" },
  { "key": "tantalussystems", "company": "Tantalussystems" },
@@ -103,7 +80,6 @@
  { "key": "threekit", "company": "Threekit" },
  { "key": "kandou", "company": "Kandou" },
  { "key": "curtinmaritime", "company": "Curtin Maritime" },
- { "key": "pictonmahoney", "company": "Picton Mahoney Asset Management" },
  { "key": "ruekertmielke", "company": "Ruekert & Mielke" },
  { "key": "specteraerospace", "company": "Specter Aerospace" },
  { "key": "daoninc", "company": "Daon" },
@@ -117,13 +93,8 @@
  { "key": "bitrise", "company": "Bitrise" },
  { "key": "usan", "company": "Usan" },
  { "key": "vaticoutsourcing", "company": "Vaticoutsourcing" },
- { "key": "versafile1", "company": "Versafile1" },
  { "key": "vestalcorporation", "company": "Vestalcorporation" },
  { "key": "wavelynx", "company": "Wavelynx" },
- { "key": "xradar", "company": "Xradar" },
- { "key": "zendesk", "company": "Zendesk" },
- { "key": "prezi", "company": "Prezi" },
- { "key": "talentlms", "company": "TalentLMS" },
  { "key": "optimalworkshop", "company": "Optimal Workshop" },
  { "key": "moodle", "company": "Moodle" },
  { "key": "epidemicsound", "company": "Epidemic Sound" },
@@ -135,10 +106,6 @@
  {
   "key": "aceelectric",
   "company": "Ace Electric"
- },
- {
-  "key": "acino",
-  "company": "Acino"
  },
  {
   "key": "actpowerservices",
@@ -157,16 +124,8 @@
   "company": "AmeriPharma"
  },
  {
-  "key": "animaltrust",
-  "company": "Animal Trust"
- },
- {
   "key": "apaveinc",
   "company": "Apave America Inc."
- },
- {
-  "key": "apiam",
-  "company": "Apiam Animal Health"
  },
  {
   "key": "arcetyp",
@@ -183,18 +142,6 @@
  {
   "key": "ascensionrecovery",
   "company": "Ascension Recovery Services"
- },
- {
-  "key": "astroscale",
-  "company": "Astroscale"
- },
- {
-  "key": "baileynelson",
-  "company": "Bailey Nelson"
- },
- {
-  "key": "broccolini",
-  "company": "Broccolini Construction Inc."
  },
  {
   "key": "cabinetpeaks",
@@ -217,10 +164,6 @@
   "company": "CMT Services Inc"
  },
  {
-  "key": "digitainsoftware",
-  "company": "Digitain"
- },
- {
   "key": "ems",
   "company": "Enterprise Management Solutions Inc"
  },
@@ -233,16 +176,8 @@
   "company": "Food People Restaurant Group"
  },
  {
-  "key": "foxnspwe",
-  "company": "Retailors Netherlands B.V."
- },
- {
   "key": "frostsullivan",
   "company": "Frost & Sullivan"
- },
- {
-  "key": "glm",
-  "company": "GomezLee Marketing"
  },
  {
   "key": "goldcoastdental",
@@ -257,16 +192,8 @@
   "company": "Hatalom"
  },
  {
-  "key": "hudson",
-  "company": "Hudson Holdings Limited"
- },
- {
   "key": "innercircle",
   "company": "Inner Circle Autism Network"
- },
- {
-  "key": "integrity360",
-  "company": "Integrity360"
  },
  {
   "key": "issgh",
@@ -297,20 +224,12 @@
   "company": "Morrison Express"
  },
  {
-  "key": "orag",
-  "company": "OpenRoad Auto Group"
- },
- {
   "key": "patriotathome",
   "company": "Patriot At Home"
  },
  {
   "key": "reverehealth",
   "company": "Revere Health"
- },
- {
-  "key": "ritchiestransport",
-  "company": "Ritchies Transport"
  },
  {
   "key": "rngd",
@@ -321,28 +240,12 @@
   "company": "Smardt"
  },
  {
-  "key": "srtmarine",
-  "company": "SRT Marine Systems plc"
- },
- {
   "key": "startresearch",
   "company": "START Center for Cancer Research"
  },
  {
   "key": "sternathometherapy",
   "company": "Stern At Home Therapy"
- },
- {
-  "key": "tickmill",
-  "company": "Tickmill"
- },
- {
-  "key": "toniandguy",
-  "company": "Toni&Guy"
- },
- {
-  "key": "toters",
-  "company": "Toters"
  },
  {
   "key": "tricitygroup",
@@ -359,10 +262,6 @@
  {
   "key": "waystone",
   "company": "Waystone"
- },
- {
-  "key": "whca",
-  "company": "Wellington Health Care Alliance"
  },
  {
   "key": "youthopportunity",

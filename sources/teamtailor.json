@@ -1,21 +1,5 @@
 [
  {
-  "key": "1komma5",
-  "company": "1KOMMA5°"
- },
- {
-  "key": "adventus",
-  "company": "Adventus"
- },
- {
-  "key": "anyfin",
-  "company": "Anyfin"
- },
- {
-  "key": "apotea",
-  "company": "Apotea"
- },
- {
   "key": "bokio",
   "company": "Bokio"
  },
@@ -28,184 +12,52 @@
   "company": "Teamtailor"
  },
  {
-  "key": "cazoo",
-  "company": "Cazoo"
- },
- {
   "key": "clinisys",
   "company": "Clinisys"
- },
- {
-  "key": "deezer",
-  "company": "Deezer"
- },
- {
-  "key": "doktor",
-  "company": "Doktor"
  },
  {
   "key": "dolead",
   "company": "Dolead"
  },
  {
-  "key": "dustin",
-  "company": "Dustin"
- },
- {
-  "key": "ensek",
-  "company": "ENSEK"
- },
- {
   "key": "fishbrain",
   "company": "Fishbrain"
- },
- {
-  "key": "flokk",
-  "company": "Flokk"
- },
- {
-  "key": "globetrotter",
-  "company": "Globetrotter"
  },
  {
   "key": "graviteetopcoltd",
   "company": "Gravitee"
  },
  {
-  "key": "hemnet",
-  "company": "Hemnet"
- },
- {
-  "key": "hiq",
-  "company": "HiQ"
- },
- {
-  "key": "huaweiresearchcentergermanyaustria",
-  "company": "Huawei Research Center Germany & Austria"
- },
- {
-  "key": "idealista",
-  "company": "Idealista"
- },
- {
   "key": "incision",
   "company": "Incision"
- },
- {
-  "key": "instabee",
-  "company": "Instabee"
- },
- {
-  "key": "justergroupab",
-  "company": "Justera Group"
  },
  {
   "key": "kambi",
   "company": "Kambi"
  },
  {
-  "key": "kustom",
-  "company": "Kustom"
- },
- {
-  "key": "leafspace",
-  "company": "Leaf Space"
- },
- {
-  "key": "lindex",
-  "company": "Lindex"
- },
- {
-  "key": "luminorbank",
-  "company": "Luminor Bank"
- },
- {
-  "key": "lunar",
-  "company": "Lunar"
- },
- {
-  "key": "maersk",
-  "company": "Maersk"
- },
- {
-  "key": "mathem",
-  "company": "Mathem"
- },
- {
-  "key": "mindler",
-  "company": "Mindler"
- },
- {
   "key": "multiversecomputing",
   "company": "Multiverse Computing"
- },
- {
-  "key": "mwm",
-  "company": "MWM"
- },
- {
-  "key": "mynewsdesk",
-  "company": "Mynewsdesk"
  },
  {
   "key": "oatly",
   "company": "Oatly"
  },
  {
-  "key": "ornikar",
-  "company": "Ornikar"
- },
- {
-  "key": "payfit",
-  "company": "PayFit"
- },
- {
-  "key": "peakperformance",
-  "company": "Peak Performance"
- },
- {
-  "key": "polestar",
-  "company": "Polestar"
- },
- {
-  "key": "puzzel",
-  "company": "Puzzel"
- },
- {
   "key": "saltbox.na",
   "company": "Saltbox"
- },
- {
-  "key": "schibsted",
-  "company": "Schibsted"
  },
  {
   "key": "securitas",
   "company": "Securitas"
  },
  {
-  "key": "sellpy",
-  "company": "Sellpy"
- },
- {
   "key": "stena",
   "company": "Stena"
  },
  {
-  "key": "storytel",
-  "company": "Storytel"
- },
- {
-  "key": "svenskaspel",
-  "company": "Svenska Spel"
- },
- {
   "key": "templafy",
   "company": "Templafy"
- },
- {
-  "key": "tibber",
-  "company": "Tibber"
  },
  {
   "key": "tlcworldwide",
@@ -232,228 +84,44 @@
   "company": "Vitrolife"
  },
  {
-  "key": "vuonogroup",
-  "company": "Vuono Group"
- },
- {
   "key": "wiser",
   "company": "Wiser"
- },
- {
-  "key": "academee",
-  "company": "Academee CFA"
- },
- {
-  "key": "adavoab",
-  "company": "Adavo AB"
- },
- {
-  "key": "anicuraglobal",
-  "company": "AniCura Group"
- },
- {
-  "key": "apirestauration",
-  "company": "Api Restauration"
- },
- {
-  "key": "auguste-academie",
-  "company": "Auguste Académie"
  },
  {
   "key": "autolivgroup",
   "company": "Autoliv Group"
  },
  {
-  "key": "bmesproductionaccount",
-  "company": "OBRAMAT ES"
- },
- {
-  "key": "capiosverigeab",
-  "company": "Capio"
- },
- {
-  "key": "cartrackasiacareerpage",
-  "company": "Cartrack"
- },
- {
   "key": "chalhoubgroup",
   "company": "Chalhoub Group"
- },
- {
-  "key": "cigierrecompagniageneraleristorazione-1741682069",
-  "company": "Cigierre Spa"
- },
- {
-  "key": "ckw",
-  "company": "CKW"
- },
- {
-  "key": "clubdelsolesrl",
-  "company": "Club del Sole"
- },
- {
-  "key": "districom",
-  "company": "Districom Sales & Marketing"
- },
- {
-  "key": "dmf",
-  "company": "DMF Sales & Marketing"
- },
- {
-  "key": "ekium-1706706638",
-  "company": "Ekium"
- },
- {
-  "key": "endel",
-  "company": "ALTRAD ENDEL"
- },
- {
-  "key": "eyesandmoregmbh-1681220218",
-  "company": "eyes and more GmbH"
  },
  {
   "key": "groupeadf-1729182026",
   "company": "GROUPE ADF"
  },
  {
-  "key": "groupeberto",
-  "company": "Groupe Berto"
- },
- {
-  "key": "groupelrtechnologies",
-  "company": "Groupe LR Technologies"
- },
- {
-  "key": "grupoclave",
-  "company": "Grupo Clave"
- },
- {
-  "key": "huaweidusseldorf-1719303222",
-  "company": "Huawei Europe"
- },
- {
-  "key": "ifbfrance-1732199483",
-  "company": "IFB France"
- },
- {
-  "key": "iki-1732802603",
-  "company": "IKI"
- },
- {
   "key": "keyrusgroup",
   "company": "Keyrus Group"
- },
- {
-  "key": "kidsandus",
-  "company": "Kids&Us"
  },
  {
   "key": "knaufgroup",
   "company": "Knauf Group"
  },
  {
-  "key": "legroupesnef",
-  "company": "Groupe Snef"
- },
- {
-  "key": "leroymerlinbrasil",
-  "company": "LEROY MERLIN BR"
- },
- {
-  "key": "leroymerlinpoland",
-  "company": "Leroy Merlin Polska"
- },
- {
-  "key": "leroymerlinspain",
-  "company": "Leroy Merlin España"
- },
- {
-  "key": "lnasante-1713875027",
-  "company": "LNA Santé"
- },
- {
   "key": "lovisacareers",
   "company": "Lovisa"
- },
- {
-  "key": "made",
-  "company": "MADE"
- },
- {
-  "key": "medicoopfrance-1643303987",
-  "company": "MEDICOOP France"
  },
  {
   "key": "morrisgroupsite",
   "company": "Morris Group"
  },
  {
-  "key": "nous-rejoindre-la-solive",
-  "company": "La Solive"
- },
- {
-  "key": "ocaglobal",
-  "company": "OCA Global"
- },
- {
   "key": "orbia",
   "company": "Orbia"
  },
  {
-  "key": "orderyoyo",
-  "company": "OrderYOYO"
- },
- {
-  "key": "praktikertjanst",
-  "company": "Praktikertjänst"
- },
- {
-  "key": "qualacompany",
-  "company": "Quala Internacional"
- },
- {
-  "key": "qureosltd",
-  "company": "Elevon Core"
- },
- {
-  "key": "rdtingenieros",
-  "company": "RDT"
- },
- {
-  "key": "rimibaltic",
-  "company": "RIMI BALTIC GROUP"
- },
- {
-  "key": "sacyr",
-  "company": "SACYR"
- },
- {
-  "key": "sarawakfrance",
-  "company": "Sarawak France"
- },
- {
-  "key": "sdworxgroup",
-  "company": "SD Worx Group"
- },
- {
   "key": "seneringenieria",
   "company": "Sener"
- },
- {
-  "key": "smartsanteconseil",
-  "company": "Smart Santé Conseil"
- },
- {
-  "key": "sweet",
-  "company": "Smart"
- },
- {
-  "key": "tipgroup",
-  "company": "TIP GROUP"
- },
- {
-  "key": "wspcentraleurope",
-  "company": "WSP Central Europe"
  },
  {
   "key": "gameloft",

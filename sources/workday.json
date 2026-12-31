@@ -113,13 +113,6 @@
   }
  },
  {
-  "key": "aig/early_careers",
-  "company": "AIG",
-  "params": {
-   "wd": "wd1"
-  }
- },
- {
   "key": "aksteel/careers",
   "company": "Cleveland-Cliffs",
   "params": {
@@ -470,13 +463,6 @@
   }
  },
  {
-  "key": "bdo/BDO",
-  "company": "BDO Canada",
-  "params": {
-   "wd": "wd3"
-  }
- },
- {
   "key": "bdx/EXTERNAL_CAREER_SITE_USA",
   "company": "BD",
   "params": {
@@ -486,13 +472,6 @@
  {
   "key": "belron/Safelite_Careers",
   "company": "Safelite",
-  "params": {
-   "wd": "wd3"
-  }
- },
- {
-  "key": "bird/BirdConstructionCareers",
-  "company": "Bird Construction",
   "params": {
    "wd": "wd3"
   }
@@ -579,13 +558,6 @@
   "company": "Brown University",
   "params": {
    "wd": "wd5"
-  }
- },
- {
-  "key": "bupa/ext_career",
-  "company": "Bupa",
-  "params": {
-   "wd": "wd3"
   }
  },
  {
@@ -729,13 +701,6 @@
   }
  },
  {
-  "key": "centrica/Centrica",
-  "company": "Centrica",
-  "params": {
-   "wd": "wd3"
-  }
- },
- {
   "key": "centricsoftware/Centric",
   "company": "Centric Software",
   "params": {
@@ -810,13 +775,6 @@
   "company": "Cigna",
   "params": {
    "wd": "wd5"
-  }
- },
- {
-  "key": "cineplex/Cineplex",
-  "company": "Cineplex",
-  "params": {
-   "wd": "wd3"
   }
  },
  {
@@ -1082,13 +1040,6 @@
  {
   "key": "disney/disneycareer",
   "company": "The Walt Disney Company",
-  "params": {
-   "wd": "wd5"
-  }
- },
- {
-  "key": "dollartree/dollartreeca",
-  "company": "Dollar Tree",
   "params": {
    "wd": "wd5"
   }
@@ -1528,13 +1479,6 @@
   }
  },
  {
-  "key": "gresearch/G-Research",
-  "company": "G-Research",
-  "params": {
-   "wd": "wd103"
-  }
- },
- {
   "key": "gsknch/GSKCareers",
   "company": "Haleon",
   "params": {
@@ -1567,13 +1511,6 @@
   "company": "Harris Companies",
   "params": {
    "wd": "wd108"
-  }
- },
- {
-  "key": "hcahealthcare/hcacareers",
-  "company": "HCA Healthcare",
-  "params": {
-   "wd": "wd3"
   }
  },
  {
@@ -1784,13 +1721,6 @@
   "company": "Insitu",
   "params": {
    "wd": "wd1"
-  }
- },
- {
-  "key": "intactfc/intactfc",
-  "company": "Intact",
-  "params": {
-   "wd": "wd3"
   }
  },
  {
@@ -2141,13 +2071,6 @@
   "company": "Mastercard",
   "params": {
    "wd": "wd1"
-  }
- },
- {
-  "key": "mbda/MBDA-UK",
-  "company": "MBDA",
-  "params": {
-   "wd": "wd3"
   }
  },
  {
@@ -2515,13 +2438,6 @@
   }
  },
  {
-  "key": "olg/Careers",
-  "company": "Olg ",
-  "params": {
-   "wd": "wd3"
-  }
- },
- {
   "key": "onehealthineers/SHSJB",
   "company": "Varian",
   "params": {
@@ -2774,13 +2690,6 @@
   }
  },
  {
-  "key": "rakuten/RakutenTV",
-  "company": "Rakuten",
-  "params": {
-   "wd": "wd1"
-  }
- },
- {
   "key": "randstad/randstadcareers",
   "company": "Randstad",
   "params": {
@@ -2880,13 +2789,6 @@
  },
  {
   "key": "roberthalf/ProtivitiNA",
-  "company": "Robert Half",
-  "params": {
-   "wd": "wd1"
-  }
- },
- {
-  "key": "roberthalf/RHAPACCareers",
   "company": "Robert Half",
   "params": {
    "wd": "wd1"
@@ -3005,13 +2907,6 @@
   }
  },
  {
-  "key": "santander/UKSantanderCareers",
-  "company": "Santander",
-  "params": {
-   "wd": "wd3"
-  }
- },
- {
   "key": "saxobank/CareeratSaxoBank",
   "company": "Saxo Bank",
   "params": {
@@ -3124,13 +3019,6 @@
   }
  },
  {
-  "key": "sky/TUX",
-  "company": "Sky",
-  "params": {
-   "wd": "wd3"
-  }
- },
- {
   "key": "snapchat/snap",
   "company": "Snap Inc.",
   "params": {
@@ -3205,13 +3093,6 @@
   "company": "Stem, Inc.",
   "params": {
    "wd": "wd12"
-  }
- },
- {
-  "key": "stibosystems/careers-at-stibo-systems",
-  "company": "Stibo Systems",
-  "params": {
-   "wd": "wd3"
   }
  },
  {
@@ -3307,13 +3188,6 @@
   }
  },
  {
-  "key": "telstra/Telstra_Careers",
-  "company": "Telastra",
-  "params": {
-   "wd": "wd3"
-  }
- },
- {
   "key": "tencent/Tencent_Careers",
   "company": "Tencent",
   "params": {
@@ -3339,13 +3213,6 @@
   "company": "Thermo Fisher Scientific",
   "params": {
    "wd": "wd5"
-  }
- },
- {
-  "key": "thisisglobal/Global",
-  "company": "Global",
-  "params": {
-   "wd": "wd3"
   }
  },
  {
