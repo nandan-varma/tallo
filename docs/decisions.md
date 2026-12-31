@@ -214,7 +214,7 @@ Daily runs fetch details only for changed postings; bumping a platform version r
 **D9. No per-job `last_seen`.** Presence comes from set difference against each complete listing; this avoids
 writing every row every day (~9M writes/month at 300k jobs).
 
-**D8. Closure rule.** Complete, non-empty (or authoritatively empty) listing, absent in 2 consecutive runs. Purge 30 days after closing.
+**D8. Closure rule.** Complete, non-empty (or authoritatively empty) listing, absent in 2 consecutive runs. Purge 14 days after closing (30 until 2026-12-31: about 35k closures a day made 30-day retention fill the included 5 GB of D1).
 
 **D7. Heavy data in R2, lean facts in D1.** Descriptions (gzip, content-addressed, text only) live in R2.
 D1 holds facts, an excerpt and hashes. Keeps D1 small/fast and the 10GB cap irrelevant.

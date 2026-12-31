@@ -190,7 +190,7 @@ when. Failures finalize the run `partial`; nothing is inferred from them.
 - `updated_at` moves only when the row's duplicate group can change: it is inserted, its `dedupe_key` changes, it
   closes or it reopens. Finalize regroups the keys its run changed; the hourly cron's incremental pass is the safety
   net (and regroups boards that crossed the 14-day hide threshold).
-- Closed jobs are purged (rows and orphaned description blobs) 30 days later by the hourly cron.
+- Closed jobs are purged (rows and orphaned description blobs) 14 days later by the hourly cron (`CLOSED_RETENTION_DAYS`).
 - A source that has not listed for 7 days is flagged stale (`freshness` in `queries.ts`); after 14 days
   (`STALE_HIDE_DAYS`) search and job reads hide its postings (`visibleJobs`).
 - No per-job `last_seen` writes: presence is derived from set difference per complete run.
@@ -254,6 +254,6 @@ may cost money while idle: no Durable Objects, queues, held connections or polli
 - **D1 writes** are the scarcer allowance. A sustained day above ~1.6M rows written means a bulk re-map (a platform
   `version` bump or a fingerprint change), a purge or GC catch-up, or a stuck retry loop; check `wrangler d1 info`
   and `tallo maintenance status` (runbook).
-- **Storage**: D1 holds no descriptions or raw payloads; closed jobs are purged after 30 days.
+- **Storage**: D1 holds no descriptions or raw payloads; closed jobs are purged after 14 days.
 - **AWS**: one Lambda invocation a day, ≤20 boards, inside the free tier (check `aws freetier
   get-free-tier-usage`, not Cost Explorer, which charges per call).

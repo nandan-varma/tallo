@@ -247,7 +247,7 @@ the source row and run history. `--dry-run` reports the remaining totals without
 ### Retention
 
 Hourly (`:17`, one invocation; no extra crons): reap stuck runs, repair boards stranded far in the future, purge up to
-`PURGE_JOBS_PER_RUN` (2,000) closed 30+ days jobs in D1 batches of ≤1,000 (each batch atomically deletes its page and
+`PURGE_JOBS_PER_RUN` (2,000) jobs closed over 14 days in D1 batches of ≤1,000 (each batch atomically deletes its page and
 queues each distinct `jd_hash` still unreferenced into `blob_gc`; no R2 work), drain up to `BLOB_GC_PER_RUN` (3,000)
 queued hashes older than 1 h (reference check via `jobs_jd_hash_idx`, read/delete/re-check, restore on the rare ingest
 race, and repair a referenced-missing hash by clearing `source_hash`), prune run history (runs older than 30 days,
@@ -262,7 +262,7 @@ One-off maintenance (operator-run, ingest token; bounded pages per call, dry-run
 
 ```sh
 tallo maintenance status
-tallo maintenance purge --dry-run --pages 1          # preview closed >30d catch-up
+tallo maintenance purge --dry-run --pages 1          # preview closed >14d catch-up
 tallo maintenance purge --pages 10 --limit 5000      # same code as hourly purge
 tallo maintenance orphans --dry-run --pages 1        # jd/ unreferenced (queued to blob_gc)
 tallo maintenance orphans --pages 100                # jd/ orphans -> blob_gc
@@ -273,7 +273,7 @@ tallo maintenance gc --pages 100                     # delete unreferenced descr
 `orphans` lists `jd/` (1000-key pages) and queues unreferenced hashes to `blob_gc` (they wait the 1 h delay, then
 `gc` or the hourly step deletes them). `--pages` defaults to 1, so pass enough pages for the backlog and re-run until
 a dry run reports `seen: 0` / `nextCursor: null`. `tallo maintenance status` shows the persisted last hourly steps,
-`blob_gc` backlog (ready/total), closed >30d backlog and regroup `checked_at` age/cursor.
+`blob_gc` backlog (ready/total), closed >14d backlog and regroup `checked_at` age/cursor.
 
 ## Status page
 
@@ -302,7 +302,7 @@ public API.
 ## Weekly check (five minutes)
 
 1. Has a sweep run recently? Boards are due daily (D24); `tallo sources` lists boards by last listing; run `tallo sync` if many are old.
-2. `tallo maintenance status`: every hourly step should show `ok`; check the `blob_gc` backlog, closed >30d backlog
+2. `tallo maintenance status`: every hourly step should show `ok`; check the `blob_gc` backlog, closed >14d backlog
    and regroup age. If the purge backlog is large, pace `tallo maintenance purge` to the write budget. Run
    `tallo maintenance orphans --dry-run --pages 1` to see R2 leftovers; real runs are operator-only after the preview.
 3. `wrangler d1 info tallo --json`: `rows_written_24h` and `database_size`. The Workers Paid plan includes 50M writes

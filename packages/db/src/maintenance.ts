@@ -16,6 +16,11 @@ import {
 
 /** A queued description hash waits this long before GC may delete it (in-flight ingest settles first). */
 export const BLOB_GC_DELAY_SECONDS = 3600;
+/**
+ * Closed jobs are purged this long after closing. A reposted role is a new posting id anyway, and each retained day
+ * holds about 35k closed rows (2026-12-31), so 14 days keeps D1 inside its included 5 GB.
+ */
+export const CLOSED_RETENTION_DAYS = 14;
 /** R2 list page size (also the maximum one page returns). */
 export const LIST_PAGE = 1000;
 const SAMPLE_CAP = 20;
@@ -324,7 +329,7 @@ export async function maintenanceStatus(db: Db, now = nowSeconds()) {
   const closed = await db
     .select({ id: jobs.id })
     .from(jobs)
-    .where(and(isNotNull(jobs.closedAt), lt(jobs.closedAt, now - 30 * 86400)))
+    .where(and(isNotNull(jobs.closedAt), lt(jobs.closedAt, now - CLOSED_RETENTION_DAYS * 86400)))
     .limit(1000);
   const [housekeeping] = await db
     .select()
@@ -348,7 +353,7 @@ export async function maintenanceStatus(db: Db, now = nowSeconds()) {
       ready: Number(gc?.ready ?? 0),
       delaySeconds: BLOB_GC_DELAY_SECONDS,
     },
-    closedOver30d: closed.length,
+    closedPastRetention: closed.length,
     regroup: {
       checkedAt: regroup?.checkedAt ?? null,
       ageSeconds: regroup ? Math.max(0, now - regroup.checkedAt) : null,

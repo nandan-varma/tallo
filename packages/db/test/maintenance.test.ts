@@ -106,6 +106,13 @@ describe("purgeClosed", () => {
     expect(queued.every((h) => h !== hash("e"))).toBe(true);
   });
 
+  it("keeps closed jobs for the 14-day retention by default", async () => {
+    await job({ postingId: "past", closedAt: NOW - 15 * DAY, jdHash: hash("a") });
+    await job({ postingId: "within", closedAt: NOW - 13 * DAY, jdHash: hash("c") });
+    expect(await purgeClosed(db, undefined, NOW)).toBe(1);
+    expect((await db.select().from(schema.jobs)).map((r) => r.postingId)).toEqual(["within"]);
+  });
+
   it("skips hashes another job still references", async () => {
     const shared = hash("9");
     await job({ postingId: "closed", closedAt: NOW - 60 * DAY, jdHash: shared });

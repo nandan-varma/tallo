@@ -84,9 +84,11 @@ Work and decisions live in GitHub issues; this is only the map. Open issues afte
   from 2026-11-27 to 2026-12-23 (about 100 new rows a day); the first full sweeps on 2026-12-24 and 25 inserted 582k
   rows and closed 239k, real postings and closures a month behind (no posting returned under a new id with the same
   URL; same-requisition matches are employer reposts with new posting ids). Rows: 1.11M open canonical, 281k open
-  duplicates (`dup_of`), 404k closed awaiting the 30-day purge. At about 35k closures a day, 30-day retention holds
-  about 1M closed rows, which puts storage near 5 GB by late January; above that it costs $0.75 per GB-month.
-  Re-measure with `wrangler d1 info` weekly; shortening closed-job retention is the lever.
+  duplicates (`dup_of`), 404k closed awaiting the purge. At about 35k closures a day, the old 30-day retention would
+  have held about 1M closed rows and put storage near 5 GB by late January (above it, $0.75 per GB-month), so closed
+  jobs are now purged after 14 days (`CLOSED_RETENTION_DAYS`, about 490k rows). The hourly purge (2,000 jobs, about
+  14 rows written each) clears the 2026-12-24/25 closures from about 2027-01-08 in about three weeks. Re-measure with
+  `wrangler d1 info` weekly.
 - **#396** Workday hosts refusing bursts (wd1/wd3/wd5): pace per host further; 35 boards fail on it.
 - **#389** Siemens: partitioned Avature collector (country/state partitions needed; deferred after v1).
 - **#269** apps/web to TypeScript 7 when Astro's checker supports it.
