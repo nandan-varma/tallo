@@ -132,8 +132,12 @@ export async function finishCore(db: Db, args: FinishArgs): Promise<FinalizeResu
       })
       .from(jobs)
       .where(eq(jobs.sourceId, sourceId));
+    // A closed posting the run could not apply stays closed: reopening it would show its old content until the retry.
+    const unapplied = new Set(fin.unappliedIds ?? []);
     const back = open.filter(
-      (j) => seen.has(j.postingId) && (j.absentRuns > 0 || j.closedAt !== null),
+      (j) =>
+        seen.has(j.postingId) &&
+        (j.closedAt === null ? j.absentRuns > 0 : !unapplied.has(j.postingId)),
     );
     const reopening = back.filter((j) => j.closedAt !== null);
     const recovering = back.filter((j) => j.closedAt === null);

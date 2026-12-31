@@ -62,7 +62,8 @@ export async function applyJobs(
       if (fit.notes.length) bounded.push({ postingId: job.postingId, notes: fit.notes });
     } catch (error) {
       invalid.push({
-        postingId: String(job.postingId).slice(0, 100),
+        // The contract's bound: a valid id comes back whole, so the collector can name it in `unappliedIds`.
+        postingId: String(job.postingId).slice(0, 512),
         reason: error instanceof Error ? error.message : String(error),
       });
     }

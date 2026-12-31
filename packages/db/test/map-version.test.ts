@@ -156,6 +156,24 @@ describe("map version", () => {
     expect(await titles()).toEqual({ p1: "Senior p1", p2: "Senior p2" });
   });
 
+  it("keeps a listed closed posting closed until it is applied", async () => {
+    await sync("5.4");
+    await sync("5.4", { listed: ["p1"] });
+    await sync("5.4", { listed: ["p1"] });
+    await sync("6.4", { titleOf: senior, fail: ["p2"] });
+    const closedAt = async () =>
+      (
+        await db
+          .select({ closedAt: schema.jobs.closedAt })
+          .from(schema.jobs)
+          .where(eq(schema.jobs.postingId, "p2"))
+      )[0]?.closedAt;
+    expect(await closedAt()).not.toBeNull();
+    expect((await sync("6.4", { titleOf: senior })).changed).toEqual(["p2"]);
+    expect(await closedAt()).toBeNull();
+    expect(await titles()).toEqual({ p1: "Senior p1", p2: "Senior p2" });
+  });
+
   it("treats a board with no recorded versions as not mapped with the run's", async () => {
     // A run that applied postings but recorded no version (an old collector) leaves current hashes and no version.
     await sync("5.4", { noVersion: true });
