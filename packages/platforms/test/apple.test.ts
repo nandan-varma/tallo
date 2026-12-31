@@ -213,11 +213,44 @@ describe("apple", () => {
 
   it("reports an incomplete listing when the total moves mid-pagination", async () => {
     const rows = Array.from({ length: 20 }, (_, i) => row(i));
-    const { ctx } = search((p) =>
+    const { ctx, pages } = search((p) =>
       p === 1 ? page(rows, 21) : p === 2 ? page([row(20)], 22) : page([], 22),
     );
+    const issues: string[] = [];
+    ctx.record = (issue) => issues.push(issue.message);
     const { result } = await drain(apple.list(src, ctx));
     expect(result.complete).toBe(false);
+    expect(pages).toEqual([1, 2]);
+    expect(issues).toEqual(["Apple's posting count changed while listing"]);
+  });
+
+  it("fills a row the unstable order skipped with a second pass", async () => {
+    // Pass 1 repeats row 19 on page 2 and misses row 20; pass 2 returns the true order.
+    const rows = Array.from({ length: 20 }, (_, i) => row(i));
+    let calls = 0;
+    const { ctx, pages } = search((p) => {
+      calls++;
+      if (p === 1) return page(rows, 21);
+      return page([calls === 2 ? row(19) : row(20)], 21);
+    });
+    const issues: string[] = [];
+    ctx.record = (issue) => issues.push(issue.message);
+    const { items, result } = await drain(apple.list(src, ctx));
+    expect(pages).toEqual([1, 2, 1, 2]);
+    expect(items.map((i) => i.id)).toEqual(rows.map((r) => r.id).concat("PIPE-900020"));
+    expect(result).toEqual({ complete: true, emptyIsAuthoritative: true });
+    expect(issues).toEqual([]);
+  });
+
+  it("names the shortfall when two passes still miss a posting", async () => {
+    const rows = Array.from({ length: 20 }, (_, i) => row(i));
+    const { ctx, pages } = search((p) => (p === 1 ? page(rows, 21) : page([row(19)], 21)));
+    const issues: string[] = [];
+    ctx.record = (issue) => issues.push(issue.message);
+    const { result } = await drain(apple.list(src, ctx));
+    expect(pages).toEqual([1, 2, 1, 2]);
+    expect(result.complete).toBe(false);
+    expect(issues).toEqual(["Apple search listed 20 distinct postings of 21 in two passes"]);
   });
 
   it("accepts an authoritative empty board", async () => {
