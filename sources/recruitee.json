@@ -1,33 +1,102 @@
 [
- { "key": "afsenergy", "company": "AFS Energy" },
- { "key": "aftershoot", "company": "Aftershoot" },
- { "key": "brighterly", "company": "Brighterly" },
- { "key": "causalens", "company": "Causalens" },
- { "key": "channable", "company": "Channable" },
- { "key": "climeworks", "company": "Climeworks" },
- { "key": "constructivedialogue", "company": "Constructive Dialogue Institute" },
- { "key": "deephealth", "company": "DeepHealth" },
- { "key": "emergentsoftware", "company": "Emergent Software" },
- { "key": "envipco", "company": "Envipco" },
- { "key": "gain", "company": "Gain" },
- { "key": "gemcorehealth", "company": "Gemcorehealth" },
- { "key": "hardrockdigital", "company": "Hardrockdigital" },
- { "key": "lansweeper", "company": "Lansweeper" },
- { "key": "lenskartcareers", "company": "Lenskartcareers" },
- { "key": "makersitegmbh", "company": "Makersitegmbh" },
- { "key": "natuvion", "company": "Natuvion" },
- { "key": "nmbrs", "company": "Nmbrs" },
- { "key": "signode", "company": "Signode" },
- { "key": "techwolf", "company": "TechWolf" },
- { "key": "trackman", "company": "Trackman" },
- { "key": "transperfect", "company": "TransPerfect" },
- { "key": "zenchef", "company": "Zenchef" },
- {
-  "key": "otovo",
-  "company": "Otovo"
- },
- {
-  "key": "tether",
-  "company": "Tether Operations Limited"
- }
+  {
+    "key": "afsenergy",
+    "company": "AFS Energy"
+  },
+  {
+    "key": "aftershoot",
+    "company": "Aftershoot"
+  },
+  {
+    "key": "brighterly",
+    "company": "Brighterly"
+  },
+  {
+    "key": "causalens",
+    "company": "Causalens"
+  },
+  {
+    "key": "channable",
+    "company": "Channable"
+  },
+  {
+    "key": "climeworks",
+    "company": "Climeworks"
+  },
+  {
+    "key": "constructivedialogue",
+    "company": "Constructive Dialogue Institute"
+  },
+  {
+    "key": "deephealth",
+    "company": "DeepHealth"
+  },
+  {
+    "key": "emergentsoftware",
+    "company": "Emergent Software"
+  },
+  {
+    "key": "envipco",
+    "company": "Envipco"
+  },
+  {
+    "key": "gain",
+    "company": "Gain"
+  },
+  {
+    "key": "gemcorehealth",
+    "company": "Gemcorehealth"
+  },
+  {
+    "key": "hardrockdigital",
+    "company": "Hardrockdigital"
+  },
+  {
+    "key": "lansweeper",
+    "company": "Lansweeper"
+  },
+  {
+    "key": "lenskartcareers",
+    "company": "Lenskartcareers"
+  },
+  {
+    "key": "makersitegmbh",
+    "company": "Makersitegmbh"
+  },
+  {
+    "key": "natuvion",
+    "company": "Natuvion"
+  },
+  {
+    "key": "nmbrs",
+    "company": "Nmbrs"
+  },
+  {
+    "key": "otovo",
+    "company": "Otovo"
+  },
+  {
+    "key": "signode",
+    "company": "Signode"
+  },
+  {
+    "key": "techwolf",
+    "company": "TechWolf"
+  },
+  {
+    "key": "tether",
+    "company": "Tether Operations Limited"
+  },
+  {
+    "key": "trackman",
+    "company": "Trackman"
+  },
+  {
+    "key": "transperfect",
+    "company": "TransPerfect"
+  },
+  {
+    "key": "zenchef",
+    "company": "Zenchef"
+  }
 ]

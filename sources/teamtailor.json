@@ -1,130 +1,130 @@
 [
- {
-  "key": "bokio",
-  "company": "Bokio"
- },
- {
-  "key": "busuu",
-  "company": "Busuu"
- },
- {
-  "key": "career",
-  "company": "Teamtailor"
- },
- {
-  "key": "clinisys",
-  "company": "Clinisys"
- },
- {
-  "key": "dolead",
-  "company": "Dolead"
- },
- {
-  "key": "fishbrain",
-  "company": "Fishbrain"
- },
- {
-  "key": "graviteetopcoltd",
-  "company": "Gravitee"
- },
- {
-  "key": "incision",
-  "company": "Incision"
- },
- {
-  "key": "kambi",
-  "company": "Kambi"
- },
- {
-  "key": "multiversecomputing",
-  "company": "Multiverse Computing"
- },
- {
-  "key": "oatly",
-  "company": "Oatly"
- },
- {
-  "key": "saltbox.na",
-  "company": "Saltbox"
- },
- {
-  "key": "securitas",
-  "company": "Securitas"
- },
- {
-  "key": "stena",
-  "company": "Stena"
- },
- {
-  "key": "templafy",
-  "company": "Templafy"
- },
- {
-  "key": "tlcworldwide",
-  "company": "TLC Worldwide"
- },
- {
-  "key": "tmgchicago",
-  "company": "TMG Chicago"
- },
- {
-  "key": "tobii",
-  "company": "Tobii"
- },
- {
-  "key": "tradera",
-  "company": "Tradera"
- },
- {
-  "key": "usgnorthamerica",
-  "company": "USG Corporation"
- },
- {
-  "key": "vitrolife",
-  "company": "Vitrolife"
- },
- {
-  "key": "wiser",
-  "company": "Wiser"
- },
- {
-  "key": "autolivgroup",
-  "company": "Autoliv Group"
- },
- {
-  "key": "chalhoubgroup",
-  "company": "Chalhoub Group"
- },
- {
-  "key": "groupeadf-1729182026",
-  "company": "GROUPE ADF"
- },
- {
-  "key": "keyrusgroup",
-  "company": "Keyrus Group"
- },
- {
-  "key": "knaufgroup",
-  "company": "Knauf Group"
- },
- {
-  "key": "lovisacareers",
-  "company": "Lovisa"
- },
- {
-  "key": "morrisgroupsite",
-  "company": "Morris Group"
- },
- {
-  "key": "orbia",
-  "company": "Orbia"
- },
- {
-  "key": "seneringenieria",
-  "company": "Sener"
- },
- {
-  "key": "gameloft",
-  "company": "Gameloft"
- }
+  {
+    "key": "autolivgroup",
+    "company": "Autoliv Group"
+  },
+  {
+    "key": "bokio",
+    "company": "Bokio"
+  },
+  {
+    "key": "busuu",
+    "company": "Busuu"
+  },
+  {
+    "key": "career",
+    "company": "Teamtailor"
+  },
+  {
+    "key": "chalhoubgroup",
+    "company": "Chalhoub Group"
+  },
+  {
+    "key": "clinisys",
+    "company": "Clinisys"
+  },
+  {
+    "key": "dolead",
+    "company": "Dolead"
+  },
+  {
+    "key": "fishbrain",
+    "company": "Fishbrain"
+  },
+  {
+    "key": "gameloft",
+    "company": "Gameloft"
+  },
+  {
+    "key": "graviteetopcoltd",
+    "company": "Gravitee"
+  },
+  {
+    "key": "groupeadf-1729182026",
+    "company": "GROUPE ADF"
+  },
+  {
+    "key": "incision",
+    "company": "Incision"
+  },
+  {
+    "key": "kambi",
+    "company": "Kambi"
+  },
+  {
+    "key": "keyrusgroup",
+    "company": "Keyrus Group"
+  },
+  {
+    "key": "knaufgroup",
+    "company": "Knauf Group"
+  },
+  {
+    "key": "lovisacareers",
+    "company": "Lovisa"
+  },
+  {
+    "key": "morrisgroupsite",
+    "company": "Morris Group"
+  },
+  {
+    "key": "multiversecomputing",
+    "company": "Multiverse Computing"
+  },
+  {
+    "key": "oatly",
+    "company": "Oatly"
+  },
+  {
+    "key": "orbia",
+    "company": "Orbia"
+  },
+  {
+    "key": "saltbox.na",
+    "company": "Saltbox"
+  },
+  {
+    "key": "securitas",
+    "company": "Securitas"
+  },
+  {
+    "key": "seneringenieria",
+    "company": "Sener"
+  },
+  {
+    "key": "stena",
+    "company": "Stena"
+  },
+  {
+    "key": "templafy",
+    "company": "Templafy"
+  },
+  {
+    "key": "tlcworldwide",
+    "company": "TLC Worldwide"
+  },
+  {
+    "key": "tmgchicago",
+    "company": "TMG Chicago"
+  },
+  {
+    "key": "tobii",
+    "company": "Tobii"
+  },
+  {
+    "key": "tradera",
+    "company": "Tradera"
+  },
+  {
+    "key": "usgnorthamerica",
+    "company": "USG Corporation"
+  },
+  {
+    "key": "vitrolife",
+    "company": "Vitrolife"
+  },
+  {
+    "key": "wiser",
+    "company": "Wiser"
+  }
 ]
