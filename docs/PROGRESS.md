@@ -29,7 +29,11 @@ Open jobs 1,104,462 on 11,476 boards (Workday 399,217 and Oracle Cloud 192,457 o
 served at `/status` and `/status.json`; the catalog recount runs daily (#401). D1 holds 1.8M job rows in 3.69 GB of
 the 5 GB included storage (2.70 GB on 2026-12-24) and wrote 906k rows in the last 24 hours. On 2026-12-31, 35 boards
 whose board API answers 404 were removed from `sources/` and retired (21 Greenhouse, 9 Ashby, 4 Lever and
-`gem:superblocks`).
+`gem:superblocks`). Later that day 956 boards whose postings all stated a country outside the US and India were
+retired (73,283 job rows; #416), and 1,440 boards with US or India postings were added from the Common Crawl index
+and public new-grad trackers (#418-#421; method in `docs/adding-sources.md`), for 11,938 configured boards.
+Version bumps now re-map without rewriting unchanged rows (D30, #415); the first sweep after that release rewrote
+each board's open rows once.
 
 ## What is settled
 

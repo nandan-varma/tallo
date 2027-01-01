@@ -32,10 +32,35 @@ is added by hand (see below). The company name is the reviewed name people use, 
 it is never generated from the board key. Boards verify four at a time (`-c, --concurrency <n>`); one shared host limiter keeps each
 platform's per-host limits whatever the concurrency. New platforms are a separate task (`docs/adding-a-platform.md`).
 
+## Discovery from the Common Crawl index
+
+Common Crawl's URL index lists every `boards.greenhouse.io`, `job-boards.greenhouse.io`, `jobs.lever.co` and
+`jobs.ashbyhq.com` page it crawled, so it gives the slugs seen on the web without guessing any. Never enumerate
+slugs against an ATS: that is millions of requests from the collector's IP.
+
+1. Read the index files, not the CDX server (`index.commoncrawl.org` answers 502/504 under load). Per crawl,
+   download `https://data.commoncrawl.org/cc-index/collections/<crawl>/indexes/cluster.idx` (about 110 MB), find
+   the blocks whose SURT key starts `io,greenhouse,boards)/`, `io,greenhouse,job-boards)/`, `co,lever,jobs)/` or
+   `com,ashbyhq,jobs)/`, and fetch only those blocks from the `cdx-*.gz` files with HTTP range requests
+   (about 30 blocks and 80k URLs per crawl). The first path segment is the slug.
+2. Drop slugs already configured (case-insensitive) or removed before (`git log -p -- sources/`).
+3. Read each remaining board's public listing once, one request at a time about 1.5 s apart, and stop at the
+   first 429. The collector shares this IP; Greenhouse rate-limits bursts of four parallel requests. The same
+   response gives the stated company (`company_name` in the Greenhouse jobs API; the board page title on Ashby and
+   Lever) and whether any posting is in the US or India. Role type does not matter.
+4. Skip internal, events, sandbox, private and referral-only boards and duplicates; trim board labels from names
+   (`Ogilvy Early Careers` is Ogilvy). A board that states no company is skipped, not named from its slug.
+5. `tallo discover urls.txt --write -c 2`, never alongside another pass against the same host.
+
+The 2026-12-31 pass (crawls 2026-51, -47 and -43) found about 5,000 new slugs, of which about 1,400 boards
+qualified.
+
 ## For an exploration agent (given a list of careers URLs)
 
 1. Identify the platform from the URL or page source (see table above for URL shapes).
-2. Add the entry (keep each file sorted by key, no duplicates; `tallo sources` validates all of them).
+2. Add the entry (keep each file sorted by key, no duplicates; `tallo sources` validates all of them). Files are in
+   the form `discover --write` produces (`JSON.stringify(entries, null, 2)`, sorted by key), which
+   `apps/runner/test/sources-format.test.ts` checks.
 3. Run `pnpm --filter @tallo/runner tallo verify <platform>:<key> -n 5`. The board is good only if
    `listed > 0`, `warnings` is empty and the sample job looks right (US tech boards are the priority).
 4. Dead or empty boards: do not add. Unknown platforms: note the URL in the PR description; a new platform
