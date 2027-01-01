@@ -9,7 +9,7 @@
     "test": "vitest run test"
   },
   "dependencies": {
-    "@aws-sdk/client-ssm": "^3.1197.0",
+    "@aws-sdk/client-ssm": "^3.1199.0",
     "@tallo/collect": "workspace:*",
     "@tallo/contracts": "workspace:*"
   },
